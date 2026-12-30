@@ -29,28 +29,39 @@ struct Paper: View {
     }
 }
 
+/// Paper goes over the content. Glass goes over the paper.
 struct Page<Content: View, Glass: View>: View {
     @ViewBuilder var content: Content
     @ViewBuilder var glass: Glass
-    var body: some View { ZStack { content; Paper().ignoresSafeArea(); glass } }
+    var body: some View {
+        ZStack {
+            content; Paper().ignoresSafeArea(); glass
+        }
+    }
 }
 
+/// Draws a photo cropped the way it was placed. Loads a small copy when it is shown small.
 struct Photo: View {
     @Environment(Store.self) private var store
     let print: Print
     var body: some View {
         GeometryReader { g in
-            if let ui = print.asset.flatMap({ UIImage(named: $0) }) ?? print.file.flatMap({ store.image($0) }) {
+            if let ui = print.asset.flatMap({ UIImage(named: $0) })
+                ?? print.file.flatMap({ g.size.width < 230 ? store.thumb($0) : store.image($0) })
+            {
                 let k = max(g.size.width / ui.size.width, g.size.height / ui.size.height) * print.zoom
                 let w = ui.size.width * k, h = ui.size.height * k
                 Image(uiImage: ui).resizable().frame(width: w, height: h)
                     .offset(x: (g.size.width - w) * print.focus.x, y: (g.size.height - h) * print.focus.y)
-            } else { Color.film }
+            } else {
+                Color.film
+            }
         }
         .clipped().contentShape(Rectangle())
     }
 }
 
+/// A print with a white border and a handwritten caption.
 struct PrintCard: View {
     let print: Print
     let height: CGFloat
@@ -58,7 +69,8 @@ struct PrintCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Photo(print: print).frame(height: height)
-            Text(print.caption).font(.pen(pen)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 5).frame(height: pen * 1.75)
+            Text(print.caption).font(.pen(pen)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 5)
+                .frame(height: pen * 1.75)
         }
         .padding([.horizontal, .top], 10).background(Color.card)
         .shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
@@ -81,17 +93,24 @@ struct GreaseRing: View {
     let on: Bool
     var width: CGFloat = 4
     var body: some View {
-        Ring().trim(from: 0, to: on ? 1 : 0).stroke(Color(red: 0.93, green: 0.23, blue: 0.16), style: .init(lineWidth: width, lineCap: .round))
-            .opacity(on ? 0.95 : 0).animation(on ? .easeInOut(duration: 0.55) : .easeOut(duration: 0.2), value: on).allowsHitTesting(false)
+        Ring().trim(from: 0, to: on ? 1 : 0).stroke(
+            Color(red: 0.93, green: 0.23, blue: 0.16), style: .init(lineWidth: width, lineCap: .round)
+        )
+        .opacity(on ? 0.95 : 0).animation(on ? .easeInOut(duration: 0.55) : .easeOut(duration: 0.2), value: on).allowsHitTesting(false)
     }
 }
 
+/// Sprocket holes.
 struct Holes: View {
     var phase: CGFloat = 0
     var body: some View {
         Canvas { c, s in
             var x = phase.truncatingRemainder(dividingBy: 21) - 21
-            while x < s.width + 21 { c.fill(Path(roundedRect: CGRect(x: x + 6, y: s.height / 2 - 5, width: 10, height: 10), cornerRadius: 1.5), with: .color(.paper)); x += 21 }
+            while x < s.width + 21 {
+                c.fill(
+                    Path(roundedRect: CGRect(x: x + 6, y: s.height / 2 - 5, width: 10, height: 10), cornerRadius: 1.5), with: .color(.paper)
+                ); x += 21
+            }
         }.frame(height: 18).accessibilityHidden(true)
     }
 }
@@ -111,9 +130,12 @@ extension View {
     func expose(_ delay: Double = 0) -> some View { modifier(Expose(delay: delay)) }
     /// Prints come up slightly under-exposed as they enter the page.
     func burnIn() -> some View {
-        scrollTransition(.interactive(timingCurve: .easeInOut), axis: .vertical) { v, p in v.opacity(1 - abs(p.value) * 0.55).brightness(max(0, p.value) * 0.12) }
+        scrollTransition(.interactive(timingCurve: .easeInOut), axis: .vertical) { v, p in
+            v.opacity(1 - abs(p.value) * 0.55).brightness(max(0, p.value) * 0.12)
+        }
     }
 }
+/// The one solid button.
 struct InkButton: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
         c.label.font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 58).background(Color.ink, in: Capsule())
@@ -121,6 +143,7 @@ struct InkButton: ButtonStyle {
     }
 }
 
+/// The real size of the phone, measured once at the root.
 struct Screen: Equatable { var size = CGSize(width: 393, height: 852); var top: CGFloat = 59; var bottom: CGFloat = 34 }
 extension EnvironmentValues {
     @Entry var screen = Screen()
@@ -141,23 +164,49 @@ struct Float: ViewModifier {
     func body(content: Content) -> some View {
         let ok = on || calm || still
         content.opacity(ok ? 1 : 0).blur(radius: ok ? 0 : 7).offset(x: ok ? 0 : x, y: ok ? 0 : y).rotationEffect(.degrees(ok ? 0 : turn))
-            .onScrollVisibilityChange(threshold: 0.12) { v in if v, !on { withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.25).delay(delay)) { on = true } } }
+            .onScrollVisibilityChange(threshold: 0.12) { v in
+                if v, !on { withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.25).delay(delay)) { on = true } }
+            }
     }
 }
 extension View {
     /// Lays a full-screen page against the real edges of the phone without pushing anything else around.
     func physical() -> some View { Color.clear.overlay(alignment: .top) { self }.ignoresSafeArea().ignoresSafeArea(.keyboard) }
-    func floatIn(_ delay: Double = 0, x: CGFloat = 0, y: CGFloat = 30, turn: Double = 0) -> some View { modifier(Float(delay: delay, x: x, y: y, turn: turn)) }
+    func floatIn(_ delay: Double = 0, x: CGFloat = 0, y: CGFloat = 30, turn: Double = 0) -> some View {
+        modifier(Float(delay: delay, x: x, y: y, turn: turn))
+    }
     func zoomFrom(_ id: String) -> some View { modifier(ZoomFrom(id: id)) }
     func zoomTo(_ id: String) -> some View { modifier(ZoomTo(id: id)) }
 }
-struct ZoomFrom: ViewModifier { @Environment(\.ns) private var ns; let id: String
-    func body(content: Content) -> some View { if let ns { content.matchedTransitionSource(id: id, in: ns) } else { content } } }
-struct ZoomTo: ViewModifier { @Environment(\.ns) private var ns; let id: String
-    func body(content: Content) -> some View { if let ns { content.navigationTransition(.zoom(sourceID: id, in: ns)) } else { content } } }
+struct ZoomFrom: ViewModifier {
+    @Environment(\.ns) private var ns; let id: String
+    func body(content: Content) -> some View { if let ns { content.matchedTransitionSource(id: id, in: ns) } else { content } }
+}
+struct ZoomTo: ViewModifier {
+    @Environment(\.ns) private var ns; let id: String
+    func body(content: Content) -> some View { if let ns { content.navigationTransition(.zoom(sourceID: id, in: ns)) } else { content } }
+}
 
-extension Ink { var color: Color { switch self { case .red: .flashRed; case .yellow: .envelope; case .white: .card; case .black: .ink; case .blue: Color(red: 0.16, green: 0.34, blue: 0.86); case .pink: Color(red: 0.96, green: 0.5, blue: 0.62) } } }
+extension Ink {
+    var color: Color {
+        switch self {
+        case .red: .flashRed;
+        case .yellow: .envelope;
+        case .white: .card;
+        case .black: .ink;
+        case .blue: Color(red: 0.16, green: 0.34, blue: 0.86);
+        case .pink: Color(red: 0.96, green: 0.5, blue: 0.62)
+        }
+    }
+}
 extension Tone {
-    var color: Color { switch self { case .paper: .paper; case .red: Color(red: 0.8, green: 0.15, blue: 0.09); case .yellow: .envelope; case .black: .film } }
+    var color: Color {
+        switch self {
+        case .paper: .paper;
+        case .red: Color(red: 0.8, green: 0.15, blue: 0.09);
+        case .yellow: .envelope;
+        case .black: .film
+        }
+    }
     var text: Color { self == .paper || self == .yellow ? .ink : .card }
 }

@@ -1,0 +1,2 @@
+{ "version": 1, "lineLength": 140, "indentation": { "spaces": 4 }, "respectsExistingLineBreaks": true, "lineBreakBeforeEachArgument": false,
+  "rules": { "OneVariableDeclarationPerLine": false, "AlwaysUseLowerCamelCase": false } }
