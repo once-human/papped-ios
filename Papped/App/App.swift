@@ -7,7 +7,10 @@ import SwiftUI
 }
 
 /// Every place a tab can push to.
-enum Route: Hashable { case read(UUID), photo(Print), sheet(String, [Pic]), friend(String), thread, settings, real, story(UUID) }
+enum Route: Hashable {
+    case read(UUID), photo(Print), sheet(String, [Pic]), friend(String), thread, settings, real, story(UUID), event(String), frame(
+        String, String)
+}
 
 /// Where you are: the selected tab, a path for each tab, and anything covering the whole screen.
 @Observable final class Router {
@@ -17,9 +20,12 @@ enum Route: Hashable { case read(UUID), photo(Print), sheet(String, [Pic]), frie
     var paths: [Tab: [Route]] = [:]
     var capture: Capture?
     var out: Issue?
+    /// The event the camera is open at, if there is one, and whether its "Add yours" sheet is up.
+    var event: String?
+    var adding = false
     func go(_ r: Route) { paths[tab, default: []].append(r) }
     func back() { _ = paths[tab]?.popLast() }
-    func open(_ c: Capture?) { withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
+    func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
     func home(_ t: Tab) { paths[t] = []; tab = t }
 }
 
@@ -50,7 +56,7 @@ struct Root: View {
                 SignUp(start: ["phone": .phone, "code": .code, "pass": .pass][Camera.isTest ? Camera.testScreen ?? "" : ""] ?? .welcome) {
                     n, adult in
                     withAnimation(.easeInOut(duration: 0.8)) {
-                        store.data.name = n; store.data.adult = adult; store.data.joined = true; store.seed()
+                        store.data.name = n; store.data.adult = adult; store.data.joined = true; store.seed(); store.setNight()
                     }
                 }.transition(.opacity)
             }
@@ -70,6 +76,7 @@ struct Root: View {
                 nearby.outbox = { s.waitingFor($0).map(\.id.uuidString) }
                 nearby.write = { f, l in s.waitingFor(f).first { $0.id.uuidString == l }.flatMap(s.note(for:)) }
             }
+            .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight() } }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
             .onChange(of: store.data.mail) { _, _ in nearby.flush() }
             .alert(
@@ -113,7 +120,8 @@ struct Root: View {
         switch c {
         case .camera(let by):
             CameraScreen(
-                camera: camera, catcher: by, develop: { router.open(.darkroom($0)) }, cancel: { router.open(nil) },
+                camera: camera, catcher: by, event: router.event.flatMap(store.event), develop: { router.open(.darkroom($0)) },
+                cancel: { router.open(nil) },
                 openLast: { s in
                     router.home(.you); router.go(.photo(store.print(s))); router.open(nil)
                 })
@@ -121,7 +129,14 @@ struct Root: View {
             Darkroom(
                 shots: shots, finish: { router.open(nil) },
                 toIssue: {
-                    router.home(.make); router.open(nil)
+                    if router.event == nil {
+                        router.home(.make); router.open(nil)
+                    } else {
+                        router.open(nil);
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(750)); router.adding = true
+                        }
+                    }
                 })
         }
     }
@@ -156,7 +171,7 @@ struct Root: View {
         /// Opens one screen directly, with stand-in photos, so it can be checked on a real phone.
         private func openForTest() {
             guard Camera.isTest, let go = Camera.testScreen else { return }
-            store.data.name = "Riya"; store.data.joined = true; store.data.crew = ["Kabir", "Meera", "Aisha"]
+            store.setNight(); store.data.name = "Riya"; store.data.joined = true; store.data.crew = ["Kabir", "Meera", "Aisha"]
             for (i, a) in ["meera", "kabir", "hands", "walk"].enumerated() {
                 if let u = UIImage(named: a), let p = Camera.print(u, mono: i == 2) {
                     _ = store.add(p, who: ["Meera", "Kabir", "Aisha", "Kabir"][i], by: "Riya", ofMe: false)
@@ -188,6 +203,17 @@ struct Root: View {
             case "join", "phone", "code", "pass": store.data.joined = false
             case "real": router.tab = .you; router.go(.real)
             case "camera": router.capture = .camera(nil)
+            case "event", "event2", "event3", "eventend", "eventadd", "eventsoon", "eventover", "frame", "eventcam":
+                store.setNight(); let e = go == "eventsoon" ? "gallery" : go == "eventover" ? "supper" : "fred"
+                for (n, a) in ["wind", "hands", "red"].enumerated() {
+                    if let u = UIImage(named: a), let p = Camera.print(u, mono: false),
+                        let s = store.add(p, who: Event.night, by: "Riya", ofMe: false, event: "fred")
+                    {
+                        store.set([s.id], .sheet); if n == 0 { store.post(s.id, to: "fred") }
+                    }
+                }
+                router.go(.event(e)); if go == "frame" { router.go(.frame("fred", "fred-61")) }
+                if go == "eventcam" { router.event = "fred"; router.capture = .camera(nil) }
             case "catch": router.capture = .camera("Kabir")
             case "roll", "rolllit": router.capture = .darkroom(roll)
             case "one", "onelit", "tally": if let s = me("riyasun", "Kabir") { router.capture = .darkroom([s]) }
@@ -228,6 +254,8 @@ struct Stack<C: View>: View {
                     case .thread: Thread()
                     case .settings: SettingsScreen()
                     case .real: RealScreen()
+                    case .event(let id): EventScreen(id: id).zoomTo("event-" + id)
+                    case .frame(let e, let f): FrameScreen(event: e, id: f).zoomTo(f)
                     case .story(let id): StoryEditor(id: id)
                     }
                 }.toolbarBackgroundVisibility(.hidden, for: .navigationBar).toolbarTitleDisplayMode(.inline)

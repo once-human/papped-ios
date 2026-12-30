@@ -184,6 +184,8 @@ struct CameraScreen: View {
     @ObservedObject var camera: Camera
     /// Set when a friend is holding your phone to catch you.
     var catcher: String?
+    /// Set when you're shooting for an event.
+    var event: Event?
     var develop: ([Shot]) -> Void
     var cancel: () -> Void
     var openLast: (Shot) -> Void = { _ in }
@@ -202,7 +204,9 @@ struct CameraScreen: View {
     @State private var failed = false
     @Namespace private var lit
 
-    private var subject: String { catcher == nil ? who ?? store.names.first ?? "Someone" : store.data.name }
+    private var subject: String { catcher == nil ? who ?? names.first ?? "Someone" : store.data.name }
+    private var names: [String] { (event == nil ? [] : [Event.night]) + store.names }
+    private var roll: [Shot] { event == nil ? store.roll : store.roll.filter { $0.event == event?.id } }
     private var canShoot: Bool { !busy && camera.status == .ready }
 
     var body: some View {
@@ -259,9 +263,10 @@ struct CameraScreen: View {
                 controls
                 Spacer(minLength: 0)
                 if catcher == nil {
-                    Text("this week: \(Assignment.thisWeek().title.lowercased())").font(.pen(27)).foregroundStyle(Color.envelope).lineLimit(
-                        1
-                    ).minimumScaleFactor(0.7).padding(.horizontal, 24)
+                    Text(event.map { "at \($0.title)" } ?? "this week: \(Assignment.thisWeek().title.lowercased())").font(.pen(27))
+                        .foregroundStyle(Color.envelope).lineLimit(
+                            1
+                        ).minimumScaleFactor(0.7).padding(.horizontal, 24)
                 }
                 Color.clear.frame(height: max(8, screen.bottom - 14))
             }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
@@ -270,7 +275,7 @@ struct CameraScreen: View {
         .onChange(of: camera.mono) { _, v in store.data.mono = v }.onChange(of: camera.flash) { _, v in store.data.flash = v }
         .onAppear {
             camera.mono = store.data.mono ?? false; camera.flash = store.data.flash ?? true;
-            if who == nil { who = store.lookouts.last(where: store.names.contains) ?? store.names.first }
+            if who == nil { who = event != nil ? Event.night : store.lookouts.last(where: store.names.contains) ?? store.names.first }
         }
         .onChange(of: camera.status, initial: true) { _, s in
             if s != .idle { withAnimation(.easeInOut(duration: 0.9).delay(0.15)) { open = true } }
@@ -336,7 +341,7 @@ struct CameraScreen: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
-                    ForEach(store.names, id: \.self) { n in
+                    ForEach(names, id: \.self) { n in
                         Button {
                             withAnimation(.settle) { who = n }
                         } label: {
@@ -378,7 +383,7 @@ struct CameraScreen: View {
             if let catcher {
                 Text("\(catcher), catch \(store.data.name).").font(.fig(26)).multilineTextAlignment(.center).padding(.horizontal, 24).frame(
                     minHeight: 44)
-            } else if store.names.isEmpty {
+            } else if names.isEmpty {
                 Button {
                     adding = true
                 } label: {
@@ -392,19 +397,19 @@ struct CameraScreen: View {
                     if catcher == nil {
                         ZStack {
                             Metal(); Circle().fill(Color.card).padding(6);
-                            Text("\(store.roll.count)").font(.fig(24)).minimumScaleFactor(0.6).foregroundStyle(Color.ink).monospacedDigit()
+                            Text("\(roll.count)").font(.fig(24)).minimumScaleFactor(0.6).foregroundStyle(Color.ink).monospacedDigit()
                                 .contentTransition(.numericText())
                         }.frame(width: 60, height: 60).accessibilityElement(children: .ignore).accessibilityLabel(
-                            "\(store.roll.count) on this roll")
+                            "\(roll.count) on this roll")
                     } else {
                         Color.clear
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button("Pap \(subject)", action: shoot).buttonStyle(Shutter()).opacity(canShoot || busy ? 1 : 0.45).disabled(!canShoot)
                 Group {
-                    if catcher == nil, !store.roll.isEmpty {
+                    if catcher == nil, !roll.isEmpty {
                         Button {
-                            develop(Array(store.roll.prefix(Store.perRoll)))
+                            develop(Array(roll.prefix(Store.perRoll)))
                         } label: {
                             Text("Develop").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 32).contentTransition(.numericText())
                         }.buttonStyle(.glass).disabled(busy)
@@ -429,7 +434,8 @@ struct CameraScreen: View {
         let name = subject, by = catcher ?? store.data.name, mine = catcher != nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { shut = false }
         camera.shoot { img in
-            guard let img, let s = withAnimation(.settle, { store.add(img, who: name, by: by, ofMe: mine) }) else {
+            guard let img, let s = withAnimation(.settle, { store.add(img, who: name, by: by, ofMe: mine, event: mine ? nil : event?.id) })
+            else {
                 busy = false; failed = true; return
             }
             // The frame isn't shown. It winds on, still undeveloped.

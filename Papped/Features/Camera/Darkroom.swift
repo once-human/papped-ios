@@ -190,9 +190,12 @@ struct Darkroom: View {
         } else {
             Button {
                 let all = Set(shots.map(\.id)); store.set(all, .sheet); store.set(picked, .printed); store.queue(picked);
-                store.addToDraft(picked); picked.isEmpty ? finish() : toIssue()
+                if shots.first?.event == nil { store.addToDraft(picked) }; picked.isEmpty ? finish() : toIssue()
             } label: {
-                Text(picked.isEmpty ? "Keep them as negatives" : "Print \(picked.count) for your next issue").font(.fig(18))
+                Text(
+                    picked.isEmpty
+                        ? "Keep them as negatives" : "Print \(picked.count)\(shots.first?.event == nil ? " for your next issue" : "")"
+                ).font(.fig(18))
                     .foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 46).contentTransition(.numericText())
             }
             .buttonStyle(.glassProminent).tint(.ink).animation(.easeInOut(duration: 0.3), value: picked.count).expose(0.6)

@@ -218,6 +218,7 @@ struct HomeScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if let issue { IssueCover(issue: issue).id("cover") } else { empty.id("cover") }
                         press.id("press")
+                        if !store.events.isEmpty { WhatsOn().id("events") }
                         if let issue {
                             ForEach(issue.stories) { s in
                                 StoryView(story: s, show: { router.go(.photo($0)) }, sheet: { router.go(.sheet(s.title, s.pics)) }).id(
@@ -289,6 +290,9 @@ struct HomeScreen: View {
                         row(
                             s.title, s.kind == .roll ? "\(s.pics.count) frames" : s.kind == .prints ? "\(s.pics.count) of you lot" : "",
                             s.id.uuidString, i + 1, proxy)
+                    }
+                    if !store.events.isEmpty {
+                        row("What's on", "\(store.events.filter { $0.state == .live }.count) now", "events", 5, proxy)
                     }
                     row(
                         "Assignment", Assignment.thisWeek().title.lowercased().replacingOccurrences(of: ".", with: ""), "assignment", 6,

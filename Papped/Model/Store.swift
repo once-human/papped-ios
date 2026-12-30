@@ -14,6 +14,8 @@ struct Shot: Codable, Identifiable, Hashable {
     var ofMe = false
     var note: String?
     var example: Bool?
+    /// The event it was taken at, if there was one.
+    var event: String?
     var file: String { id.uuidString + ".jpg" }
 }
 
@@ -42,7 +44,8 @@ extension Pic {
         // Added later, so optional: older saves still open.
         var me: String?, friends: [Friend]?, outbox: [String: [UUID]]?, lookouts: [String]?, ads: [String]?
         var issues: [Issue]?, draft: Issue?, myAds: [Ad]?, answered: [String: String]?, mail: [String: [Letter]]?, seeded: Bool?,
-            examples: Bool?, sunday: Bool?, top: UUID?, adult: Bool?, blocked: [Friend]?, reports: [Report]?
+            examples: Bool?, sunday: Bool?, top: UUID?, adult: Bool?, blocked: [Friend]?, reports: [Report]?, night: Date?, posts: [Post]?,
+            gone: [String]?
         /// Settings. Missing means the default.
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, pressDay: Int?, pressHour: Int?
     }
@@ -100,7 +103,7 @@ extension Pic {
     var top: Shot? { ofMe.first { $0.id == data.top } ?? ofMe.first }
     /// The only number that matters: how many different people have caught you, in person.
     var pappedBy: Int { Set(ofMe.filter { $0.example != true }.map(\.by)).count }
-    var caught: Int { Set(sheet.map(\.who)).count }
+    var caught: Int { Set(sheet.map(\.who).filter { $0 != Event.night }).count }
     func times(_ name: String) -> Int { sheet.filter { $0.who == name }.count }
 
     func image(_ id: UUID) -> UIImage? {
@@ -129,8 +132,10 @@ extension Pic {
         return Int64(f.compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }.reduce(0, +)).formatted(
             .byteCount(style: .file))
     }
-    func add(_ image: UIImage, who: String, by: String, ofMe: Bool, date: Date = Date(), example: Bool? = nil) -> Shot? {
-        let s = Shot(who: who, by: by, date: date, ofMe: ofMe, example: example)
+    func add(_ image: UIImage, who: String, by: String, ofMe: Bool, date: Date = Date(), example: Bool? = nil, event: String? = nil)
+        -> Shot?
+    {
+        let s = Shot(who: who, by: by, date: date, ofMe: ofMe, example: example, event: event)
         guard let d = image.jpegData(compressionQuality: 0.88), (try? d.write(to: dir.appending(path: s.file), options: .atomic)) != nil
         else { return nil }
         cache.setObject(image, forKey: s.file as NSString)
@@ -144,7 +149,7 @@ extension Pic {
     }
     func remove(_ s: Shot) {
         var d = data
-        d.shots.removeAll { $0.id == s.id }
+        d.shots.removeAll { $0.id == s.id }; d.posts?.removeAll { $0.shot == s.id }
         if var i = d.draft {
             if i.cover?.file == s.id { i.cover = nil }; for k in i.stories.indices { i.stories[k].pics.removeAll { $0.file == s.id } };
             d.draft = i
@@ -166,6 +171,37 @@ extension Pic {
         Print(id: s.id.uuidString, file: s.id, shot: s, caption: s.ofMe ? "\(s.who), by \(s.by)" : s.who, back: s.note ?? "", by: s.by)
     }
     func pic(_ s: Shot) -> Pic { Pic(file: s.id, caption: s.ofMe ? "\(s.who), by \(s.by)" : s.who, by: s.by) }
+
+    // MARK: Events
+    /// The example events, with your own photos in them and anything you've removed taken out.
+    var events: [Event] {
+        guard examples, let night = data.night else { return [] }
+        return Event.examples(night: night).map { e in
+            var e = e; let gone = Set(data.gone ?? [])
+            let mine = posts(at: e.id).compactMap { p in data.shots.first { $0.id == p.shot } }.map { s in
+                Frame(id: s.id.uuidString, pic: pic(s), at: min(e.end, max(e.start, s.date)), by: data.name, shot: s.id)
+            }
+            e.frames = (e.frames.filter { !gone.contains($0.id) } + mine).sorted { $0.at < $1.at }; return e
+        }
+    }
+    func event(_ id: String) -> Event? { events.first { $0.id == id } }
+    /// Keeps the example night going: once it's over, tonight becomes the night.
+    func setNight() {
+        guard data.night.map({ Date().timeIntervalSince($0) > 4.4 * 3600 }) ?? true else { return }
+        // A new example night starts empty. Your photos stay yours, they just aren't from this one.
+        var d = data; d.posts = nil; d.gone = nil
+        for i in d.shots.indices { d.shots[i].event = nil }
+        d.night = Date(timeIntervalSince1970: ((Date().timeIntervalSince1970 - 140 * 60) / 300).rounded() * 300); data = d
+    }
+    func shots(at event: String) -> [Shot] { data.shots.filter { $0.event == event && !$0.ofMe }.reversed() }
+    func posts(at event: String) -> [Post] { (data.posts ?? []).filter { $0.event == event } }
+    func isPosted(_ shot: UUID, at event: String) -> Bool { posts(at: event).contains { $0.shot == shot } }
+    func post(_ shot: UUID, to event: String) {
+        guard posts(at: event).count < Event.limit, !isPosted(shot, at: event) else { return }
+        data.posts = (data.posts ?? []) + [Post(shot: shot, event: event)]
+    }
+    func unpost(_ shot: UUID, from event: String) { data.posts?.removeAll { $0.shot == shot && $0.event == event } }
+    func hide(_ frame: String) { data.gone = (data.gone ?? []) + [frame] }
 
     // MARK: Issues
     var issues: [Issue] { data.issues ?? [] }
