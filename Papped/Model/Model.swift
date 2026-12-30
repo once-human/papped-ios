@@ -24,12 +24,9 @@ struct Story: Codable, Hashable, Identifiable {
     var pics: [Pic] = []
     var tone = Tone.paper
 }
-struct Reply: Codable, Hashable, Identifiable { var id = UUID(); var from: String; var text: String }
-struct Ad: Codable, Hashable, Identifiable { var id = UUID(); var text: String; var replies: [Reply] = [] }
 
-struct Issue: Codable, Hashable, Identifiable {
+struct Article: Codable, Hashable, Identifiable {
     var id = UUID()
-    var number = 0
     var date = Date()
     /// Empty when it's yours.
     var ownerID = ""
@@ -42,7 +39,6 @@ struct Issue: Codable, Hashable, Identifiable {
     var layout = Layout.low
     var lightText = true
     var stories: [Story] = []
-    var ads: [Ad] = []
     var pappedBy = 0
     var caught = 0
     var isExample = false
@@ -52,20 +48,54 @@ struct Issue: Codable, Hashable, Identifiable {
     var isBlank: Bool { cover == nil && headline.isEmpty && line.isEmpty && stories.isEmpty }
 }
 
+/// A photo of somebody, taken by a friend, that they decided to keep. This is what the feed is made of.
+struct Pap: Codable, Hashable, Identifiable {
+    var id: UUID
+    var who: String
+    /// The friend it belongs to. Empty when it's you, or an example.
+    var owner = ""
+    var by: String
+    var date: Date
+    var asset: String?
+    var file: UUID?
+    var on: Bool?
+    var x: Double?
+    var y: Double?
+    var pic: Pic { Pic(asset: asset, file: file, caption: "\(who), by \(by)", by: by, x: x ?? 0.5, y: y ?? 0.4) }
+
+    /// Six example photos, so the first look isn't an empty page.
+    static func examples(_ now: Date) -> [Pap] {
+        [
+            ("saree", "Aisha", "Meera", 2.0, 0.55, 0.6), ("redcup", "Dev", "Kabir", 9, 0.5, 0.3),
+            ("trees", "Kabir", "Aisha", 21, 0.5, 0.75),
+            ("seaside", "Dev", "Tara", 30, 0.5, 0.8), ("hills", "Neel", "Meera", 52, 0.85, 0.7), ("shore", "Kabir", "Zoya", 75, 0.55, 0.7),
+        ].enumerated().map { i, e in
+            Pap(
+                id: UUID(uuidString: "00000000-0000-0000-0000-0000000000A\(i)")!, who: e.1, by: e.2,
+                date: now.addingTimeInterval(-e.3 * 3600),
+                asset: e.0, x: e.4, y: e.5)
+        }
+    }
+}
+
 /// Something waiting to be handed to a friend, phone to phone.
 struct Letter: Codable, Hashable, Identifiable {
-    enum Kind: String, Codable { case photo, issue, reply }
+    enum Kind: String, Codable {
+        case photo, pap, issue, circle
+        /// No longer sent. Kept so older saves still open.
+        case reply
+    }
     var id = UUID()
     var kind: Kind
     var ref: UUID
     var text = ""
 }
 
-extension Issue {
-    static let example: Issue = {
+extension Article {
+    static let example: Article = {
         func p(_ a: String, _ c: String, _ by: String, _ x: Double, _ y: Double) -> Pic { Pic(asset: a, caption: c, by: by, x: x, y: y) }
-        var i = Issue(); i.id = UUID(uuidString: "00000000-0000-0000-0000-000000000014")!
-        i.number = 14; i.date = .distantPast; i.owner = "Example"; i.isExample = true
+        var i = Article(); i.id = UUID(uuidString: "00000000-0000-0000-0000-000000000014")!
+        i.date = .distantPast; i.owner = "Example"; i.isExample = true
         i.headline = "No photos,\nplease."; i.line = "Four tries,\none elbow."
         i.cover = p("saree", "Aisha, mostly elbow", "Meera", 0.55, 0.6)
         let ate = [
