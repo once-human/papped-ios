@@ -1,6 +1,15 @@
 import SwiftUI
 
-enum Accounts { static let codeLength = 6 }
+/// Where sign-in plugs in. The screens are finished; the server isn't there yet.
+///
+/// To go live: add the Apple and Google SDK calls plus an SMS provider here, then set `live` to true.
+/// Nothing else in the app needs to know how someone signed in.
+enum Accounts {
+    static let live = false
+    static let codeLength = 6
+    /// The preview accepts any complete code, because no text message is ever sent.
+    static func check(_ code: String) -> Bool { !live && code.count == codeLength }
+}
 
 struct Dial: Hashable, Identifiable {
     let name: String, code: String, digits: ClosedRange<Int>
@@ -16,8 +25,6 @@ struct Dial: Hashable, Identifiable {
 /// Welcome, number, code, press pass. Every step can be left, and looking around needs none of them.
 struct SignUp: View {
     enum Step { case welcome, phone, code, pass }
-    @Environment(Store.self) private var store
-    @Environment(Server.self) private var server
     @Environment(\.screen) private var screen
     @Environment(\.accessibilityReduceMotion) private var calm
     var start = Step.welcome
@@ -31,12 +38,6 @@ struct SignUp: View {
     @State private var adult = false
     @State private var stamped = false
     @State private var soon: String?
-    /// In test mode the server hands the code back instead of texting it.
-    @State private var shown: String?
-    @State private var working = false
-    @State private var wrong: String?
-    @State private var lost = false
-    private var phone: String { dial.code + number }
     @FocusState private var focus: Step?
 
     var body: some View {
@@ -51,7 +52,8 @@ struct SignUp: View {
                 case .code:
                     page(
                         "Read us\nthe code.",
-                        shown.map { "Texts aren't switched on yet, so here it is: \($0)" } ?? "Sent to \(dial.code) \(number)."
+                        Accounts.live
+                            ? "Sent to \(dial.code) \(number)." : "This is a test build, so no text was sent. Any six digits will do."
                     ) { codeField }.transition(.opacity)
                 case .pass: pass.transition(.opacity)
                 }
@@ -68,36 +70,9 @@ struct SignUp: View {
         .alert("\(soon ?? "") sign-in isn't switched on yet", isPresented: Binding(get: { soon != nil }, set: { if !$0 { soon = nil } })) {
             Button("Carry on with my name") { go(.pass) }; Button("Back", role: .cancel) {}
         } message: {
-            Text("Use your number, or make your press pass now and sign in later.")
-        }
-        .alert("That didn't work", isPresented: Binding(get: { wrong != nil }, set: { if !$0 { wrong = nil } })) {
-            if lost { Button("Carry on without signing in") { go(.pass) } }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(wrong ?? "")
+            Text("It needs the account server. You can still make your press pass now.")
         }
         .sensoryFeedback(.impact(weight: .heavy), trigger: stamped)
-    }
-    private func send() {
-        working = true; code = ""
-        Task {
-            defer { working = false }
-            do { shown = try await server.start(phone); lost = false; if step != .code { go(.code) } } catch {
-                lost = !server.reachable; wrong = error.localizedDescription
-            }
-        }
-    }
-    private func check() {
-        guard !working else { return }
-        working = true
-        Task {
-            defer { working = false }
-            do {
-                let me = try await server.verify(phone, code); store.data.me = me.id
-                if me.known, me.name != "Someone" { name = me.name }
-                go(.pass)
-            } catch { code = ""; lost = !server.reachable; wrong = error.localizedDescription }
-        }
     }
     private func go(_ s: Step) { focus = nil; withAnimation(.easeInOut(duration: 0.55)) { step = s } }
 
@@ -134,7 +109,7 @@ struct SignUp: View {
             TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focus, equals: .code)
                 .foregroundStyle(.clear).tint(.clear).frame(height: 70).accessibilityLabel("Six digit code")
                 .onChange(of: code) { _, v in
-                    code = String(v.filter(\.isNumber).prefix(Accounts.codeLength)); if code.count == Accounts.codeLength { check() }
+                    code = String(v.filter(\.isNumber).prefix(Accounts.codeLength)); if Accounts.check(code) { go(.pass) }
                 }
             HStack(spacing: 10) {
                 ForEach(0..<Accounts.codeLength, id: \.self) { i in
@@ -234,9 +209,10 @@ struct SignUp: View {
                 }.buttonStyle(.glass).tint(.ink)
                 Button("Look around first") { done("You", false) }.font(.fig(16)).foregroundStyle(Color.soft).frame(minHeight: 40)
             case .phone:
-                next(working ? "One moment" : "Send the code", dial.digits.contains(number.count) && !working) { send() }
-            case .code:
-                Button("Send a new code") { send() }.font(.fig(16)).foregroundStyle(Color.soft).frame(minHeight: 44).disabled(working)
+                next("Send the code", dial.digits.contains(number.count)) {
+                    code = ""; go(.code)
+                }
+            case .code: EmptyView()
             case .pass: next("Let me in", !name.trimmed.isEmpty && adult) { enter() }
             }
         }.padding(.horizontal, 22).padding(.top, 4).padding(.bottom, 8).expose(0.4)
