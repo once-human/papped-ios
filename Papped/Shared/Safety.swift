@@ -15,6 +15,8 @@ struct Report: Codable, Hashable, Identifiable {
         }
     }
     var id = UUID(); var date = Date(); var reason: Reason; var about: String; var ref: String
+    /// Who it's about, what they wrote, and a copy of the photo until it has been sent.
+    var whom: String?, words: String?, photo: UUID?, sent: Bool?
 }
 
 /// Report first, then decide about the person. The thing itself disappears straight away.
@@ -24,6 +26,7 @@ struct Reporting: ViewModifier {
     let friend: Friend?
     let about: String
     let ref: String
+    var words: String?
     var remove: () -> Void
     @State private var after = false
     func body(content: Content) -> some View {
@@ -31,11 +34,11 @@ struct Reporting: ViewModifier {
             .confirmationDialog("What's wrong with it?", isPresented: $on, titleVisibility: .visible) {
                 ForEach(Report.Reason.allCases, id: \.self) { r in
                     Button(r.name) {
-                        store.file(Report(reason: r, about: about, ref: ref)); after = true
+                        store.file(Report(reason: r, about: about, ref: ref, whom: friend?.id, words: words)); after = true
                     }
                 }
             } message: {
-                Text("It disappears from your iPhone. \(about) isn't told.")
+                Text("It disappears from your iPhone, and a person at Papped looks at it. \(about) isn't told.")
             }
             .alert("Reported", isPresented: $after) {
                 if let friend {
@@ -55,16 +58,23 @@ struct Reporting: ViewModifier {
 /// Plain answers, in the order people ask them.
 struct RealScreen: View {
     @Environment(\.screen) private var screen
-    private let rules = [
-        ("No uploads.", "Every photo is taken with the camera in this app. There is no button for anything else."),
-        ("Met in person.", "You add friends while you're next to each other, so an account with nobody around it stays alone."),
+    private let rules: [(String, String)] = [
+        ("One person, one account.", "You text us from your own number, so nobody can open a second account on it or use somebody else's."),
         (
-            "Nobody can be you.",
-            "Your phone holds a secret key that never leaves it. Your friends' phones check it every time, so a copycat gets nowhere."
+            "A real face.",
+            "The face check asks for movements in an order nobody can guess and looks for depth, so a photo or a screen won't pass."
         ),
-        ("One person counts once.", "The same friend catching you fifty times is still one. Buying numbers buys nothing."),
-        ("You decide.", "Photos of you wait in your darkroom. Nothing goes on your profile until you print it."),
-        ("Found a fake?", "Report it from the menu on any photo or article you've been sent."),
+        ("Nobody can borrow yours.", "The photo strangers see is taken live, during the check. Nobody can put somebody else's face there."),
+        ("Your name needs your yes.", "If someone puts your name on a photo, nobody else sees it until you agree."),
+        (
+            "Numbers that mean something.",
+            "\u{201C}Papped by\u{201D} counts different people who photographed someone, once each, and only when both agreed. There's nothing to buy."
+        ),
+        (
+            "Taken in Papped.",
+            "Photos from the camera in this app say so. Photos from your gallery are welcome too. They just don't get the mark."
+        ),
+        ("Found a fake?", "Report it from the menu on any post, comment or profile."),
     ]
     var body: some View {
         Page {
@@ -77,7 +87,7 @@ struct RealScreen: View {
                         }.floatIn()
                     }
                     Text(
-                        "Nobody can promise zero fakes. Someone could still point a camera at a screen. We make it slow, lonely and pointless."
+                        "Nobody can promise zero fakes. We make them slow, lonely and pointless."
                     ).font(.pen(31)).foregroundStyle(Color.pencil).floatIn()
                 }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.bottom, 70)
             }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
