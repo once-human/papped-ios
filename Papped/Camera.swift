@@ -7,6 +7,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     @Published var status = Status.idle
     @Published var flash = true
     @Published var mono = false
+    /// As people say it: 0.5, 1, 2.
+    @Published var zoom = 1.0
+    @Published var wide = false
+    private var one: CGFloat = 1
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
     private let queue = DispatchQueue(label: "papped.camera")
@@ -21,7 +25,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
         false
         #endif
     }
-    static var testScreen: String? { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-go").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }
+    static var testScreen: String? = { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-go").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } }()
     private var testIndex = 0
 
     func start() {
@@ -40,12 +44,34 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     /// Back camera only. There is no way to turn it on yourself.
     private func configure() {
-        guard let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), let i = try? AVCaptureDeviceInput(device: d) else { return }
+        guard let d = AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back) ?? .default(.builtInWideAngleCamera, for: .video, position: .back), let i = try? AVCaptureDeviceInput(device: d) else { return }
         session.beginConfiguration(); session.sessionPreset = .photo
         if session.canAddInput(i) { session.addInput(i) }
         if session.canAddOutput(output) { session.addOutput(output) }
         if let c = output.connection(with: .video), c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
         session.commitConfiguration(); configured = !session.inputs.isEmpty && !session.outputs.isEmpty
+        if let s = d.virtualDeviceSwitchOverVideoZoomFactors.first { one = CGFloat(truncating: s) }
+        if (try? d.lockForConfiguration()) != nil { d.videoZoomFactor = one; d.unlockForConfiguration() }
+        let w = one > 1; DispatchQueue.main.async { self.wide = w }
+    }
+
+    func zoom(_ z: Double, smooth: Bool = true) {
+        let z = min(6, max(wide ? 0.5 : 1, z)); zoom = z
+        queue.async { [self] in
+            guard let d = (session.inputs.first as? AVCaptureDeviceInput)?.device, (try? d.lockForConfiguration()) != nil else { return }
+            let f = min(d.maxAvailableVideoZoomFactor, max(d.minAvailableVideoZoomFactor, z * one))
+            if smooth { d.ramp(toVideoZoomFactor: f, withRate: 5) } else { d.videoZoomFactor = f }
+            d.unlockForConfiguration()
+        }
+    }
+    /// Pull focus on whoever is in the middle, or wherever you tap.
+    func focus(_ p: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+        queue.async { [self] in
+            guard let d = (session.inputs.first as? AVCaptureDeviceInput)?.device, (try? d.lockForConfiguration()) != nil else { return }
+            if d.isFocusPointOfInterestSupported { d.focusPointOfInterest = p; if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus } }
+            if d.isExposurePointOfInterestSupported { d.exposurePointOfInterest = p; if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure } }
+            d.unlockForConfiguration()
+        }
     }
 
     func shoot(_ done: @escaping (UIImage?) -> Void) {
@@ -95,17 +121,43 @@ struct Preview: UIViewRepresentable {
     func updateUIView(_ v: V, context: Context) {}
 }
 
+struct Corners: Shape {
+    var arm: CGFloat
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        for (x, y, dx, dy) in [(r.minX, r.minY, 1.0, 1.0), (r.maxX, r.minY, -1.0, 1.0), (r.minX, r.maxY, 1.0, -1.0), (r.maxX, r.maxY, -1.0, -1.0)] { p.move(to: .init(x: x + dx * arm, y: y)); p.addLine(to: .init(x: x, y: y)); p.addLine(to: .init(x: x, y: y + dy * arm)) }
+        return p
+    }
+}
+/// Machined, like the ring on an old lens.
+struct Metal: View {
+    var body: some View { Circle().fill(AngularGradient(colors: [0.93, 0.55, 0.86, 0.48, 0.92, 0.6, 0.82, 0.5, 0.93].map { Color(white: $0) }, center: .center)).overlay(Circle().stroke(.black.opacity(0.45), lineWidth: 1)) }
+}
+struct Shutter: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        ZStack {
+            Metal().shadow(color: .black.opacity(0.6), radius: 7, y: 4)
+            Circle().fill(Color(white: 0.08)).padding(9)
+            Circle().fill(RadialGradient(colors: [Color(red: 0.98, green: 0.36, blue: 0.27), .flashRed, Color(red: 0.62, green: 0.08, blue: 0.05)], center: .init(x: 0.42, y: 0.32), startRadius: 0, endRadius: 52)).padding(12).scaleEffect(c.isPressed ? 0.93 : 1).brightness(c.isPressed ? -0.08 : 0)
+        }.frame(width: 100, height: 100).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
+    }
+}
+
 struct CameraScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.screen) private var screen
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.openURL) private var openURL
     @ObservedObject var camera: Camera
-    let top: CGFloat
     /// Set when a friend is holding your phone to catch you.
     var catcher: String?
     var develop: ([Shot]) -> Void
-    var cancel: (() -> Void)?
-    @State private var who = ""
+    var cancel: () -> Void
+    @State private var who: String?
+    @State private var lens = 0.0
+    @State private var open = false
+    @State private var from: Double?
+    @State private var at = CGPoint(x: 0.5, y: 0.42)
     @State private var wind: CGFloat = 1
     @State private var shut = false
     @State private var busy = false
@@ -113,68 +165,80 @@ struct CameraScreen: View {
     @State private var newName = ""
     @State private var clicks = 0
     @State private var failed = false
+    @Namespace private var lit
 
-    private var subject: String { catcher == nil ? (who.isEmpty ? store.names.first ?? "Someone" : who) : store.data.name }
+    private var subject: String { catcher == nil ? who ?? store.names.first ?? "Someone" : store.data.name }
     private var canShoot: Bool { !busy && camera.status == .ready && (catcher != nil || store.left > 0) }
 
     var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = w * 1.2725
-            Page {
+        let w = screen.size.width, h = w * 1.2725
+        Page {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: screen.top)
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: top)
-                    VStack(spacing: 0) {
-                        Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
-                        ZStack {
-                            finder.frame(width: w, height: h).offset(x: (1 - wind) * (w + 12))
-                            exposed.frame(width: w, height: h).offset(x: -wind * (w + 12))
-                            Color.black.opacity(shut ? 1 : 0)
-                        }.frame(width: w, height: h).clipped()
-                        Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
-                    }.background(Color.film)
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity).background(Color(red: 0.07, green: 0.06, blue: 0.055))
-            } glass: {
-                VStack(spacing: 0) {
-                    HStack(spacing: 10) {
-                        if let cancel { Button("Not now", action: cancel).buttonStyle(.glass) }
-                        Spacer()
-                        GlassEffectContainer(spacing: 10) {
-                            HStack(spacing: 10) {
-                                Button { camera.mono.toggle() } label: { Text(camera.mono ? "B&W" : "Colour").frame(minWidth: 52, minHeight: 28) }.accessibilityLabel(camera.mono ? "Black and white film" : "Colour film")
-                                Button { camera.flash.toggle() } label: { Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").contentTransition(.symbolEffect(.replace)).frame(minWidth: 28, minHeight: 28) }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
-                            }.buttonStyle(.glass)
-                        }
-                    }.font(.fig(15)).padding(.horizontal, 16).padding(.top, top + 38)
+                    Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
+                    ZStack {
+                        finder.frame(width: w, height: h).overlay { Color.black.opacity(open ? 0 : 1) }.overlay { frameLines(w, h) }.contentShape(Rectangle())
+                            .onTapGesture { p in at = CGPoint(x: p.x / w, y: p.y / h); camera.focus(CGPoint(x: at.y, y: 1 - at.x)); pull() }
+                            .gesture(MagnifyGesture().onChanged { v in let f = from ?? camera.zoom; if from == nil { from = f }; camera.zoom(f * v.magnification, smooth: false) }.onEnded { _ in from = nil })
+                            .offset(x: (1 - wind) * (w + 12))
+                        exposed.frame(width: w, height: h).offset(x: -wind * (w + 12))
+                        Color.black.opacity(shut ? 1 : 0)
+                    }.frame(width: w, height: h).clipped()
+                    Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
+                }.background(Color.film)
+                Spacer(minLength: 0)
+            }.frame(width: w, height: screen.size.height).background(Color(red: 0.07, green: 0.06, blue: 0.055)).physical()
+        } glass: {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Button(action: cancel) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(.glass).accessibilityLabel("Close the camera")
                     Spacer()
-                    controls.padding(.bottom, catcher == nil ? 100 : 44)
-                }.foregroundStyle(.white)
-            }
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button { camera.mono.toggle() } label: { Text(camera.mono ? "B&W" : "Colour").frame(minWidth: 52, minHeight: 28) }.accessibilityLabel(camera.mono ? "Black and white film" : "Colour film")
+                            Button { camera.flash.toggle() } label: { Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").contentTransition(.symbolEffect(.replace)).frame(minWidth: 28, minHeight: 28) }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
+                        }.buttonStyle(.glass)
+                    }
+                }.font(.fig(15)).padding(.horizontal, 16).padding(.top, screen.top + 36)
+                Spacer().frame(height: h - 118); lenses
+                Spacer(minLength: 0)
+                controls
+                Spacer(minLength: 0)
+                Color.clear.frame(height: max(8, screen.bottom - 14))
+            }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
         }
-        .environment(\.colorScheme, .dark)
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: clicks)
+        .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
+        .onAppear { if who == nil { who = store.lookouts.last(where: store.names.contains) ?? store.names.first } }
+        .onChange(of: camera.status, initial: true) { _, s in if s != .idle { withAnimation(.easeInOut(duration: 0.9).delay(0.15)) { open = true } } }
+        .onChange(of: who) { _, _ in camera.focus(); at = CGPoint(x: 0.5, y: 0.42); pull() }
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: clicks).sensoryFeedback(.selection, trigger: who)
         .alert("Who's in front of you?", isPresented: $adding) {
             TextField("Their name", text: $newName)
-            Button("Add") {
-                let n = newName.trimmingCharacters(in: .whitespaces); newName = ""
-                if !n.isEmpty { if !store.data.crew.contains(n) { store.data.crew.append(n) }; who = n }
-            }
+            Button("Add") { let n = newName.trimmed; newName = ""; if !n.isEmpty { if !store.names.contains(n) { store.data.crew.append(n) }; withAnimation(.settle) { who = n } } }
             Button("Cancel", role: .cancel) { newName = "" }
         } message: { Text("Friend, cousin, someone you just met. If they're here, they count.") }
         .alert("That one didn't come out", isPresented: $failed) { Button("Try again") {} } message: { Text("The camera wasn't available. It can't run while you're using iPhone Mirroring.") }
     }
+    /// Only the brackets move. The picture itself stays clear.
+    private func pull() { guard !calm else { return }; lens = 1; withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7)) { lens = 0 } }
 
+    private func frameLines(_ w: CGFloat, _ h: CGFloat) -> some View {
+        ZStack {
+            Corners(arm: 38).stroke(.white.opacity(0.92), lineWidth: 2).padding(.horizontal, 24).padding(.top, 78).padding(.bottom, 24)
+            Corners(arm: 18).stroke(.white, lineWidth: 2).frame(width: 76, height: 76).scaleEffect(1 + lens * 0.55).opacity(1 - lens * 0.4).position(x: at.x * w, y: at.y * h).animation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.5), value: at)
+        }.allowsHitTesting(false)
+    }
     @ViewBuilder private var finder: some View {
         switch camera.status {
         case .denied:
             VStack(spacing: 16) {
-                Text("Papped can't see anyone.").font(.fig(28))
-                Text("Allow the camera in Settings.").font(.fig(17, .regular))
+                Text("Papped can't see anyone.").font(.fig(28)); Text("Allow the camera in Settings.").font(.fig(17, .regular))
                 Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(.glass)
             }.foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.film)
         case .unavailable: Text("No camera here.").font(.fig(24)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.film)
         default:
-            if Camera.isTest { Image("meera").resizable().scaledToFill() } else { Preview(session: camera.session).saturation(camera.mono ? 0 : 1).accessibilityLabel("Viewfinder") }
+            if Camera.isTest { Photo(print: Print(id: "t", asset: ["Kabir": "kabir", "Aisha": "hands"][subject] ?? "meera")) } else { Preview(session: camera.session).saturation(camera.mono ? 0 : 1).accessibilityLabel("Viewfinder") }
         }
     }
     private var exposed: some View {
@@ -183,39 +247,46 @@ struct CameraScreen: View {
             Text("\(max(1, store.roll.count))").font(.fig(17)).foregroundStyle(Color(red: 0.95, green: 0.64, blue: 0.3)).padding(16)
         }
     }
-
-    private var controls: some View {
-        VStack(spacing: 14) {
-            if let catcher {
-                Text("\(catcher), catch \(store.data.name).").font(.fig(26)).multilineTextAlignment(.center).padding(.horizontal, 24)
-            } else {
-                ScrollView(.horizontal) {
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(store.names, id: \.self) { n in
-                                Button { withAnimation(.settle) { who = n } } label: { Text(n).font(.fig(17)).foregroundStyle(n == subject ? Color.ink : .white).padding(.horizontal, 17).frame(minHeight: 44) }
-                                    .glassEffect(n == subject ? .regular.tint(.paper).interactive() : .regular.interactive(), in: .capsule).accessibilityAddTraits(n == subject ? .isSelected : [])
-                            }
-                            Button { adding = true } label: { HStack(spacing: 6) { Image(systemName: "plus"); if store.names.isEmpty { Text("Who's this?").font(.fig(17)) } }.padding(.horizontal, store.names.isEmpty ? 16 : 0).frame(minWidth: 44, minHeight: 44) }.glassEffect(.regular.interactive(), in: .capsule).accessibilityLabel("Add someone")
-                        }.padding(.horizontal, 16)
+    /// Whoever is lit is who you're after.
+    private var dial: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(store.names, id: \.self) { n in
+                        Button { withAnimation(.settle) { who = n } } label: { Text(n).font(.fig(18)).lineLimit(1).foregroundStyle(n == who ? Color.ink : .white).padding(.horizontal, 18).frame(minHeight: 44).background { if n == who { Capsule().fill(Color.paper).matchedGeometryEffect(id: "lit", in: lit) } }.contentShape(Capsule()) }
+                            .buttonStyle(.plain).id(n).accessibilityAddTraits(n == who ? .isSelected : [])
                     }
-                }.scrollIndicators(.hidden).scrollClipDisabled().buttonStyle(.plain)
+                    Button { adding = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add someone")
+                }.padding(.horizontal, 16).frame(minWidth: screen.size.width)
+            }.scrollIndicators(.hidden).frame(height: 44)
+            .onChange(of: who) { _, n in withAnimation(.settle) { proxy.scrollTo(n, anchor: .center) } }
+        }
+    }
+    private var lenses: some View {
+        HStack(spacing: 2) {
+            ForEach(camera.wide || Camera.isTest ? [0.5, 1, 2] : [1, 2], id: \.self) { z in
+                let on = abs(camera.zoom - z) < 0.05 || (z == 1 && camera.zoom > 1.05 && camera.zoom < 1.95) || (z == 2 && camera.zoom > 2.05) || (z == 0.5 && camera.zoom < 0.95)
+                Button { camera.zoom(z) } label: { Text(on ? "\(camera.zoom.formatted(.number.precision(.fractionLength(0...1))))x" : z == 0.5 ? ".5" : "\(Int(z))").font(.fig(15)).monospacedDigit().foregroundStyle(on ? Color.envelope : .white).frame(width: 42, height: 38).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("\(z.formatted()) times zoom")
             }
+        }.padding(.horizontal, 4).glassEffect(.regular, in: .capsule)
+    }
+    private var controls: some View {
+        VStack(spacing: 10) {
+            if let catcher { Text("\(catcher), catch \(store.data.name).").font(.fig(26)).multilineTextAlignment(.center).padding(.horizontal, 24).frame(minHeight: 44) }
+            else if store.names.isEmpty { Button { adding = true } label: { Text("Who's in front of you?").font(.fig(17)).frame(minHeight: 32) }.buttonStyle(.glass) }
+            else { dial }
             HStack {
                 Group {
                     if catcher == nil {
-                        HStack(spacing: 7) { Text("\(store.left)").font(.fig(30)).contentTransition(.numericText(countsDown: true)).monospacedDigit(); Text("left\ntoday").font(.fig(13, .regular)).lineSpacing(-1) }.accessibilityElement(children: .combine)
+                        ZStack { Metal(); Circle().fill(Color.card).padding(6); Text("\(store.left)").font(.fig(24)).foregroundStyle(Color.ink).monospacedDigit().contentTransition(.numericText(countsDown: true)) }.frame(width: 60, height: 60).accessibilityElement(children: .ignore).accessibilityLabel("\(store.left) left on today's roll")
                     } else { Color.clear }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: shoot) {
-                    Circle().fill(RadialGradient(colors: [Color(red: 0.95, green: 0.33, blue: 0.25), .flashRed], center: .init(x: 0.4, y: 0.3), startRadius: 0, endRadius: 46)).padding(9).frame(width: 84, height: 84)
-                }.buttonStyle(.plain).glassEffect(.clear.interactive(), in: .circle).opacity(canShoot || busy ? 1 : 0.45).disabled(!canShoot).accessibilityLabel("Pap \(subject)")
+                Button("Pap \(subject)", action: shoot).buttonStyle(Shutter()).opacity(canShoot || busy ? 1 : 0.45).disabled(!canShoot)
                 Group {
-                    if catcher == nil, !store.roll.isEmpty {
-                        Button { develop(store.roll) } label: { Text("Develop \(store.roll.count)").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 30).contentTransition(.numericText()) }.buttonStyle(.glass).disabled(busy)
-                    } else { Color.clear }
+                    if catcher == nil, !store.roll.isEmpty { Button { develop(store.roll) } label: { Text("Develop \(store.roll.count)").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 32).contentTransition(.numericText()) }.buttonStyle(.glass).disabled(busy) }
+                    else if catcher == nil { Text("left on\ntoday's roll").font(.fig(14, .regular)).multilineTextAlignment(.trailing).opacity(0.85) } else { Color.clear }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
-            }.frame(height: 84).padding(.horizontal, 18)
+            }.frame(height: 100).padding(.horizontal, 20)
         }
     }
 

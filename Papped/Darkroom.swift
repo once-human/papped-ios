@@ -26,8 +26,8 @@ import SwiftUI
 struct Darkroom: View {
     @Environment(Store.self) private var store
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.screen) private var screen
     let shots: [Shot]
-    let top: CGFloat
     var finish: () -> Void
     var toIssue: () -> Void
     @State private var tray = Tray()
@@ -37,13 +37,15 @@ struct Darkroom: View {
     @State private var counting = false
     @State private var count = 0
     @State private var isNew = true
+    @State private var example = false
 
     private var single: Shot? { !shots.isEmpty && shots[0].ofMe ? shots[0] : nil }
     private var ready: Bool { tray.progress >= 1 }
     private let lamp = Color(red: 0.92, green: 0.15, blue: 0.08)
 
     var body: some View {
-        GeometryReader { g in
+        let g = screen, top = screen.top
+        Group {
             Page {
                 ZStack(alignment: .top) {
                     Color.paper
@@ -52,12 +54,13 @@ struct Darkroom: View {
                     }.opacity(lit ? 0 : 1)
                     if single != nil { one(g.size).padding(.top, top + 34) } else { many(g.size, top) }
                     if counting, let s = single { tally(s).transition(.opacity) }
-                }.ignoresSafeArea()
+                }.frame(width: screen.size.width, height: screen.size.height).physical()
             } glass: {
                 VStack(alignment: .leading, spacing: 0) {
+                    if !lit { HStack { Button(action: finish) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(.glass).accessibilityLabel("Leave it in the tray"); Spacer() }.padding(.horizontal, 16).environment(\.colorScheme, .dark).foregroundStyle(.white) }
                     Spacer()
-                    if counting { Button { finish() } label: { Text("Put it in my magazine").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.glass).padding(.horizontal, 22).padding(.bottom, 42).expose(1.2) }
-                    else if !torn { footer.padding(.horizontal, 22).padding(.bottom, 42) }
+                    if counting { Button { finish() } label: { Text("Put it in my file").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.glass).padding(.horizontal, 22).padding(.bottom, 14).expose(1.2) }
+                    else if !torn { footer.padding(.horizontal, 22).padding(.bottom, 14) }
                 }
             }
         }
@@ -128,8 +131,8 @@ struct Darkroom: View {
             }.foregroundStyle(Color.ink).expose(0.5)
         } else {
             Button {
-                let all = Set(shots.map(\.id)); store.set(all, .sheet); store.set(picked, .printed); store.queue(picked); picked.isEmpty ? finish() : toIssue()
-            } label: { Text(picked.isEmpty ? "Keep them as negatives" : "Print \(picked.count) for issue 15").font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 46).contentTransition(.numericText()) }
+                let all = Set(shots.map(\.id)); store.set(all, .sheet); store.set(picked, .printed); store.queue(picked); store.addToDraft(picked); picked.isEmpty ? finish() : toIssue()
+            } label: { Text(picked.isEmpty ? "Keep them as negatives" : "Print \(picked.count) for your next issue").font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 46).contentTransition(.numericText()) }
             .buttonStyle(.glassProminent).tint(.ink).animation(.easeInOut(duration: 0.3), value: picked.count).expose(0.6)
         }
     }
@@ -140,12 +143,12 @@ struct Darkroom: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Papped by").font(.fig(46)).tracking(-1.4)
                 Text("\(count)").font(.fig(270)).tracking(-16).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.4).frame(height: 270)
-                Text(isNew ? "\(s.by) is new. That counts." : "\(s.by) again. Same number, better photo.").font(.pen(38)).padding(.top, 6)
+                Text(example ? "That one was an example. Real ones count." : isNew ? "\(s.by) is new. That counts." : "\(s.by) again. Same number, better photo.").font(.pen(38)).padding(.top, 6)
             }.foregroundStyle(Color.card).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 60)
         }
     }
     private func keep(_ s: Shot) {
-        let was = store.pappedBy; count = was; store.set([s.id], .printed); isNew = store.pappedBy > was
+        let was = store.pappedBy; count = was; store.set([s.id], .printed); isNew = store.pappedBy > was; example = s.example == true
         withAnimation(.easeInOut(duration: 0.8)) { counting = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 1.1)) { count = store.pappedBy } }
     }
