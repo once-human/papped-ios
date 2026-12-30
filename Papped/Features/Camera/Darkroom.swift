@@ -65,8 +65,10 @@ struct Darkroom: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if !lit {
                         HStack {
-                            Button(action: finish) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(.glass)
-                                .accessibilityLabel("Leave it in the tray");
+                            Button(action: finish) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(
+                                .glass(.clear)
+                            )
+                            .accessibilityLabel("Leave it in the tray");
                             Spacer()
                         }.padding(.horizontal, 16).environment(\.colorScheme, .dark).foregroundStyle(.white)
                     }
@@ -76,7 +78,7 @@ struct Darkroom: View {
                             finish()
                         } label: {
                             Text("Put it on my profile").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 46)
-                        }.buttonStyle(.glass).padding(.horizontal, 22).padding(.bottom, 14).expose(1.2)
+                        }.buttonStyle(.glass(.clear)).padding(.horizontal, 22).padding(.bottom, 14).expose(1.2)
                     } else if !torn {
                         footer.padding(.horizontal, 22).padding(.bottom, 14)
                     }
@@ -167,7 +169,7 @@ struct Darkroom: View {
                     withAnimation(.easeInOut(duration: 1.1)) { lit = true }
                 } label: {
                     Text("Lights on").font(.fig(18)).frame(maxWidth: .infinity, minHeight: 46)
-                }.buttonStyle(.glass)
+                }.buttonStyle(.glass(.clear))
             }.foregroundStyle(Color(red: 1, green: 0.89, blue: 0.84)).animation(.easeInOut(duration: 0.6), value: ready).environment(
                 \.colorScheme, .dark)
         } else if let s = single {
@@ -179,7 +181,7 @@ struct Darkroom: View {
                         tear(s)
                     } label: {
                         Text("Tear it up").font(.fig(18)).frame(maxWidth: .infinity, minHeight: 46)
-                    }.buttonStyle(.glass)
+                    }.buttonStyle(.glass(.clear))
                     Button {
                         keep(s)
                     } label: {

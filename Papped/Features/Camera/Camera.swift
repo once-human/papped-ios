@@ -250,7 +250,7 @@ struct CameraScreen: View {
         } glass: {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Button(action: cancel) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(.glass)
+                    Button(action: cancel) { Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28) }.buttonStyle(.glass(.clear))
                         .accessibilityLabel("Close the camera")
                     Spacer(minLength: 0)
                     GlassEffectContainer(spacing: 10) {
@@ -266,7 +266,7 @@ struct CameraScreen: View {
                                 Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").contentTransition(.symbolEffect(.replace))
                                     .frame(minWidth: 28, minHeight: 28)
                             }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
-                        }.buttonStyle(.glass)
+                        }.buttonStyle(.glass(.clear))
                     }
                 }.font(.fig(15)).padding(.horizontal, 16).padding(.top, screen.top + 36)
                 Spacer().frame(height: h - 118); lenses
@@ -326,7 +326,8 @@ struct CameraScreen: View {
         case .denied:
             VStack(spacing: 16) {
                 Text("Papped can't see anyone.").font(.fig(28)); Text("Allow the camera in Settings.").font(.fig(17, .regular))
-                Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(.glass)
+                Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(
+                    .glass(.clear))
             }.foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.film)
         case .unavailable:
             Text("No camera here.").font(.fig(24)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(
@@ -367,7 +368,7 @@ struct CameraScreen: View {
                         adding = true
                     } label: {
                         Image(systemName: "plus").frame(width: 44, height: 44)
-                    }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add someone")
+                    }.buttonStyle(.plain).glassEffect(.clear.interactive(), in: .circle).accessibilityLabel("Add someone")
                 }.padding(.horizontal, 16).frame(minWidth: screen.size.width)
             }.scrollIndicators(.hidden).frame(height: 44)
                 .onChange(of: who) { _, n in withAnimation(.settle) { proxy.scrollTo(n, anchor: .center) } }
@@ -388,7 +389,7 @@ struct CameraScreen: View {
                             Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(z.formatted()) times zoom")
             }
-        }.padding(.horizontal, 4).glassEffect(.regular, in: .capsule)
+        }.padding(.horizontal, 4).glassEffect(.clear, in: .capsule)
     }
     private var controls: some View {
         VStack(spacing: 10) {
@@ -400,7 +401,7 @@ struct CameraScreen: View {
                     adding = true
                 } label: {
                     Text("Who's in front of you?").font(.fig(17)).frame(minHeight: 32)
-                }.buttonStyle(.glass)
+                }.buttonStyle(.glass(.clear))
             } else {
                 dial
             }
@@ -424,7 +425,7 @@ struct CameraScreen: View {
                             develop(Array(roll.prefix(Store.perRoll)))
                         } label: {
                             Text("Develop").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 32).contentTransition(.numericText())
-                        }.buttonStyle(.glass).disabled(busy)
+                        }.buttonStyle(.glass(.clear)).disabled(busy)
                     } else if catcher == nil, let last {
                         Button {
                             openLast(last)
