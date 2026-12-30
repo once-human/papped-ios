@@ -39,6 +39,8 @@ struct PhotoScreen: View {
     @State private var asking = false
     @State private var reporting = false
     @State private var note = ""
+    /// The front of your profile has to have a face in it.
+    @State private var hasFace = false
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -97,8 +99,15 @@ struct PhotoScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if let s = print.shot, !s.ofMe, s.stage == .printed, let u = store.image(s.id) {
+                            Button("Post it", systemImage: "square.and.arrow.up.on.square") {
+                                router.home(.make);
+                                router.picks = [Pick(id: s.id.uuidString, image: u, taken: s.example != true, faces: PostScreen.faces(u))];
+                                router.go(.compose)
+                            }
+                        }
                         if let s = print.shot, s.ofMe {
-                            Button("Put it on my profile", systemImage: "person.crop.circle") { store.data.top = s.id };
+                            if hasFace { Button("Put it on my profile", systemImage: "person.crop.circle") { store.data.top = s.id } }
                             if s.example != true { Button("Report", systemImage: "flag") { reporting = true } }
                         }; Button("Delete", systemImage: "trash", role: .destructive) { asking = true }
                     } label: {
@@ -115,6 +124,11 @@ struct PhotoScreen: View {
                 if let s = print.shot { router.back(); store.remove(s) }
             }
         )
+        .task {
+            if let s = print.shot, s.ofMe, let u = store.image(s.id) {
+                hasFace = await Task.detached { !PostScreen.faces(u).isEmpty }.value
+            }
+        }
         .onAppear { note = store.data.shots.first { $0.id == print.shot?.id }?.note ?? "" }
         .onChange(of: note) { _, t in if let s = print.shot { store.note(s.id, t) } }
         .task {
@@ -139,6 +153,9 @@ struct ProfileCover: View {
     let photo: Print?
     let line: String
     let sub: String
+    /// The photo from their face check, so you always know who you're looking at.
+    var live: UUID?
+    var faced: Date?
     var papped: Int?
     var caught: Int?
     var body: some View {
@@ -161,7 +178,22 @@ struct ProfileCover: View {
                 maxWidth: .infinity
             ).frame(height: 108).padding(.horizontal, 18).padding(.top, screen.top + 40)
             VStack(alignment: .leading, spacing: 8) {
-                Text(line).font(.fig(44)).tracking(-1.6).lineSpacing(-6); Text(sub).font(.fig(17))
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(line).font(.fig(44)).tracking(-1.6).lineSpacing(-6);
+                        Text(sub).font(.fig(17)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    Spacer(minLength: 10)
+                    if let live {
+                        VStack(spacing: 0) {
+                            Photo(print: Print(id: live.uuidString, file: live, focus: .init(x: 0.5, y: 0.35))).frame(width: 74, height: 92)
+                            Text("live\(faced.map { ", " + $0.formatted(.dateTime.month(.abbreviated).year(.twoDigits)) } ?? "")").font(
+                                .pen(19)
+                            ).foregroundStyle(Color.ink).frame(height: 25)
+                        }.padding([.horizontal, .top], 5).background(Color.card).shadow(color: .black.opacity(0.35), radius: 6, y: 4)
+                            .rotationEffect(.degrees(3)).accessibilityElement().accessibilityLabel("Live photo from their face check")
+                    }
+                }
                 if let papped, let caught {
                     HStack(alignment: .top, spacing: 0) {
                         stat(papped, "Papped by", papped == 1 ? "person" : "people");
@@ -227,6 +259,7 @@ struct Prints: View {
 /// Your profile.
 struct YouScreen: View {
     @Environment(Store.self) private var store
+    @Environment(Online.self) private var online
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     @State private var someone = false
@@ -235,8 +268,29 @@ struct YouScreen: View {
     private var cover: ProfileCover {
         let t = store.top;
         return ProfileCover(
-            title: store.data.name, photo: t.map(store.print), line: t.map { "Caught,\nby \($0.by)." } ?? "Nobody has the pictures. Yet.",
-            sub: t?.date.spoken.capitalizedFirst ?? "Someone else has to take the first one.", papped: store.pappedBy, caught: store.caught)
+            title: store.data.name, photo: t.map(store.print) ?? store.own.first?.pic.print(),
+            line: t.map { "Caught,\nby \($0.by)." } ?? (store.own.isEmpty ? "Nobody has\nthe pictures." : "In your\nown words."),
+            sub: store.data.username.map { "@\($0)" } ?? t?.date.spoken.capitalizedFirst ?? "Yet.", live: store.data.portrait,
+            faced: store.data.faced, papped: store.pappedBy, caught: store.caught)
+    }
+    private var unfinished: some View {
+        let lost = online.me?.lost == true, face = store.data.username != nil && online.me?.phone != false
+        return Button {
+            if face { router.checking = true } else { router.joining = true }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(lost ? "Your number was used\non another phone" : face ? "Show it's really you" : "Finish joining").font(.fig(26))
+                        .tracking(-0.7)
+                    Text(
+                        lost
+                            ? "If that wasn't you, take it back now."
+                            : face ? "Fifteen seconds with the front camera." : "Pick a username so friends can find you."
+                    ).font(.fig(16, .regular))
+                }.multilineTextAlignment(.leading)
+                Spacer(); Image(systemName: "chevron.right")
+            }.foregroundStyle(Color.ink).padding(22).background(Color.envelope).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
     var body: some View {
         Page {
@@ -252,15 +306,17 @@ struct YouScreen: View {
                                     Text("Let someone catch you").font(.fig(18)).foregroundStyle(Color.ink).frame(
                                         maxWidth: .infinity, minHeight: 54
                                     ).background(Color.card, in: Capsule())
-                                }.padding(.horizontal, 20).padding(.bottom, 112)
+                                }.buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 112)
                             }
+                        if store.data.portrait == nil || store.data.username == nil || online.me?.phone == false { unfinished }
                         Color.clear.frame(height: 46).id("numbers")
+                        if !store.own.isEmpty { PostGrid(posts: store.own).padding(.bottom, 50) }
                         if !store.mine.isEmpty {
                             Text("Articles").font(.fig(32)).tracking(-0.7).padding(.horizontal, 22).padding(.bottom, 18)
                             Shelf(issues: store.mine).padding(.bottom, 50)
                         }
                         Prints(
-                            caught: store.ofMe.map(store.print), shot: store.printed.map(store.print),
+                            caught: store.ofMe.map(store.print) + store.withMe.map { $0.pic.print() }, shot: store.printed.map(store.print),
                             none: ("Nobody has caught you yet.", "You haven't printed anyone yet."))
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
@@ -322,27 +378,39 @@ struct SettingsScreen: View {
     @State private var name = ""
     @State private var asking = false
     @State private var size = ""
+    @State private var leaving = false
+    @State private var trouble: String?
+    @State private var username = ""
+    @Environment(Online.self) private var online
     var body: some View {
         Form {
             you; camera; people; rest
-        }
-        .font(.fig(17)).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).navigationTitle("Settings").tint(
-            .flashRed
-        )
-        .onAppear {
-            name = store.data.name; size = store.size
-        }.onDisappear(perform: rename)
-        .confirmationDialog(
-            "This deletes every photo, article and friend from this iPhone, and the secret key that proves you're you. It can't be undone.",
-            isPresented: $asking,
-            titleVisibility: .visible
-        ) {
-            Button("Delete everything", role: .destructive) {
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    router.paths = [:]; router.tab = .issue; store.startOver()
+        }.disabled(leaving)
+            .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) { Button("OK") {} }
+            .font(.fig(17)).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).navigationTitle("Settings").tint(
+                .flashRed
+            )
+            .onAppear {
+                name = store.data.name; username = store.data.username ?? ""; size = store.size
+            }.onDisappear(perform: rename)
+            .confirmationDialog(
+                "This deletes your account, photos, chats and friends, here and online, and the key in your iCloud Keychain. It can't be undone.",
+                isPresented: $asking,
+                titleVisibility: .visible
+            ) {
+                Button("Delete everything", role: .destructive) {
+                    leaving = true
+                    Task { @MainActor in
+                        defer { leaving = false }
+                        if online.exists, store.data.phoned == true {
+                            do { try await online.leave() } catch { trouble = Trouble.words(error); online.start(); return }
+                        }
+                        withAnimation(.easeInOut(duration: 0.6)) {
+                            router.paths = [:]; router.tab = .issue; store.startOver()
+                        }
+                    }
                 }
             }
-        }
     }
     @ViewBuilder private var you: some View {
         Section {
@@ -360,6 +428,26 @@ struct SettingsScreen: View {
             }.padding(.vertical, 4)
         } footer: {
             Text("This is the name your friends see.")
+        }
+        Section {
+            LabeledContent("Username") {
+                TextField("none yet", text: $username).multilineTextAlignment(.trailing).textInputAutocapitalization(.never)
+                    .autocorrectionDisabled().submitLabel(.done)
+                    .onChange(of: username) { _, v in
+                        let c = SignUp.clean(v); if c != v { username = c }
+                    }.onSubmit(claimName)
+            }
+            Button {
+                router.checking = true
+            } label: {
+                LabeledContent("Face check") { Text(store.data.faced.map { $0.formatted(.dateTime.day().month().year()) } ?? "Do it now") }
+            }.foregroundStyle(Color.ink)
+            Button {
+                router.joining = true
+            } label: {
+                LabeledContent(
+                    "Phone number", value: store.data.phoned == true ? "Proven" : online.exists ? "Prove it" : "Not switched on yet")
+            }.foregroundStyle(Color.ink).disabled(!online.exists || store.data.phoned == true)
         }
     }
     @ViewBuilder private var camera: some View {
@@ -380,7 +468,7 @@ struct SettingsScreen: View {
             Text("People and privacy")
         } footer: {
             Text(
-                "If nobody can find you, nobody can add you or hand you photos. Carrying takes a sealed photo to somebody you both know. You can't open it."
+                "Nearby works with no internet: friends' phones pass things straight to each other. Carrying takes something sealed to somebody you both know. You can't open it."
             )
         }
     }
@@ -409,31 +497,56 @@ struct SettingsScreen: View {
         Binding(get: { store.data[keyPath: k] ?? false }, set: { store.data[keyPath: k] = $0 })
     }
     private func rename() {
-        if store.data.joined, !name.trimmed.isEmpty, name.trimmed != store.data.name { store.data.name = name.trimmed }
+        guard store.data.joined, !name.trimmed.isEmpty, name.trimmed != store.data.name else { return }
+        store.data.name = String(name.trimmed.prefix(24)); store.announce();
+        if online.exists { Task { try? await online.save(name: store.data.name) } }
+    }
+    private func claimName() {
+        guard username.count >= 3, username != store.data.username else { username = store.data.username ?? ""; return }
+        guard online.exists else { store.data.username = username; store.announce(); return }
+        Task {
+            do { try await online.save(username: username); store.announce() } catch {
+                trouble = Trouble.words(error); username = store.data.username ?? ""
+            }
+        }
     }
 }
 
 struct PrivacyScreen: View {
+    private let all: [(String, String)] = [
+        (
+            "What only you and your friends can see",
+            "Posts, captions, names, comments and chats are locked on your phone and opened on your friends' phones. We pass them along and can't open them. If you report something, that one thing is sent to us so a person can look at it."
+        ),
+        (
+            "What we can see",
+            "Your username, name and live photo, because that's how friends find you. Your phone number, scrambled, so one person has one account. How many people have papped you. When your phone connects, and how much it sends."
+        ),
+        (
+            "Your face",
+            "The face check runs on this iPhone. It checks that a real person is there. It doesn't work out who you are, and the video isn't saved. We don't keep a map of anyone's face, and nobody can search for you with a photo."
+        ),
+        (
+            "Your name on photos",
+            "Nobody can put your name on a photo unless you say yes. Until you do, only the two of you know you were asked."
+        ),
+        (
+            "How long things are kept",
+            "Chats stay online, locked, for 30 days after they arrive, so a new iPhone can catch up. They stay on your phones until you clear them. Posts stay until you delete them."
+        ),
+        (
+            "If you lose your iPhone",
+            "Your key is in your own iCloud Keychain, and we never have it. Sign in to your Apple Account on a new iPhone and Papped comes back. Film you haven't developed doesn't. If you lose the key as well, nobody can open what it locked, us included."
+        ),
+        (
+            "Deleting",
+            "Deleting a post removes it from your friends' phones the next time they open Papped. Deleting your account removes everything of yours online straight away. Somebody could still have taken a screenshot."
+        ),
+        ("Ads and tracking", "None."),
+    ]
     var body: some View {
-        Form {
-            Section("What's kept") {
-                Text(
-                    "Your name, your photos, your articles, the friends you've added, and a secret key made on this phone. The key is never copied anywhere. All of it is on this iPhone."
-                )
-            }
-            Section("What leaves this iPhone") {
-                Text(
-                    "Photos and articles go to your friends' phones, locked so only they can open them. If you haven't met for a while, a friend you both know can carry them, and can't look inside. Nothing else leaves unless you tap share. No ads and no tracking."
-                )
-            }
-            Section("Reports") {
-                Text(
-                    "Anything you report disappears from this iPhone straight away. The report is kept here, because there's nowhere to send it yet."
-                )
-            }
-            Section("Deleting") {
-                Text("Deleting your account in Settings removes everything at once. Copies you've already given to friends stay with them.")
-            }
-        }.font(.fig(17)).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).navigationTitle("Privacy")
+        Form { ForEach(all, id: \.0) { t, s in Section(t) { Text(s) } } }.font(.fig(17)).scrollContentBackground(.hidden).background(
+            Color.paper.ignoresSafeArea()
+        ).navigationTitle("Privacy")
     }
 }
