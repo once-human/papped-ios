@@ -29,17 +29,24 @@ struct Paper: View {
     }
 }
 
+/// The same paper for live video, where blending doesn't work: only its ridges, see-through everywhere else.
+struct Ridges: View {
+    var body: some View {
+        Color.clear.overlay { Image("ridges").resizable().scaledToFill() }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Paper goes over the content. Glass goes over the paper.
 ///
-/// Turn the paper off over live video. iOS can't blend a layer with the camera's picture, so it shows as a grey sheet.
+/// Over live video, use ridges instead. iOS can't blend a layer with the camera's picture, so paper shows as a grey sheet.
 struct Page<Content: View, Glass: View>: View {
-    var paper = true
+    var live = false
     @ViewBuilder var content: Content
     @ViewBuilder var glass: Glass
     var body: some View {
         ZStack {
             content
-            if paper { Paper().ignoresSafeArea() }
+            if live { Ridges().ignoresSafeArea() } else { Paper().ignoresSafeArea() }
             glass
         }
     }

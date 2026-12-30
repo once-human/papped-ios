@@ -222,7 +222,7 @@ struct CameraScreen: View {
 
     var body: some View {
         let w = screen.size.width, h = w * 1.2725
-        Page(paper: false) {
+        Page(live: true) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: screen.top)
                 VStack(spacing: 0) {
@@ -246,12 +246,7 @@ struct CameraScreen: View {
                     Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
                 }.background(Color.film)
                 Spacer(minLength: 0)
-            }.frame(width: w, height: screen.size.height).background {
-                // The camera's body has the texture. The picture never does.
-                ZStack {
-                    Color(red: 0.07, green: 0.06, blue: 0.055); Paper()
-                }.compositingGroup()
-            }.physical()
+            }.frame(width: w, height: screen.size.height).background(Color(red: 0.07, green: 0.06, blue: 0.055)).physical()
         } glass: {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
