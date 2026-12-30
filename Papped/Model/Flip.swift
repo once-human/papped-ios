@@ -7,7 +7,12 @@ import Vision
 ///
 /// A sheet with one frame is an ordinary picture, so everything that shows a flipbook shows those too.
 struct Flip: Codable, Hashable {
-    enum Back: String, Codable, CaseIterable { case yellow, red, blue, pink, paper, black, none, room }
+    enum Back: String, Codable, CaseIterable {
+        case yellow, red, blue, pink, paper, black, none, room
+        static let papers: [Back] = [.yellow, .pink, .blue, .red, .paper]
+        /// Everyone starts with a colour of their own.
+        static func of(_ name: String) -> Back { [.yellow, .red, .blue, .pink][name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 4] }
+    }
     static let most = 30, cell = CGSize(width: 400, height: 500), biggest = 2_500_000
     /// Cut out, and as it was filmed. You keep both. Friends are only sent the one you chose.
     var cut: UUID?, room: UUID?
@@ -15,6 +20,8 @@ struct Flip: Codable, Hashable {
     var back = Back.yellow
     /// Filmed during the face check, not picked from the gallery.
     var live = false
+    /// Something they cut out themselves, rather than their face.
+    var sticker: Bool?
     var file: UUID? { back == .room ? room : cut }
 
     /// The first version had sixteen frames, four to a row.
@@ -38,7 +45,7 @@ struct Flip: Codable, Hashable {
                 s, 0,
                 [
                     kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: small ? max(w, h) / 2 : max(w, h),
+                    kCGImageSourceThumbnailMaxPixelSize: small ? max(w, h) * 2 / 3 : max(w, h),
                 ] as CFDictionary)
         else { return nil }
         let x = all.width / across(n), y = all.height / rows(n)
@@ -46,15 +53,13 @@ struct Flip: Codable, Hashable {
     }
 }
 
-/// Cuts a person out of a few frames, leaving a white edge the way scissors would.
+/// Cuts a person out of a few frames, cleanly, hair and all.
 enum Scissors {
     private static let ctx = CIContext()
     /// Two sheets, cut out and as filmed. Nothing when there's nobody to cut out.
     static func cut(_ frames: [CGImage]) -> (cut: Data, room: Data)? {
         let n = min(frames.count, Flip.most), c = Flip.cell, all = CGRect(origin: .zero, size: c)
         guard n > 0, let a = sheet(n, clear: true), let b = sheet(n, clear: false) else { return nil }
-        let look = VNGeneratePersonSegmentationRequest(), hand = VNSequenceRequestHandler()
-        look.qualityLevel = .accurate; look.outputPixelFormat = kCVPixelFormatType_OneComponent8
         var found = 0
         for (i, f) in frames.prefix(n).enumerated() {
             let raw = CIImage(cgImage: f), k = max(c.width / raw.extent.width, c.height / raw.extent.height)
@@ -65,24 +70,45 @@ enum Scissors {
                 x: CGFloat(i % Flip.across(n)) * c.width, y: CGFloat(Flip.rows(n) - 1 - i / Flip.across(n)) * c.height, width: c.width,
                 height: c.height)
             b.draw(flat, in: at)
-            try? hand.perform([look], on: flat)
-            guard let m = look.results?.first?.pixelBuffer, cover(m) > 0.05 else { continue }
-            found += 1
-            let s = CIImage(cvPixelBuffer: m, options: [.colorSpace: NSNull()])
-            let mask = crisp(s.transformed(by: .init(scaleX: c.width / s.extent.width, y: c.height / s.extent.height)), 6).clampedToExtent()
-            let wide = CIFilter.morphologyMaximum(); wide.inputImage = mask; wide.radius = 8
-            guard let w = wide.outputImage else { continue }
-            let edge = crisp(w.applyingGaussianBlur(sigma: 3), 5).cropped(to: all)
-            let paper = CIImage(color: CIColor(red: 0.985, green: 0.98, blue: 0.965)).cropped(to: all)
-            let on = CIFilter.blendWithRedMask(); on.inputImage = img; on.backgroundImage = paper; on.maskImage = mask.cropped(to: all)
-            let out = CIFilter.blendWithRedMask(); out.inputImage = on.outputImage;
-            out.backgroundImage = CIImage(color: .clear).cropped(to: all); out.maskImage = edge
+            guard let mask = outline(flat) else { continue }; found += 1
+            let out = CIFilter.blendWithRedMask(); out.inputImage = img
+            out.backgroundImage = CIImage(color: .clear).cropped(to: all); out.maskImage = mask.cropped(to: all)
             if let o = out.outputImage, let g = ctx.createCGImage(o, from: all) { a.draw(g, in: at) }
         }
-        guard found * 4 >= n * 3, let x = a.makeImage().flatMap({ pack($0, 0.8) }), let y = b.makeImage().flatMap({ pack($0, 0.72) }) else {
+        guard found * 2 >= n, let x = a.makeImage().flatMap({ pack($0, 0.8) }), let y = b.makeImage().flatMap({ pack($0, 0.72) }) else {
             return nil
         }
         return (x, y)
+    }
+    /// Where they are in one frame. The same tool that lifts people out of photos does the edge, because it can follow hair. The older one,
+    /// which only knows people, is there for when that finds nothing.
+    private static func outline(_ g: CGImage) -> CIImage? {
+        let c = CGSize(width: g.width, height: g.height), lift = VNGenerateForegroundInstanceMaskRequest(),
+            hand = VNImageRequestHandler(cgImage: g)
+        try? hand.perform([lift])
+        func fit(_ m: CVPixelBuffer) -> CIImage {
+            let s = CIImage(cvPixelBuffer: m, options: [.colorSpace: NSNull()])
+            return s.transformed(by: .init(scaleX: c.width / s.extent.width, y: c.height / s.extent.height))
+        }
+        if let r = lift.results?.first, !r.allInstances.isEmpty,
+            let m = try? r.generateScaledMaskForImage(forInstances: r.allInstances, from: hand)
+        {
+            // Half a step inside the edge, so none of the room comes along.
+            let i = fit(m);
+            if share(i, c) > 0.08 { return crisp(i.clampedToExtent().applyingGaussianBlur(sigma: 1), 1.7, 0.6).cropped(to: i.extent) }
+        }
+        let look = VNGeneratePersonSegmentationRequest(); look.qualityLevel = .accurate;
+        look.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        try? hand.perform([look]); guard let m = look.results?.first?.pixelBuffer, cover(m) > 0.05 else { return nil }
+        return crisp(fit(m), 2.4, 0.58)
+    }
+    private static func share(_ i: CIImage, _ c: CGSize) -> Double {
+        var p: Swift.Float = 0
+        ctx.render(
+            i.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: CGRect(origin: .zero, size: c))]),
+            toBitmap: &p,
+            rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .Rf, colorSpace: nil)
+        return Double(p)
     }
     private static func sheet(_ n: Int, clear: Bool) -> CGContext? {
         CGContext(
@@ -90,10 +116,11 @@ enum Scissors {
             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: (clear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue)
     }
-    private static func crisp(_ i: CIImage, _ k: CGFloat) -> CIImage {
+    /// A harder edge, `k` times steeper, around where the mask crosses `at`.
+    private static func crisp(_ i: CIImage, _ k: CGFloat, _ at: CGFloat) -> CIImage {
         i.applyingFilter(
             "CIColorMatrix",
-            parameters: ["inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0.5 - k / 2, y: 0, z: 0, w: 0)]
+            parameters: ["inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0.5 - k * at, y: 0, z: 0, w: 0)]
         ).applyingFilter("CIColorClamp")
     }
     /// How much of the frame is a person.
@@ -111,8 +138,8 @@ enum Scissors {
     }
     /// Head and shoulders around a face, in a photo somebody picked. The box is in the photo's own points, from the top left.
     static func crop(_ u: UIImage, around f: CGRect) -> CGImage? {
-        let w = min(u.size.width, u.size.height / 1.25, f.width * 2.9), h = w * 1.25
-        let x = max(0, min(u.size.width - w, f.midX - w / 2)), y = max(0, min(u.size.height - h, f.midY - h * 0.49))
+        let w = min(u.size.width, u.size.height / 1.25, f.width * 2.35), h = w * 1.25
+        let x = max(0, min(u.size.width - w, f.midX - w / 2)), y = max(0, min(u.size.height - h, f.midY - h * 0.47))
         let o = UIGraphicsImageRendererFormat(); o.scale = 1
         return UIGraphicsImageRenderer(size: Flip.cell, format: o).image { _ in
             let k = Flip.cell.width / w; u.draw(in: CGRect(x: -x * k, y: -y * k, width: u.size.width * k, height: u.size.height * k))
@@ -127,8 +154,26 @@ extension Store {
         // The last few are kept, so you can go back to one.
         var d = data, kept = [d.flip].compactMap { $0 } + (d.flips ?? []); let gone = kept.dropFirst(Store.faces - 1);
         kept = Array(kept.prefix(Store.faces - 1))
-        d.flips = kept; d.flip = Flip(cut: a, room: b, count: count, back: d.flip?.back ?? .none, live: live); data = d
+        d.flips = kept; d.flip = Flip(cut: a, room: b, count: count, back: d.flip?.back ?? .of(d.name), live: live); data = d
         gone.flatMap { [$0.cut, $0.room] }.compactMap { $0 }.forEach(scrap); announce(faces: true)
+    }
+    /// Just your letter. The picture you were wearing goes back with the others.
+    func bare() { guard let f = data.flip else { return }; var d = data; d.flips = [f] + (d.flips ?? []); d.flip = nil; data = d }
+    /// Cuts it out again from how it was filmed. For pictures made when the edge was rougher.
+    func recut() async {
+        guard data.cuts != 2 else { return }
+        for f in [data.flip].compactMap({ $0 }) + (data.flips ?? []) {
+            guard let old = f.cut, let d = f.room.flatMap(raw) else { continue }; let n = f.count
+            let new = await Task.detached(priority: .utility) { Flip.frames(d, count: n, small: false).flatMap(Scissors.cut)?.cut }.value
+            let id = UUID(); guard let new, write(new, id) else { continue }
+            if data.flip?.cut == old { data.flip?.cut = id }
+            if let i = data.flips?.firstIndex(where: { $0.cut == old }) { data.flips?[i].cut = id }
+            scrap(old)
+        }
+        for i in (data.friends ?? []).indices where data.friends?[i].isExample == true {
+            if let c = data.friends?[i].flip?.cut { erase(c) }; data.friends?[i].flip = nil
+        }
+        data.cuts = 2; if data.flip != nil { announce(faces: true) }
     }
     func back(_ b: Flip.Back) { guard data.flip != nil, data.flip?.back != b else { return }; data.flip?.back = b }
     /// The friend, or you, by name. Used where only a name was written down.
