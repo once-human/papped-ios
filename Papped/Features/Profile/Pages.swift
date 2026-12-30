@@ -365,15 +365,27 @@ struct Scribble: Shape {
 struct SettingsScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Server.self) private var server
+    @Environment(\.screen) private var screen
     @State private var name = ""
     @State private var asking = false
+    @State private var signing = false
     @State private var blocked = false
     @State private var size = ""
     private var day: Int { store.data.pressDay ?? 1 }
     private var hour: Int { store.data.pressHour ?? 18 }
     var body: some View {
         Form {
-            you; camera; press; people; rest
+            you; account; camera; press; people; rest
+        }
+        .fullScreenCover(isPresented: $signing) {
+            SignUp(start: .phone) { n, adult in
+                if adult { store.data.name = n; store.data.adult = true; name = n }
+                signing = false;
+                Task {
+                    await server.rename(store.data.name); await server.sync(store)
+                }
+            }.environment(\.screen, screen)
         }
         .font(.fig(17)).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).navigationTitle("Settings").tint(
             .flashRed
@@ -382,13 +394,17 @@ struct SettingsScreen: View {
             name = store.data.name; size = store.size
         }.onDisappear(perform: rename)
         .confirmationDialog(
-            "This deletes every photo, issue and friend from this iPhone. It can't be undone.", isPresented: $asking,
+            "This deletes your account, and every photo, issue and friend. It can't be undone.", isPresented: $asking,
             titleVisibility: .visible
         ) {
             Button("Delete everything", role: .destructive) {
-                UNUserNotificationCenter.current().removeAllPendingNotificationRequests();
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    router.paths = [:]; router.tab = .issue; store.startOver()
+                Task {
+                    // The server first. If that fails, nothing is deleted and we say so.
+                    do { try await server.leave() } catch { server.trouble = "\(error.localizedDescription) Nothing was deleted."; return }
+                    UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+                    withAnimation(.easeInOut(duration: 0.6)) {
+                        router.paths = [:]; router.tab = .issue; store.startOver()
+                    }
                 }
             }
         }
@@ -414,6 +430,23 @@ struct SettingsScreen: View {
             }.padding(.vertical, 4)
         } footer: {
             Text("This is your magazine's name on every profile and issue.")
+        }
+    }
+    @ViewBuilder private var account: some View {
+        Section {
+            if server.signedIn {
+                LabeledContent("Signed in", value: server.reachable ? "Connected" : "Can't reach Papped")
+                Button("Sign out") { Task { await server.signOut() } }
+            } else {
+                Button("Sign in with your number") { signing = true }
+            }
+        } header: {
+            Text("Account")
+        } footer: {
+            Text(
+                server.signedIn
+                    ? "Photos and issues reach your friends wherever they are."
+                    : "Until you sign in, friends only get things when they're next to you.")
         }
     }
     @ViewBuilder private var camera: some View {
