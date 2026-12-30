@@ -5,7 +5,11 @@ struct PeopleScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
+    @Environment(Server.self) private var server
     @ObservedObject var nearby: Nearby
+    @State private var mine: String?
+    @State private var typing = false
+    @State private var code = ""
     @State private var adding = false
     @State private var text = ""
     @State private var wanted: Wanting?
@@ -37,7 +41,8 @@ struct PeopleScreen: View {
                     }.padding(22).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(Color.envelope).padding(
                         .top, 14
                     ).animation(.settle, value: near).floatIn()
-                    head("Friends", store.friends.isEmpty ? "Nobody yet. You add each other in person, so every one of them is real." : nil)
+                    if server.signedIn { away }
+                    head("Friends", store.friends.isEmpty ? "Nobody yet. You both have to say yes, so every one of them is real." : nil)
                     ForEach(store.friends) { f in
                         let wait = store.waitingFor(f.id).count, here = nearby.peers.contains { $0.id == f.id },
                             last = store.theirs.first { $0.ownerID == f.id }
@@ -107,6 +112,52 @@ struct PeopleScreen: View {
                 }
             }; Button("Cancel", role: .cancel) { text = "" }
         }
+    }
+    /// For friends in another city: a code that works once.
+    private var away: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(mine == nil ? "Not in the same room?" : "Read them this").font(.fig(34)).tracking(-0.9)
+            if let mine {
+                Text(mine).font(.fig(62, .semibold)).tracking(4).minimumScaleFactor(0.6).lineLimit(1).padding(.top, 4).textSelection(
+                    .enabled
+                )
+                .accessibilityLabel(mine.map(String.init).joined(separator: " ")).transition(.opacity)
+            }
+            Text(mine == nil ? "Read a friend your code, or type in theirs." : "It works once, for ten minutes.").font(.fig(18)).padding(
+                .top, 6)
+            HStack(spacing: 10) {
+                choice(mine == nil ? "Get a code" : "New code") {
+                    Task {
+                        do { let c = try await server.invite(); withAnimation(.settle) { mine = c } } catch {
+                            server.trouble = error.localizedDescription
+                        }
+                    }
+                }
+                choice("Type theirs") { typing = true }
+            }.padding(.top, 18)
+        }.foregroundStyle(Color.card).padding(22).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(
+            Ink.blue.color
+        )
+        .alert("Their code", isPresented: $typing) {
+            TextField("Six letters", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Add") {
+                let c = code; code = ""
+                Task {
+                    do {
+                        let f = try await server.join(c); withAnimation(.settle) { store.befriend(f.id, f.name) }; await server.sync(store)
+                    } catch {
+                        server.trouble = error.localizedDescription
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { code = "" }
+        }
+    }
+    private func choice(_ t: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(t).font(.fig(17)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 48).background(
+                Color.card, in: Capsule())
+        }.buttonStyle(.plain)
     }
     private func head(_ t: String, _ sub: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
