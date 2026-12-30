@@ -143,8 +143,8 @@ struct Thread: View {
                     Text("Has anyone switched from engineering to design?").font(.fig(34)).tracking(-0.8).padding(.top, screen.top + 58)
                         .expose()
                     HStack(alignment: .top, spacing: 10) {
-                        person("riyasun", "You", "asked", 0); person("hands", "Aisha", "your friend", 18);
-                        person("walk", "Dev", "Aisha's cousin", 0)
+                        person("shore", "You", "asked", 0); person("saree", "Aisha", "your friend", 18);
+                        person("hills", "Dev", "Aisha's cousin", 0)
                     }
                     .overlay(alignment: .top) {
                         GeometryReader { g in

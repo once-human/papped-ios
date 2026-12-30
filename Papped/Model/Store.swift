@@ -85,7 +85,7 @@ extension Pic {
         guard data.seeded != true else { return }
         data.seeded = true
         let night = Calendar.current.date(bySettingHour: 23, minute: 40, second: 0, of: Date().addingTimeInterval(-86400)) ?? Date()
-        if let i = UIImage(named: "riyasun") { _ = add(i, who: data.name, by: "Aisha", ofMe: true, date: night, example: true) }
+        if let i = UIImage(named: "shore") { _ = add(i, who: data.name, by: "Aisha", ofMe: true, date: night, example: true) }
     }
     var examples: Bool { data.examples ?? true }
     func dropExamples() {

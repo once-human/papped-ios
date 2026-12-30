@@ -3,3 +3,8 @@ build/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# Real photos of real people. They stay on this Mac.
+Papped/Resources/Mine.xcassets/
+# Where the server is on this network.
+Papped/Resources/server.txt

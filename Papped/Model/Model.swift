@@ -66,27 +66,28 @@ extension Issue {
         func p(_ a: String, _ c: String, _ by: String, _ x: Double, _ y: Double) -> Pic { Pic(asset: a, caption: c, by: by, x: x, y: y) }
         var i = Issue(); i.id = UUID(uuidString: "00000000-0000-0000-0000-000000000014")!
         i.number = 14; i.date = .distantPast; i.owner = "Example"; i.isExample = true
-        i.headline = "Nobody did\nthe dishes."; i.line = "Kabir loses the bet.\nWe have the pictures.";
-        i.cover = p("flowers", "Dinner", "Meera", 0.38, 0.5)
-        let dinner = [
-            p("table", "Dinner, by Riya", "Riya", 0.5, 0.6), p("flowers", "Dinner, by Meera", "Meera", 0.4, 0.85),
-            p("bread", "Dinner, by Aisha", "Aisha", 0.15, 0.6), p("feast", "Dinner, by Kabir", "Kabir", 0.6, 0.48),
-            p("spread", "Dinner, by Meera", "Meera", 0.2, 0.5), p("table", "Dinner, by Riya", "Riya", 0.95, 0.95),
-            p("bread", "Dinner, by Aisha", "Aisha", 0.85, 0.6), p("spread", "Dinner, by Kabir", "Kabir", 0.8, 0.5),
-            p("feast", "Dinner, by Kabir", "Kabir", 0.5, 0.9),
+        i.headline = "No photos,\nplease."; i.line = "Four tries,\none elbow."
+        i.cover = p("saree", "Aisha, mostly elbow", "Meera", 0.55, 0.6)
+        let ate = [
+            p("thali", "Lunch, by Kabir", "Kabir", 0.5, 0.5), p("drinks", "One each, by Meera", "Meera", 0.5, 0.4),
+            p("tea", "Working, by Dev", "Dev", 0.5, 0.7), p("pizza", "Gone, by Riya", "Riya", 0.5, 0.6),
+            p("noodles", "Roadside, by Aisha", "Aisha", 0.5, 0.65), p("tikki", "Hot, by Kabir", "Kabir", 0.5, 0.5),
+            p("seaside", "Breakfast, by Dev", "Dev", 0.5, 0.95), p("petals", "Not food, by Meera", "Meera", 0.5, 0.85),
         ]
         i.stories = [
-            Story(kind: .photo, text: "Four phones, one table, and a chicken that Riya still won't talk about.", pics: [dinner[0]]),
-            Story(kind: .roll, title: "Saturday dinner", pics: dinner),
             Story(
-                kind: .photo, title: "Kabir loses the bet.",
-                text: "He said he could go a whole weekend without checking his phone. He made it to lunch.",
-                pics: [p("kabir", "Kabir, by Meera", "Meera", 0.5, 0.25)], tone: .black),
+                kind: .photo, text: "Breakfast by the sea. He ate the garnish and asked if there was more.",
+                pics: [p("seaside", "Breakfast, by Dev", "Dev", 0.5, 0.8)]),
+            Story(kind: .roll, title: "What we ate", pics: ate),
+            Story(
+                kind: .photo, title: "He kept\nthe cup.",
+                text: "Six hours on his feet, no voice by Monday, and one plastic cup that now lives on his desk.",
+                pics: [p("redcup", "After the show, by Dev", "Dev", 0.5, 0.3)], tone: .black),
             Story(
                 kind: .prints, title: "Caught",
                 pics: [
-                    p("meera", "Meera, by Kabir", "Kabir", 0.5, 0.35), p("walk", "Dev, late", "Aisha", 0.6, 0.8),
-                    p("hands", "Aisha says no", "Dev", 0.46, 0.5),
+                    p("trees", "Hands up, by Aisha", "Aisha", 0.5, 0.75), p("hills", "Dev, waiting for rain", "Meera", 0.85, 0.7),
+                    p("shore", "Leaving already", "Kabir", 0.55, 0.7),
                 ]),
         ]
         return i

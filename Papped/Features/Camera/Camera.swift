@@ -99,7 +99,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     func shoot(_ done: @escaping (UIImage?) -> Void) {
         shotMono = mono
         if Self.isTest {
-            let n = ["meera", "kabir", "hands", "walk", "riyasun", "spread"][testIndex % 6]; testIndex += 1
+            let n = ["hiding", "redcup", "trees", "hills", "shore", "thali"][testIndex % 6]; testIndex += 1
             done(UIImage(named: n).flatMap { Self.print($0, mono: shotMono) }); return
         }
         guard status == .ready else { done(nil); return }
@@ -333,7 +333,7 @@ struct CameraScreen: View {
                 Color.film)
         default:
             if Camera.isTest {
-                Photo(print: Print(id: "t", asset: ["Kabir": "kabir", "Aisha": "hands"][subject] ?? "meera"))
+                Photo(print: Print(id: "t", asset: ["Kabir": "redcup", "Aisha": "trees"][subject] ?? "hiding"))
             } else {
                 Preview(session: camera.session).saturation(camera.mono ? 0 : 1).accessibilityLabel("Viewfinder")
             }

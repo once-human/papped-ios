@@ -174,7 +174,7 @@ struct Root: View {
         private func openForTest() {
             guard Camera.isTest, let go = Camera.testScreen else { return }
             store.setNight(); store.data.name = "Riya"; store.data.joined = true; store.data.crew = ["Kabir", "Meera", "Aisha"]
-            for (i, a) in ["meera", "kabir", "hands", "walk"].enumerated() {
+            for (i, a) in ["hiding", "redcup", "trees", "hills"].enumerated() {
                 if let u = UIImage(named: a), let p = Camera.print(u, mono: i == 2) {
                     _ = store.add(p, who: ["Meera", "Kabir", "Aisha", "Kabir"][i], by: "Riya", ofMe: false)
                 }
@@ -182,7 +182,7 @@ struct Root: View {
             func me(_ a: String, _ by: String) -> Shot? { UIImage(named: a).flatMap { store.add($0, who: "Riya", by: by, ofMe: true) } }
             let roll = store.roll, three = Set(roll.prefix(3).map(\.id))
             if go != "roll", go != "rolllit" { store.set(three, .printed) }
-            if !["one", "onelit", "tally", "bare"].contains(go), let a = me("riyaflash", "Meera"), let b = me("riyasun", "Kabir") {
+            if !["one", "onelit", "tally", "bare"].contains(go), let a = me("seaside", "Meera"), let b = me("shore", "Kabir") {
                 store.set([a.id, b.id], .printed)
             }
             if !["bare", "make0"].contains(go) {
@@ -207,7 +207,7 @@ struct Root: View {
             case "camera": router.capture = .camera(nil)
             case "event", "event2", "event3", "eventend", "eventadd", "eventsoon", "eventover", "frame", "eventcam":
                 store.setNight(); let e = go == "eventsoon" ? "gallery" : go == "eventover" ? "supper" : "fred"
-                for (n, a) in ["wind", "hands", "red"].enumerated() {
+                for (n, a) in ["cup", "redhands", "crowd"].enumerated() {
                     if let u = UIImage(named: a), let p = Camera.print(u, mono: false),
                         let s = store.add(p, who: Event.night, by: "Riya", ofMe: false, event: "fred")
                     {
@@ -218,7 +218,7 @@ struct Root: View {
                 if go == "eventcam" { router.event = "fred"; router.capture = .camera(nil) }
             case "catch": router.capture = .camera("Kabir")
             case "roll", "rolllit": router.capture = .darkroom(roll)
-            case "one", "onelit", "tally": if let s = me("riyasun", "Kabir") { router.capture = .darkroom([s]) }
+            case "one", "onelit", "tally": if let s = me("shore", "Kabir") { router.capture = .darkroom([s]) }
             case "you", "bare": router.tab = .you
             case "you2": router.tab = .you
             case "people", "wanted": store.befriend("x", "Tara"); router.tab = .people
@@ -226,7 +226,7 @@ struct Root: View {
             case "make", "make0", "cover", "picker": router.tab = .make
             case "story": router.tab = .make; if let s = store.draft.stories.first { router.go(.story(s.id)) }
             case "photo": if let s = store.printed.first { router.go(.photo(store.print(s))) }
-            case "sheet": router.go(.sheet("Saturday dinner", Issue.example.stories[1].pics))
+            case "sheet": router.go(.sheet("What we ate", Issue.example.stories[1].pics))
             case "read": if let i = store.mine.first { router.go(.read(i.id)) }
             case "thread": router.go(.thread)
             case "settings": router.tab = .you; router.go(.settings)

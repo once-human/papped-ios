@@ -49,37 +49,31 @@ extension Event {
                 id: "\(e)-\(Int(m))", pic: Pic(asset: a, caption: "", by: by, x: x, y: y, zoom: zoom), at: start.addingTimeInterval(m * 60),
                 by: by, chapter: chapter)
         }
-        let day = 86400.0, supper = night.addingTimeInterval(-day), opening = night.addingTimeInterval(day)
+        let day = 86400.0, supper = night.addingTimeInterval(-day * 0.58), opening = night.addingTimeInterval(day * 0.86)
         return [
             Event(
-                id: "fred", title: "Fred again..", place: "Mahalaxmi Racecourse, Mumbai", start: night,
-                end: night.addingTimeInterval(4.5 * 3600),
-                cover: Pic(asset: "red", x: 0.52, y: 0.5), tone: .red,
+                id: "fred", title: "Fred again..", place: "India tour, December", start: night, end: night.addingTimeInterval(4.5 * 3600),
+                cover: Pic(asset: "redhands", x: 0.45, y: 0.5), tone: .red,
                 frames: [
-                    f("fred", night, 4, "walk", "Meera", 0.6, 0.9, "Doors"), f("fred", night, 11, "wind", "Dev", 0.4, 0.6),
-                    f("fred", night, 19, "kabir", "Ishaan", 0.5, 0.2),
-                    f("fred", night, 52, "aishacam", "Tara", 0.6, 0.45, "Lights go down"),
-                    f("fred", night, 58, "riyadark", "Aisha", 0.5, 0.5), f("fred", night, 61, "red", "Zoya", 0.55, 0.5),
-                    f("fred", night, 88, "riyaflash", "Kabir", 0.5, 0.3, "The drop"), f("fred", night, 90, "meera", "Dev", 0.5, 0.3),
-                    f("fred", night, 91, "aishacam", "Neel", 0.2, 0.5, zoom: 1.7), f("fred", night, 93, "hands", "Meera", 0.46, 0.5),
-                    f("fred", night, 126, "wind", "Zoya", 0.45, 0.8, "Everyone needs a cab", zoom: 1.35),
-                    f("fred", night, 134, "walk", "Tara", 0.1, 0.7, zoom: 1.5),
+                    f("fred", night, 4, "gate", "Meera", 0.5, 0.45, "Doors"), f("fred", night, 26, "cup", "Dev", 0.5, 0.45),
+                    f("fred", night, 38, "redcup", "Ishaan", 0.5, 0.3), f("fred", night, 58, "flare", "Tara", 0.45, 0.9, "Lights go down"),
+                    f("fred", night, 64, "keys", "Aisha", 0.5, 1), f("fred", night, 71, "blue", "Zoya", 0.5, 0.6),
+                    f("fred", night, 92, "redhands", "Kabir", 0.5, 0.5, "The drop"), f("fred", night, 93, "stage", "Dev", 0.5, 0.5),
+                    f("fred", night, 118, "crowd", "Neel", 0.5, 0.6),
+                    f("fred", night, 131, "letters", "Zoya", 0.4, 0.5, "Everyone needs a cab"),
+                    f("fred", night, 138, "street", "Tara", 0.5, 0.12, zoom: 1.45),
                 ]),
             Event(
-                id: "gallery", title: "Opening night", place: "Kala Ghoda, Mumbai", start: opening,
-                end: opening.addingTimeInterval(4 * 3600),
-                cover: Pic(asset: "walk", x: 0.5, y: 0.6), tone: .yellow),
+                id: "gallery", title: "Last light", place: "The beach, bring a jumper", start: opening,
+                end: opening.addingTimeInterval(2 * 3600),
+                cover: Pic(asset: "sand", x: 0.56, y: 0.5), tone: .yellow),
             Event(
-                id: "supper", title: "Supper for forty", place: "A terrace in Bandra", start: supper,
-                end: supper.addingTimeInterval(3 * 3600),
-                cover: Pic(asset: "feast", x: 0.5, y: 0.5), tone: .black,
+                id: "supper", title: "Flower market", place: "Before breakfast", start: supper, end: supper.addingTimeInterval(3 * 3600),
+                cover: Pic(asset: "market", x: 0.5, y: 0.5), tone: .black,
                 frames: [
-                    f("supper", supper, 6, "flowers", "Aisha", 0.4, 0.5, "Laying the table"),
-                    f("supper", supper, 34, "spread", "Neel", 0.3, 0.5),
-                    f("supper", supper, 41, "table", "Riya", 0.5, 0.6, "Nobody waited"),
-                    f("supper", supper, 47, "bread", "Kabir", 0.2, 0.6),
-                    f("supper", supper, 55, "feast", "Meera", 0.5, 0.5),
-                    f("supper", supper, 120, "table", "Dev", 0.95, 0.95, "What was left", zoom: 1.5),
+                    f("supper", supper, 6, "market", "Aisha", 0.5, 0.75, "Under the yellow roof"),
+                    f("supper", supper, 22, "petals", "Neel", 0.5, 0.85), f("supper", supper, 31, "petals", "Kabir", 0.5, 0.15, zoom: 1.4),
+                    f("supper", supper, 74, "tea", "Dev", 0.5, 0.6, "Then tea"),
                 ]),
         ]
     }

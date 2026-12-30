@@ -404,7 +404,7 @@ struct HomeScreen: View {
     }
     private var candidates: [Pic] {
         let own = (store.printed + store.ofMe).prefix(8).map(store.pic); if !own.isEmpty { return own }
-        return store.examples ? ["meera", "kabir", "hands"].compactMap { a in Issue.example.pics.first { $0.asset == a } } : []
+        return store.examples ? ["trees", "redcup", "hills"].compactMap { a in Issue.example.pics.first { $0.asset == a } } : []
     }
     @ViewBuilder private var vote: some View {
         let c = candidates, w = screen.size.width

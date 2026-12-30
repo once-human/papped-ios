@@ -242,9 +242,9 @@ struct Welcome: View {
         let w = screen.size.width
         ZStack(alignment: .top) {
             ZStack {
-                card("meera", "", w * 0.48).rotationEffect(.degrees(out ? -9 : -2)).offset(x: out ? -w * 0.33 : 0, y: 26)
-                card("kabir", "", w * 0.48).rotationEffect(.degrees(out ? 10 : 2)).offset(x: out ? w * 0.34 : 0, y: 12)
-                card("riyaflash", "no photos please", w * 0.58).overlay { Color.white.opacity(strobe) }.rotationEffect(.degrees(-2))
+                card("redhands", "", w * 0.48).rotationEffect(.degrees(out ? -9 : -2)).offset(x: out ? -w * 0.33 : 0, y: 26)
+                card("shore", "", w * 0.48).rotationEffect(.degrees(out ? 10 : 2)).offset(x: out ? w * 0.34 : 0, y: 12)
+                card("saree", "no photos please", w * 0.58).overlay { Color.white.opacity(strobe) }.rotationEffect(.degrees(-2))
             }.frame(width: w).padding(.top, screen.top + 14)
             VStack(spacing: 0) {
                 Text("Papped").font(.fig(22, .semibold)).tracking(-0.8).foregroundStyle(Color.flashRed).padding(.bottom, 4)
