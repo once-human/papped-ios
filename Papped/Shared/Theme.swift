@@ -30,12 +30,17 @@ struct Paper: View {
 }
 
 /// Paper goes over the content. Glass goes over the paper.
+///
+/// Turn the paper off over live video. iOS can't blend a layer with the camera's picture, so it shows as a grey sheet.
 struct Page<Content: View, Glass: View>: View {
+    var paper = true
     @ViewBuilder var content: Content
     @ViewBuilder var glass: Glass
     var body: some View {
         ZStack {
-            content; Paper().ignoresSafeArea(); glass
+            content
+            if paper { Paper().ignoresSafeArea() }
+            glass
         }
     }
 }
