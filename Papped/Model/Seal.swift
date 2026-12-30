@@ -121,7 +121,7 @@ final class Line {
     private(set) var them: Hello?
     private(set) var open = false
     private var transcript = Data()
-    private var out: SymmetricKey?, into: SymmetricKey?, files: SymmetricKey?
+    private var out: SymmetricKey?, into: SymmetricKey?
     private var sent: UInt64 = 0, got: UInt64 = 0
 
     init?(_ me: Identity, name: String) {
@@ -140,7 +140,7 @@ final class Line {
         func key(_ what: String) -> SymmetricKey {
             shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: transcript, sharedInfo: Data(what.utf8), outputByteCount: 32)
         }
-        out = key(first ? "low to high" : "high to low"); into = key(first ? "high to low" : "low to high"); files = key("files")
+        out = key(first ? "low to high" : "high to low"); into = key(first ? "high to low" : "low to high")
         them = h; return try? me.signing.signature(for: transcript + Data(me.id.utf8))
     }
     func prove(_ sig: Data) -> Bool {
@@ -162,14 +162,6 @@ final class Line {
             let p = try? ChaChaPoly.open(b, using: into)
         else { return nil }
         got += 1; return p
-    }
-    func sealFile(_ d: Data, _ name: String) -> Data? {
-        files.flatMap { try? ChaChaPoly.seal(d, using: $0, authenticating: Data(name.utf8)).combined }
-    }
-    func openFile(_ d: Data, _ name: String) -> Data? {
-        files.flatMap { k in
-            (try? ChaChaPoly.SealedBox(combined: d)).flatMap { try? ChaChaPoly.open($0, using: k, authenticating: Data(name.utf8)) }
-        }
     }
     /// Lets two friends find out who they both know without naming anybody else.
     func blind(_ id: String) -> Data { Data(SHA256.hash(data: transcript + Data(id.utf8))) }

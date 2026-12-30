@@ -1,80 +1,203 @@
 import Foundation
 import MultipeerConnectivity
 
-/// Friends meet phone to phone. No server: if you're not close enough to be caught, you're not close enough to connect.
+/// What Nearby needs from the app: who you are, who you know, and what's waiting for them.
+protocol Desk: AnyObject {
+    var identity: Identity { get }
+    var myName: String { get }
+    var friendIDs: [String] { get }
+    func card(of id: String) -> Data?
+    func isBlocked(_ id: String) -> Bool
+    func befriend(_ card: Data, _ name: String)
+    // Letters, for friends who are here.
+    func letters(for id: String) -> [UUID]
+    func note(_ letter: UUID, for id: String) -> Note?
+    func delivered(_ letter: UUID)
+    /// `by` is the friend who carried it, if it didn't come straight from the sender.
+    func receive(_ n: Note, from id: String, by: String?)
+    // Carrying, for friends who aren't.
+    var carries: Bool { get }
+    /// Friends with something waiting that this carrier hasn't taken yet.
+    func wanting(besides carrier: String) -> [String]
+    func parcel(to id: String, by carrier: String) -> Parcel?
+    func took(_ letter: UUID, carrier: String)
+    func carry(_ p: Parcel, from id: String) -> Bool
+    func carried(for id: String) -> [Parcel]
+    /// No receipt means they couldn't open it, so there's no point carrying it any further.
+    func handedOver(_ letter: UUID, receipt: Data?)
+    func receipts(for id: String) -> [Receipt]
+    func passedOn(_ r: [Receipt])
+    /// A carrier brought back proof that something you sent has arrived.
+    func confirmed(_ r: [Receipt])
+}
+
+struct Receipt: Codable, Hashable { var letter: UUID; var sig: Data }
+/// One message between two friends.
+struct Note: Codable {
+    enum Kind: String, Codable { case photo, pap, issue, circle, got, offer, know, carry, full, parcel, receipts }
+    var kind: Kind
+    var letter = UUID()
+    var jpeg: Data?, date: Date?, pap: Pap?, issue: Article?, photos: [String: Data]?
+    var parcel: Parcel?, sig: Data?, blind: [Data]?, receipts: [Receipt]?
+}
+
+/// Friends meet phone to phone, with no server and no internet.
+///
+/// Phones find each other over Bluetooth and Wi-Fi, prove who they are, then hand over what's waiting: letters for each other,
+/// and sealed parcels for friends they both know.
 final class Nearby: NSObject, ObservableObject {
     struct Peer: Identifiable, Equatable { let id: String; let name: String; let mc: MCPeerID }
-    struct Ask: Identifiable { let id: String; let name: String; let answer: (Bool) -> Void }
-    struct Note: Codable {
-        enum Kind: String, Codable { case hello, photo, issue, reply, got }; var kind: Kind; var id = ""; var name = ""; var letter = "";
-        var jpeg: Data?; var issue: Issue?; var photos: [String: Data]?; var ad: UUID?; var text: String?
+    struct Ask: Identifiable { let id: String; let name: String; let code: String; let answer: (Bool) -> Void }
+    /// One conversation with one phone.
+    private final class Link {
+        let id: String, mc: MCPeerID, session: MCSession, line: Line, mine: Bool
+        var greeted = false, ready = false
+        var waiting: UUID?, onGot: ((Note) -> Void)?
+        var offered: [String]?, knows: [String] = [], full = false
+        init(id: String, mc: MCPeerID, session: MCSession, line: Line, mine: Bool) {
+            self.id = id; self.mc = mc; self.session = session; self.line = line; self.mine = mine
+        }
     }
+    static let biggestNote = 40_000_000
 
-    @Published var peers: [Peer] = []
-    @Published var ask: Ask?
-    @Published var asking: Set<String> = []
-
-    var me: () -> (id: String, name: String) = { ("", "") }
-    var isFriend: (String) -> Bool = { _ in false }
-    var isBlocked: (String) -> Bool = { _ in false }
-    var befriend: (String, String) -> Void = { _, _ in }
-    var received: (Note, String) -> Void = { _, _ in }
-    var outbox: (String) -> [String] = { _ in [] }
-    var write: (String, String) -> Note? = { _, _ in nil }
-    var delivered: (String) -> Void = { _ in }
+    @Published private(set) var peers: [Peer] = []
+    @Published private(set) var here: Set<String> = []
+    @Published private(set) var asking: Set<String> = []
+    /// People asking to be friends, one at a time.
+    @Published private(set) var asks: [Ask] = []
+    var ask: Ask? { asks.first }
+    weak var desk: Desk?
 
     private let mine = MCPeerID(displayName: String(UUID().uuidString.prefix(8)))
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
-    private var sessions: [MCPeerID: MCSession] = [:]
-    private var ids: [MCPeerID: String] = [:]
+    private var links: [String: Link] = [:]
     private var agreed: Set<String> = []
-    private var ready: Set<String> = []
-    private var sending: Set<String> = []
 
+    // MARK: Finding people
     func start() {
-        guard advertiser == nil else { return }
-        let m = me()
+        guard advertiser == nil, let desk else { return }
         let a = MCNearbyServiceAdvertiser(
-            peer: mine, discoveryInfo: ["id": m.id, "name": String(m.name.prefix(40))], serviceType: "papped")
+            peer: mine, discoveryInfo: ["id": desk.identity.id, "name": String(desk.myName.prefix(40))], serviceType: "papped")
         let b = MCNearbyServiceBrowser(peer: mine, serviceType: "papped")
         a.delegate = self; b.delegate = self; a.startAdvertisingPeer(); b.startBrowsingForPeers(); advertiser = a; browser = b
     }
     func stop() {
         advertiser?.stopAdvertisingPeer(); browser?.stopBrowsingForPeers(); advertiser = nil; browser = nil
-        sessions.values.forEach { $0.disconnect() }; sessions = [:]; ready = []; sending = []; peers = []; asking = []
+        let old = links.values; links = [:]; old.forEach { $0.session.disconnect() }
+        peers = []; here = []; asking = []; agreed = []; asks = [];
     }
-    func add(_ p: Peer) { agreed.insert(p.id); asking.insert(p.id); connect(p) }
-    /// Hand over anything waiting for friends who are here now.
-    func flush() { for p in peers where isFriend(p.id) && !outbox(p.id).isEmpty { ready.contains(p.id) ? deliver(p.id) : connect(p) } }
-
-    private func session(_ p: MCPeerID) -> MCSession {
-        if let s = sessions[p] { return s }
-        let s = MCSession(peer: mine, securityIdentity: nil, encryptionPreference: .required); s.delegate = self; sessions[p] = s; return s
+    func add(_ p: Peer) { agreed.insert(p.id); asking.insert(p.id); invite(p) }
+    /// Something new to hand over. Look again at everyone who's here.
+    func flush() {
+        for l in links.values where l.ready { l.offered = nil; work(l) }
+        for p in peers where desk?.card(of: p.id) != nil { greet(p) }
     }
-    private func connect(_ p: Peer) {
-        guard sessions[p.mc] == nil else { return }
-        let m = me(), hello = try? JSONEncoder().encode(Note(kind: .hello, id: m.id, name: m.name))
-        browser?.invitePeer(p.mc, to: session(p.mc), withContext: hello, timeout: 30)
-    }
-    private func send(_ n: Note, to p: MCPeerID) {
-        if let d = try? JSONEncoder().encode(n) { try? sessions[p]?.send(d, toPeers: [p], with: .reliable) }
-    }
-    private func deliver(_ id: String) {
-        guard let p = ids.first(where: { $0.value == id && sessions[$0.key] != nil })?.key else { return }
-        for l in outbox(id) where !sending.contains(l) {
-            if let n = write(id, l) { sending.insert(l); send(n, to: p) } else { delivered(l) }
+    /// Friends connect by themselves. The lower id goes first, so two phones don't call each other at the same moment.
+    private func greet(_ p: Peer) {
+        guard links[p.id] == nil, let me = desk?.identity.id else { return }
+        if me < p.id {
+            invite(p)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
+                guard let self, links[p.id] == nil, peers.contains(p) else { return }
+                invite(p)
+            }
         }
     }
-    private func drop(_ p: MCPeerID) { sessions[p] = nil; if let id = ids[p] { ready.remove(id); asking.remove(id) }; sending = [] }
+    private func link(_ id: String, _ mc: MCPeerID, mine first: Bool) -> Link? {
+        guard let desk, let line = Line(desk.identity, name: desk.myName) else { return nil }
+        let s = MCSession(peer: mine, securityIdentity: nil, encryptionPreference: .required); s.delegate = self
+        let l = Link(id: id, mc: mc, session: s, line: line, mine: first); links[id] = l; return l
+    }
+    private func invite(_ p: Peer) {
+        guard links[p.id] == nil, let desk, let l = link(p.id, p.mc, mine: true) else { return }
+        browser?.invitePeer(
+            p.mc, to: l.session, withContext: try? Wire.encode(["id": desk.identity.id, "name": desk.myName]), timeout: 30)
+        // An invitation nobody answers shouldn't block the next one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 34) { [weak self] in if let self, !l.ready { drop(l) } }
+    }
+    private func drop(_ l: Link) {
+        l.session.disconnect()
+        guard links[l.id] === l else { return }
+        links[l.id] = nil; here.remove(l.id); asking.remove(l.id)
+        guard l.ready, let p = peers.first(where: { $0.id == l.id }), desk?.card(of: l.id) != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if let self, peers.contains(p) { greet(p) } }
+    }
+
+    // MARK: Talking
+    private func raw(_ l: Link, _ tag: UInt8, _ d: Data) { try? l.session.send(Data([tag]) + d, toPeers: [l.mc], with: .reliable) }
+    private func say(_ l: Link, _ n: Note) { if let d = try? Wire.encode(n), let s = l.line.seal(d) { raw(l, 2, s) } }
+    private func hello(_ l: Link) { if !l.greeted { l.greeted = true; raw(l, 0, l.line.hello) } }
+    /// Sends one thing and waits to hear it arrived before sending the next.
+    private func hand(_ l: Link, _ n: Note, then: @escaping (Note) -> Void) { l.waiting = n.letter; l.onGot = then; say(l, n) }
+
+    private func work(_ l: Link) {
+        guard l.ready, let desk else { return }
+        if l.waiting == nil {
+            if let r = Optional(desk.receipts(for: l.id)), !r.isEmpty {
+                hand(l, Note(kind: .receipts, receipts: r)) { _ in desk.passedOn(r) }
+            } else if let id = desk.letters(for: l.id).first {
+                if var n = desk.note(id, for: l.id) {
+                    n.letter = id; hand(l, n) { _ in desk.delivered(id) }
+                } else {
+                    desk.delivered(id); DispatchQueue.main.async { self.work(l) }
+                }
+            } else if let p = desk.carried(for: l.id).first {
+                hand(l, Note(kind: .parcel, letter: p.letter, parcel: p)) { got in desk.handedOver(p.letter, receipt: got.sig) }
+            } else if l.offered == nil {
+                // "I have something for these people. Do you know any of them?"
+                let w = desk.wanting(besides: l.id); l.offered = w; l.knows = []; l.full = false
+                if !w.isEmpty { hand(l, Note(kind: .offer, blind: w.map(l.line.blind))) { _ in } }
+            } else if !l.full, let p = l.knows.lazy.compactMap({ desk.parcel(to: $0, by: l.id) }).first {
+                hand(l, Note(kind: .carry, letter: p.letter, parcel: p)) { got in
+                    if got.kind == .full { l.full = true } else { desk.took(p.letter, carrier: l.id) }
+                }
+            }
+        }
+    }
+    private func heard(_ n: Note, _ l: Link) {
+        guard let desk, desk.card(of: l.id) != nil, !desk.isBlocked(l.id) else { return }
+        func ok(_ sig: Data? = nil) { say(l, Note(kind: .got, letter: n.letter, sig: sig)) }
+        switch n.kind {
+        case .photo, .pap, .issue, .circle: desk.receive(n, from: l.id, by: nil); ok()
+        case .got, .full, .know:
+            guard l.waiting == n.letter, let f = l.onGot else { return }
+            if n.kind == .know { l.knows = (l.offered ?? []).filter { (n.blind ?? []).contains(l.line.blind($0)) } }
+            l.waiting = nil; l.onGot = nil; f(n); work(l)
+        case .offer:
+            let known = desk.carries ? (n.blind ?? []).prefix(300).filter { b in desk.friendIDs.contains { l.line.blind($0) == b } } : []
+            say(l, Note(kind: .know, letter: n.letter, blind: Array(known)))
+        case .carry:
+            guard let p = n.parcel, p.letter == n.letter, p.to != l.id, desk.card(of: p.to) != nil, desk.carry(p, from: l.id) else {
+                say(l, Note(kind: .full, letter: n.letter)); return
+            }
+            ok(); for o in links.values where o.id == p.to { work(o) }
+        case .parcel:
+            if let p = n.parcel, p.letter == n.letter, p.to == desk.identity.id {
+                if let (from, d) = desk.identity.unwrap(p, card: desk.card), !desk.isBlocked(from), var m = try? Wire.decode(Note.self, d),
+                    [.photo, .pap, .issue, .circle].contains(m.kind)
+                {
+                    m.letter = p.letter; desk.receive(m, from: from, by: l.id); ok(desk.identity.receipt(p.letter))
+                } else {
+                    ok()
+                }
+            }
+        case .receipts: desk.confirmed(n.receipts ?? []); ok()
+        }
+    }
+
 }
 
 extension Nearby: MCNearbyServiceBrowserDelegate, MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
     func browser(_ b: MCNearbyServiceBrowser, foundPeer p: MCPeerID, withDiscoveryInfo i: [String: String]?) {
-        guard let id = i?["id"], let name = i?["name"], !id.isEmpty else { return }
+        guard let id = i?["id"], let name = i?["name"], id.count == 32 else { return }
         DispatchQueue.main.async { [self] in
-            guard id != me().id, !isBlocked(id) else { return }
-            ids[p] = id; peers.removeAll { $0.id == id }; peers.append(Peer(id: id, name: name, mc: p)); flush()
+            guard let desk, browser === b, id != desk.identity.id, !desk.isBlocked(id) else { return }
+            // Someone who restarted the app comes back with a new address.
+            if let l = links[id], l.mc != p { drop(l) }
+            let new = Peer(id: id, name: String(name.prefix(40)), mc: p)
+            peers.removeAll { $0.id == id }; peers.append(new); if desk.card(of: id) != nil { greet(new) }
         }
     }
     func browser(_ b: MCNearbyServiceBrowser, lostPeer p: MCPeerID) { DispatchQueue.main.async { self.peers.removeAll { $0.mc == p } } }
@@ -82,43 +205,54 @@ extension Nearby: MCNearbyServiceBrowserDelegate, MCNearbyServiceAdvertiserDeleg
         _ a: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer p: MCPeerID, withContext c: Data?,
         invitationHandler h: @escaping (Bool, MCSession?) -> Void
     ) {
-        guard let c, c.count < 4096, let n = try? JSONDecoder().decode(Note.self, from: c), !n.id.isEmpty else { h(false, nil); return }
+        guard let c, c.count < 2048, let n = try? Wire.decode([String: String].self, c), let id = n["id"], id.count == 32 else {
+            h(false, nil); return
+        }
         DispatchQueue.main.async { [self] in
-            guard !isBlocked(n.id) else { h(false, nil); return }
-            ids[p] = n.id
-            let accept = {
-                self.sessions[p] = nil; h(true, self.session(p))
+            guard let desk, !desk.isBlocked(id), id != desk.identity.id else { h(false, nil); return }
+            let accept = { [self] in
+                if let old = links[id] {
+                    // We both called at once: the lower id's call wins.
+                    if old.mine, !old.ready, desk.identity.id < id { h(false, nil); return }
+                    old.session.disconnect(); links[id] = nil
+                }
+                h(true, link(id, p, mine: false)?.session)
             }
-            if isFriend(n.id) || agreed.contains(n.id) { accept(); return }
-            guard ask == nil else { h(false, nil); return }
-            ask = Ask(id: n.id, name: String(n.name.prefix(40))) { yes in
-                self.ask = nil; if yes { self.agreed.insert(n.id); accept() } else { h(false, nil) }
-            }
+            if desk.card(of: id) != nil || agreed.contains(id) { accept(); return }
+            guard !asks.contains(where: { $0.id == id }), asks.count < 10 else { h(false, nil); return }
+            asks.append(
+                Ask(id: id, name: String((n["name"] ?? "Someone").prefix(40)), code: Identity.code(id, desk.identity.id)) { yes in
+                    self.asks.removeAll { $0.id == id }
+                    if yes { self.agreed.insert(id); accept() } else { h(false, nil) }
+                })
         }
     }
+    private func link(_ s: MCSession) -> Link? { links.values.first { $0.session === s } }
     func session(_ s: MCSession, peer p: MCPeerID, didChange st: MCSessionState) {
         DispatchQueue.main.async { [self] in
-            guard sessions[p] === s else { return }
-            if st == .connected {
-                let m = me(); send(Note(kind: .hello, id: m.id, name: m.name), to: p)
-            } else if st == .notConnected {
-                drop(p)
-            }
+            guard let l = link(s) else { return }
+            if st == .connected { hello(l) } else if st == .notConnected { drop(l) }
         }
     }
     func session(_ s: MCSession, didReceive d: Data, fromPeer p: MCPeerID) {
-        guard d.count < 30_000_000, let n = try? JSONDecoder().decode(Note.self, from: d) else { return }
+        guard let tag = d.first, d.count <= Self.biggestNote else { return }
+        let d = Data(d.dropFirst())
         DispatchQueue.main.async { [self] in
-            guard sessions[p] === s, let id = ids[p] else { return }
-            switch n.kind {
-            case .hello:
-                guard n.id == id, isFriend(id) || agreed.contains(id) else { s.disconnect(); return }
-                if !isFriend(id) { befriend(id, String(n.name.prefix(40))) }
-                agreed.remove(id); asking.remove(id); ready.insert(id); deliver(id)
-            case .photo, .issue, .reply:
-                guard isFriend(id), !isBlocked(id) else { return }
-                received(n, id); send(Note(kind: .got, letter: n.letter), to: p)
-            case .got: if sending.remove(n.letter) != nil { delivered(n.letter) }
+            guard let l = link(s), let desk else { return }
+            switch tag {
+            case 0:
+                guard desk.card(of: l.id) != nil || agreed.contains(l.id), let proof = l.line.meet(d, expecting: l.id) else {
+                    drop(l); return
+                }
+                hello(l); raw(l, 1, proof)
+            case 1:
+                guard l.line.prove(d), let h = l.line.them else { drop(l); return }
+                if desk.card(of: l.id) == nil { desk.befriend(h.card, String(h.name.prefix(40))) }
+                agreed.remove(l.id); asking.remove(l.id); l.ready = true; here.insert(l.id); work(l)
+            default:
+                // A message that doesn't open means somebody changed it. Hang up.
+                guard let o = l.line.unseal(d) else { drop(l); return }
+                if let n = try? Wire.decode(Note.self, o) { heard(n, l) }
             }
         }
     }
