@@ -178,22 +178,74 @@
             check("turning it on reaches friends", aisha.friends.first { $0.id == R }?.find == true)
             riya.data.find = nil; riya.announce(); hand(riya, aisha)
             check("turning it off reaches them too", aisha.findable.isEmpty)
+            // The example people.
+            let crew = Store(); crew.data.name = "Riya"; crew.data.joined = true; crew.bringCast()
+            check(
+                "everyone arrives, with photos and chats",
+                crew.friends.count == Cast.people.count && crew.feed.count == Cast.posts.count + 1 && crew.unreadChats == 1)
+            check("asks if it's you", crew.asks.count == 1); if let a = crew.asks.first { crew.answer(a, .yes) }
+            _ = crew.cues(); check("saying yes puts your name on it", crew.withMe.count == 1)
+            let A1 = Cast.id("Aisha"); crew.say("are you there?", to: A1)
+            check("a message is on its way", crew.isWaiting(crew.chat(A1).last!, for: A1))
+            let heard = crew.cues(); heard.forEach { crew.hearCast($0.1, from: $0.0) }
+            check("and they answer", crew.chat(A1).last?.mine == false && crew.waitingFor(A1).isEmpty)
+            if let u = UIImage(named: "thali"), let p = crew.share([(u, false)], text: "lunch", with: [crew.friends[1]]) {
+                crew.cues().forEach { crew.hearCast($0.1, from: $0.0) }
+                check(
+                    "they react to your photo, and say yes to being named",
+                    !crew.stuck(on: p).isEmpty && crew.own.first?.tags?.first?.ok == true)
+            }
+            let real = Store.withoutCast(crew.data);
+            check(
+                "none of it is backed up",
+                real.friends?.isEmpty == true && real.paps?.isEmpty == true && real.issues?.isEmpty == true && real.own?.count == 1)
+            crew.dropExamples();
+            check(
+                "they leave without a trace",
+                crew.friends.isEmpty && crew.data.paps?.isEmpty != false && crew.data.remarks?.isEmpty != false
+                    && crew.data.chats?.isEmpty != false && crew.issues.isEmpty)
+            // Stickers.
+            if let d = Scissors.written("no", .red) { for _ in 0..<40 { crew.addSticker(d) } }
+            check("forty stickers, no limit", crew.stickers.count == 40); crew.bringCast()
+            if let f = crew.stickers.first {
+                crew.send(f, to: Cast.id("Dev")); let m = crew.chat(Cast.id("Dev")).last;
+                check(
+                    "a sent sticker shows here, and travels",
+                    m?.flip?.file == m?.file && m?.file.flatMap(crew.raw) != nil && m?.flip?.sticker == true)
+            }
+            if let f = crew.stickers.first { crew.peel(f) }; check("and one can go", crew.stickers.count == 39)
+            check("something in a photo can be cut out", UIImage(named: "redcup").flatMap(Scissors.sticker) != nil)
+            // Going back to film: the exact thing that used to send you round in circles.
+            check(
+                "filming again waits for the depth camera",
+                FaceCheck.ready(still: 15, solid: 3, flat: 0, waited: 0.3, quick: true) == .no
+                    && FaceCheck.ready(still: 30, solid: 7, flat: 0, waited: 0.8, quick: true) == .yes)
+            check(
+                "a flat face still doesn't pass",
+                FaceCheck.ready(still: 99, solid: 0, flat: 20, waited: 9, quick: true) == .far
+                    && FaceCheck.ready(still: 99, solid: 0, flat: 0, waited: 9, quick: false) == .far)
             // Faces on photos.
             let was = riya.data.remarks, here = Pap.examples(.now)[0]
             riya.stick("🔥", on: here); riya.stick("🫠", on: here)
             check("one reaction each, the latest", riya.stuck(on: here).filter { $0.byID == R }.map(\.text) == ["🫠"])
             riya.stick("🫠", on: here); check("the same again takes it off", riya.mine(on: here) == nil && riya.data.remarks == was)
-            check("emoji are emoji", "🔥".isEmoji && "👨‍👩‍👧".isEmoji && "🇮🇳".isEmoji && !"7".isEmoji && !"a".isEmoji && !"🔥🔥".isEmoji && !"".isEmoji)
-            aisha.arrived(R, typing: true); check("a friend can be here, a stranger can't", aisha.isHere(R)?.typing == true); aisha.arrived("nobody", typing: true); check("not even for a moment", aisha.present.count == 1)
+            check(
+                "emoji are emoji", "🔥".isEmoji && "👨‍👩‍👧".isEmoji && "🇮🇳".isEmoji && !"7".isEmoji && !"a".isEmoji && !"🔥🔥".isEmoji && !"".isEmoji
+            )
+            aisha.arrived(R, typing: true); check("a friend can be here, a stranger can't", aisha.isHere(R)?.typing == true);
+            aisha.arrived("nobody", typing: true); check("not even for a moment", aisha.present.count == 1)
             // Chat that does more than words.
             riya.say("hello", to: A); hand(riya, aisha); var line = riya.chat(A).last!
             riya.mark(line, "🔥", in: A); hand(riya, aisha); aisha.mark(aisha.chat(R).last!, "😂", in: R); hand(aisha, riya)
             check(
                 "both can react",
                 aisha.chat(R).last?.marks == ["them": "🔥", "me": "😂"] && riya.chat(A).last?.marks == ["me": "🔥", "them": "😂"])
-            riya.mark(riya.chat(A).last!, "🦑", in: A); hand(riya, aisha); check("any emoji works", aisha.chat(R).last?.marks?["them"] == "🦑")
-            riya.mark(riya.chat(A).last!, "face", in: A); hand(riya, aisha); check("and your own face", aisha.chat(R).last?.marks?["them"] == "face")
-            aisha.touched(Note(kind: .touch, ref: line.id, text: "mark:rude words"), in: R, mine: false); check("but not words", aisha.chat(R).last?.marks?["them"] == "face")
+            riya.mark(riya.chat(A).last!, "🦑", in: A); hand(riya, aisha);
+            check("any emoji works", aisha.chat(R).last?.marks?["them"] == "🦑")
+            riya.mark(riya.chat(A).last!, "face", in: A); hand(riya, aisha);
+            check("and your own face", aisha.chat(R).last?.marks?["them"] == "face")
+            aisha.touched(Note(kind: .touch, ref: line.id, text: "mark:rude words"), in: R, mine: false);
+            check("but not words", aisha.chat(R).last?.marks?["them"] == "face")
             riya.mark(riya.chat(A).last!, "face", in: A); hand(riya, aisha)
             check("the same one twice takes it off", aisha.chat(R).last?.marks == ["me": "😂"])
             riya.reword(line, "hello you", in: A); hand(riya, aisha)
@@ -301,6 +353,16 @@
                 var q = FaceQuiz(quick: n % 5 == 0), t = 0.0, end = FaceQuiz.Event.wait
                 for _ in 0..<12 where end != .finished {
                     if q.step == .light { q.lit(n % 3 != 0, t); continue }; end = act(&q, &t, base, q.step.map(people) ?? [])
+                }
+                ok = ok && end == .finished
+                // Somebody still lifting the phone when it starts.
+                var up = FaceQuiz(); t = 0; end = .wait
+                for i in 0..<40 {
+                    var l = base; l.pitch -= 0.5 * (1 - Double(i) / 40); l.yaw += 0.2 * (1 - Double(i) / 40); t += 1.0 / 60;
+                    _ = up.see(l, t)
+                }
+                for _ in 0..<12 where end != .finished {
+                    if up.step == .light { up.lit(true, t); continue }; end = act(&up, &t, base, up.step.map(people) ?? [])
                 }
                 ok = ok && end == .finished
                 // A recording of somebody else's check, played to this one.
