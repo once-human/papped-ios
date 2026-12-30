@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Who you are: two secret keys that never leave this phone.
+/// Who you are: two secret keys. They live in your own iCloud Keychain, so a new iPhone is still you, and we never see them.
 ///
 /// Your id is made from the public halves, so nobody can use your id without also having your keys.
 struct Identity {
@@ -27,33 +27,51 @@ struct Identity {
     static func opener(_ card: Data) -> Curve25519.KeyAgreement.PublicKey? {
         card.count == 64 ? try? .init(rawRepresentation: card.suffix(32)) : nil
     }
-    /// Six digits two people can read to each other, to be sure they're adding the phone in front of them.
-    static func code(_ a: String, _ b: String) -> String {
-        let n = SHA256.hash(data: Data([a, b].sorted().joined(separator: "|").utf8)).prefix(4).reduce(0) { $0 << 8 | Int($1) } % 1_000_000
-        return String(format: "%03d %03d", n / 1000, n % 1000)
+
+    // MARK: Things only you can make
+    /// Lets a friend leave things for you without the server learning which friend it was. Both of you work out the same one.
+    func door(to card: Data, box id: String) -> Data? {
+        guard let k = Self.opener(card), let s = try? opening.sharedSecretFromKeyAgreement(with: k) else { return nil }
+        return s.hkdfDerivedSymmetricKey(
+            using: SHA256.self, salt: Data(), sharedInfo: Data("papped-drop-1|\(id)".utf8), outputByteCount: 32
+        )
+        .withUnsafeBytes { Data($0) }
+    }
+    /// Locks the backup. Made from your secret key, so nobody else can open it.
+    var vaultKey: SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: signing.rawRepresentation + opening.rawRepresentation), info: Data("papped-vault-1".utf8),
+            outputByteCount: 32)
+    }
+    /// "I photographed them." Only counts once they've agreed.
+    func vouch(for them: String) -> Data? { try? signing.signature(for: Data("papped-by-1|\(them)|\(id)".utf8)) }
+    static func vouched(_ sig: Data, for them: String, by card: Data) -> Bool {
+        signer(card)?.isValidSignature(sig, for: Data("papped-by-1|\(them)|\(id(of: card))".utf8)) == true
     }
 
     // MARK: Keychain
     private static let place: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword, kSecAttrService: "papped.identity", kSecAttrAccount: "me",
     ]
-    /// The saved keys, or new ones the first time. They aren't backed up or synced, so a copy of the backup can't pretend to be you.
-    static func load() -> Identity {
+    /// Any copy, whether or not it syncs. Older versions of the app kept it on this phone only.
+    private static var anywhere: [CFString: Any] { place.merging([kSecAttrSynchronizable: kSecAttrSynchronizableAny]) { $1 } }
+    static func saved() -> Identity? {
         var out: CFTypeRef?
-        let s = SecItemCopyMatching(place.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out)
-        if s == errSecSuccess, let i = (out as? Data).flatMap(Identity.init(saved:)) { return i }
-        let new = Identity()
-        if s == errSecSuccess { SecItemDelete(place as CFDictionary) }
-        if s == errSecSuccess || s == errSecItemNotFound {
-            SecItemAdd(
-                place.merging([
-                    kSecValueData: new.signing.rawRepresentation + new.opening.rawRepresentation,
-                    kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                ]) { $1 } as CFDictionary, nil)
+        guard SecItemCopyMatching(anywhere.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out) == errSecSuccess else {
+            return nil
         }
-        return new
+        return (out as? Data).flatMap(Identity.init(saved:))
     }
-    static func forget() { SecItemDelete(place as CFDictionary) }
+    /// Puts the key in your iCloud Keychain. The new copy goes in before any old one comes out.
+    @discardableResult func save() -> Bool {
+        let d = signing.rawRepresentation + opening.rawRepresentation, sync = Self.place.merging([kSecAttrSynchronizable: true]) { $1 }
+        SecItemDelete(sync as CFDictionary)
+        let s = SecItemAdd(
+            sync.merging([kSecValueData: d, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
+        if s == errSecSuccess { SecItemDelete(Self.place.merging([kSecAttrSynchronizable: false]) { $1 } as CFDictionary) }
+        return s == errSecSuccess
+    }
+    static func forget() { SecItemDelete(anywhere as CFDictionary) }
 
     // MARK: Parcels
     /// Seals something so only the owner of `card` can open it. Whoever carries it sees who it's for, and nothing else.
