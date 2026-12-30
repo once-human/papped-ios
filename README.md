@@ -2,17 +2,17 @@
 
 > You're famous to twelve people.
 
-Papped is a weekly magazine of you and your friends, shot by each other. You can't post yourself: other people photograph you, and you decide what gets kept.
+You don't post yourself. Your friends do it for you: they photograph you, you decide what's kept, and everyone else sees it.
 
 ## How it works
 
 | Word | What it means |
 | --- | --- |
-| **Issue** | One edition of your magazine. It has a cover and a few stories. |
-| **Story** | One item inside an issue: a big photo, a roll of film, prints or just words. |
+| **Caught** | A friend took your photo. Keep it and it's posted to your friends. |
+| **Circle** | How you say you like a photo. Only the person in it finds out. There's no public count. |
 | **Papped by** | How many *different* people have photographed you. The same friend counts once. |
-| **Caught** | How many different people you've photographed. |
-| **Assignment** | One brief a week, the same for everybody. Optional. |
+| **Article** | For when one photo isn't enough: a cover, a headline and whatever goes inside. Whenever you like. |
+| **What's on** | Nights out, shot by the people who were there. |
 
 ## Run it
 
@@ -28,19 +28,21 @@ There are no packages to install and no keys to add.
 | Folder | What's in it |
 | --- | --- |
 | `App` | Entry point, router and tabs |
-| `Model` | What's saved, phone-to-phone delivery and the weekly assignments |
+| `Model` | What's saved, secret keys, and delivery between phones |
 | `Features/SignUp` | Welcome and press pass |
 | `Features/Home` | Feed, covers, reader and PDF export |
-| `Features/Create` | Cover and story editors |
+| `Features/Create` | The article editor |
 | `Features/Camera` | Shooting and developing |
 | `Features/People`, `Features/Profile` | Friends, profiles, photos and settings |
-| `Shared` | Paper, type, motion, posters, reporting and blocking |
+| `Shared` | Paper, motion, posters, reporting and blocking |
+| `../PappedKit` | Colours, fonts and the photo shelf, used by the app and the widget |
+| `../PappedWidget` | The Home Screen widget |
 
 More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRODUCT.md](docs/PRODUCT.md) and [docs/LAUNCH.md](docs/LAUNCH.md).
 
 ## Not built yet
 
-- **Friends far away.** Photos and issues move only when two phones are near each other.
+- **Friends far away.** Photos and articles reach a friend when you're near them, or when a friend you share is. Going live needs a server that passes sealed parcels along.
 - **Moderation.** Reports are stored on the phone. They need somewhere to go before launch.
 
 ## Not in git

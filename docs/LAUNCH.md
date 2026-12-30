@@ -15,10 +15,10 @@ Researched on 30 December 2026. Links are at the end.
 **2. The number that decides everything.** Of the people who join in week one, how many photograph somebody or publish in **week four**? Aim for 40%. Below 25%, change the product and don't spend on marketing. These targets are our own judgement, not an industry figure.
 
 **3. Then make noise (weeks 7 to 12).**
-- Each new college gets a printed first issue, made by its own students and left in the canteen.
+- Each new college gets a printed first magazine, made by its own students and left in the canteen.
 - "Still at large" posters: in the app, and pasted up on campus with the person's permission.
 - Short videos of one thing only: the face somebody makes when their photo develops.
-- Issue covers are made to be shared, and carry the name.
+- Article covers are made to be shared, and carry the name.
 
 **4. Then open the next college.** Three that love it are worth more than thirty that have heard of it.
 
@@ -26,17 +26,17 @@ Researched on 30 December 2026. Links are at the end.
 
 Nothing until week four holds up. Then, in this order:
 
-1. **Printed issues.** You made a magazine; have it posted to you. The most natural thing to sell, and it doesn't spoil the app.
+1. **Printed articles.** You wrote it; have it printed and posted to you. The most natural thing to sell, and it doesn't spoil the app.
 2. **Papped Press**, a small yearly membership: extra typefaces, paper stocks and cover layouts.
-3. **Events.** Weddings, trips and college festivals get a shared issue.
+3. **Events.** Weddings, trips and college festivals get a shared article.
 
 No ads, and no paying for reach.
 
 ## Before the App Store
 
-- [ ] Search "Papped" in India's trademark registry. A web search found no App Store app with the name, which isn't proof.
+- [ ] Search "Papped" in India's trademark registry. Three App Store apps already use the name, so check this early.
 - [ ] Apple Developer Program membership
-- [ ] Delivery to friends far away, without running a server
+- [ ] A server that passes sealed photos to friends far away
 - [ ] Somewhere for reports to go, and a person who reads them every day
 - [ ] Publish the privacy and support pages from `papped-web`
 - [ ] Get permission from anyone recognisable in the example photos, or replace them

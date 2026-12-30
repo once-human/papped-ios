@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Home is a feed of friends, caught by friends. The newest photo is the front page.
+- Keep a photo of yourself and it's posted to your friends.
+- Circle a photo to say you like it. Only the person in it sees who.
+- Articles replace weekly issues. No numbers, no schedule, no reminders.
+- Gone: assignments, the cover vote and classifieds.
+- A Home Screen widget with the latest photos of friends.
+- Every phone has its own secret key. Adding a friend shows the same six digits on both phones.
+- A friend you share can carry a photo to somebody you haven't seen, sealed so they can't look.
+- Tap a photographer at a night to see what else they shot, and put them on your lookout.
 - What's on: a few events on Home, shown as tickets.
 - An event is a timeline of one night. Drag the strip to move through it.
 - Add up to ten of your own photos, taken there with Papped's camera, then or later.

@@ -5,22 +5,31 @@ SwiftUI, iOS 26, no third-party code.
 ## Shape
 
 - `Store` is the single source of truth. It saves one JSON file, plus one JPEG per photo. New saved fields are always optional, so an older save still opens. A save that can't be read is copied aside, never overwritten.
-- `Router` holds the selected tab, one navigation path per tab, and anything covering the whole screen (camera, darkroom, "Issue 3 is out").
+- `Router` holds the selected tab, one navigation path per tab, and anything covering the whole screen (camera, darkroom, "It's out").
 - `Page { content } glass: { controls }` is the layering rule. Anything you'd hold is paper and gets the texture. Anything you press or look through is Liquid Glass and sits above it.
+
+## Keys
+
+`Identity` holds two keys made on the phone and kept in its Keychain: one signs, one opens. The public halves are a friend's `card`, and their id is a hash of it, so nobody can claim an id without the keys behind it. When two people add each other both phones show the same six digits. Losing the phone loses the key.
 
 ## Moving things between phones
 
-`Nearby` uses MultipeerConnectivity with encryption required.
+`Nearby` finds phones with MultipeerConnectivity. `Line` proves who is on the other end and encrypts everything after that. `Nearby` knows nothing about photos: it asks its `Desk`, which is `Store` (see `Delivery.swift`).
 
-1. Both people open People. One taps Add, the other accepts.
-2. Photos, issues and replies wait in `Store.data.mail` as `Letter`s.
-3. When a friend is in range they're sent, and removed only after the other phone confirms.
+1. Things wait in `Store.data.mail` as `Letter`s: a photo you took of somebody, a photo of you that you kept, a circle, an article.
+2. A friend in range gets theirs directly. A letter is removed only once the other phone confirms.
+3. For friends who aren't there, each letter is sealed into a `Parcel` that only they can open and offered to friends who know them. Which friends you share is compared without naming them.
+4. The carrier hands it over and brings back a signed receipt. Parcels are thrown away after three weeks, 80 at most.
 
-Received data is checked before it's saved: size limits, image dimensions, counts, and whether the sender is a friend and not blocked.
+Received data is checked before it's saved: size, image dimensions, counts, repeats, and whether the sender is a friend and not blocked. Names always come from your own friends list, never from the message.
 
-## No server
+## When there's a server
 
-Papped doesn't run one and doesn't need one. The app holds everything it needs, and phones pass things straight to each other. `Letter` is a delivery queue, so any other way of carrying things, such as a person's own iCloud, would be a second way to empty it. Keep the phone-to-phone path: it proves two people met.
+Photos should arrive wherever people are, and that needs a server. It can empty the same `mail` queue with the same `Parcel`s, so it would pass things along without being able to open them.
+
+## The widget
+
+The app copies up to six small photos of friends to a folder it shares with the widget (`WidgetShelf`). Examples are used only until a real one arrives.
 
 ## Memory
 
@@ -28,4 +37,7 @@ There's no limit on photos, so nothing small may load a full-size image. `Photo`
 
 ## Tests
 
-`PappedUITests/Flow.swift` taps through sign-up, covers, tabs and a 14-frame roll on a real phone. `-testshots -go <screen>` opens one screen with stand-in photos in a temporary folder. Both work in debug builds only.
+- `Rehearsal.swift` runs three people's `Store`s against each other: carrying, receipts, posting, circling, articles, limits and old saves. `-testshots -tour <screens>` runs it and pictures each screen.
+- `PappedUITests/Flow.swift` taps through the app. It needs a paid developer account or a free app slot on the phone.
+
+Both work in debug builds only, in a temporary folder.

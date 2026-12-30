@@ -1,13 +1,21 @@
 # Product rules
 
-Papped is for people who care how things look and would rather be seen by twelve friends than twelve thousand strangers.
+Instagram asks you to post yourself, and that's what feels try-hard. On Papped your friends post you.
+
+For people who love photos and care how they look, and would rather not be the one holding the phone up.
+
+## The loop
+
+1. A friend takes your photo.
+2. You get "Aisha papped you", and develop it.
+3. Keep it, and it's posted to your friends.
+4. They circle it. You want to catch one of them back.
 
 ## What brings people back
 
 1. Somebody caught you, and you haven't seen the photo.
-2. A new issue from a friend.
-3. The assignment changes on Monday.
-4. Your own issue has three good photos and wants a fourth.
+2. A new photo of a friend, on Home and on the Home Screen widget.
+3. Somebody circled yours.
 
 Each one comes from a real person doing something real.
 
@@ -20,14 +28,17 @@ Each one comes from a real person doing something real.
 | A forced darkroom | It's on by default and one switch turns it off. Lights on works straight away. |
 | Streaks | They make people send photos of ceilings. |
 | Forced invites | Posters are fun to send. Nobody has to send one. |
-| Notifications by default | One a week, only if you ask. |
+| Weekly issues and assignments | Nothing happens some weeks, and an empty magazine feels like homework. |
+| Cover votes and classifieds | Fun to look at, but people had to ask what they were for. |
+| Sending whole albums | AirDrop already does it. |
 
 ## Never
 
 - Uploads from the photo library
-- Strangers in the feed
+- Strangers in the friends feed. You find people at a night, through what they shot.
 - Buying reach or numbers
-- Infinite scroll. An issue ends.
+- Infinite scroll. You reach the end and it says so.
+- Public like counts
 
 ## Events
 
