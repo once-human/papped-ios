@@ -1,3 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>NSBonjourServices</key><array><string>_papped._tcp</string><string>_papped._udp</string></array><key>NSLocalNetworkUsageDescription</key><string>Papped finds friends next to you and passes photos straight between your phones.</string><key>UIAppFonts</key><array><string>Figtree.ttf</string><string>ReenieBeanie.ttf</string></array></dict></plist>
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.papped.circle.prototype</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>papped</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_papped._tcp</string>
+		<string>_papped._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Papped finds friends next to you and passes photos straight between your phones.</string>
+	<key>PappedServer</key>
+	<string></string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Figtree.ttf</string>
+		<string>ReenieBeanie.ttf</string>
+	</array>
+</dict>
+</plist>

@@ -4,13 +4,15 @@ import WidgetKit
 @main struct PappedApp: App {
     @State private var store = Store()
     @State private var router = Router()
-    var body: some Scene { WindowGroup { Root().environment(store).environment(router).preferredColorScheme(.light) } }
+    @State private var online = Online()
+    var body: some Scene { WindowGroup { Root().environment(store).environment(router).environment(online).preferredColorScheme(.light) } }
 }
 
 /// Every place a tab can push to.
 enum Route: Hashable {
-    case read(UUID), photo(Print), sheet(String, [Pic]), friend(String), pap(Pap), person(String), settings, real, story(UUID), event(
-        String), frame(
+    case chat(String), compose, make, read(UUID), photo(Print), sheet(String, [Pic]), friend(String), pap(Pap), person(String), settings,
+        real, story(UUID), event(
+            String), frame(
             String, String)
 }
 
@@ -25,6 +27,16 @@ enum Route: Hashable {
     /// The event the camera is open at, if there is one, and whether its "Add yours" sheet is up.
     var event: String?
     var adding = false
+    /// The "Add a friend" sheet, with whatever link opened it.
+    struct Adding: Identifiable { let id = UUID(); var invite: Invite? }
+    var adder: Adding?
+    /// The face check, when it's done after signing up.
+    var checking = false
+    /// Finishing sign-up, for someone who only looked around first.
+    var joining = false
+    /// Photos on their way to being a post, and how many have been posted, so the picker knows to empty itself.
+    var picks: [Pick] = []
+    var composed = 0
     func go(_ r: Route) { paths[tab, default: []].append(r) }
     func back() { _ = paths[tab]?.popLast() }
     func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
@@ -35,6 +47,7 @@ enum Route: Hashable {
 struct Root: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Online.self) private var online
     @Environment(\.scenePhase) private var phase
     @StateObject private var camera = Camera()
     @StateObject private var nearby = Nearby()
@@ -58,11 +71,14 @@ struct Root: View {
             if store.data.joined {
                 tabs.transition(.opacity)
             } else {
-                SignUp(start: ["pass": .pass][Camera.isTest ? Camera.testScreen ?? "" : ""] ?? .welcome) {
-                    n, adult in
+                SignUp(
+                    start: ["phone": .phone, "pass": .name, "face": .face, "line": .line][Camera.isTest ? Camera.testScreen ?? "" : ""]
+                        ?? .welcome
+                ) { guest in
                     withAnimation(.easeInOut(duration: 0.8)) {
-                        store.data.name = n; store.data.adult = adult; store.data.joined = true; store.seed(); store.setNight()
+                        if guest { store.data.name = "You" }; store.data.joined = true; store.seed(); store.setNight()
                     }
+                    if !Camera.isTest { store.identity.save() }
                 }.transition(.opacity)
             }
             if let c = router.capture { capture(c).transition(.opacity).zIndex(2) }
@@ -76,13 +92,18 @@ struct Root: View {
                     // The real camera, not the stand-in photos.
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
-                nearby.desk = store; store.dropOld()
+                nearby.desk = store; store.dropOld(); online.attach(store)
             }
             .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight() } }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
-            .onChange(of: store.data.mail) { _, _ in nearby.flush() }
+            .onChange(of: wantsOnline, initial: true) { _, on in on ? online.start() : online.stop() }
+            .onChange(of: store.data.mail) { _, _ in
+                nearby.flush(); online.kick()
+            }.onChange(of: store.data.pending) { _, _ in nearby.flush() }
             .onChange(of: store.tray, initial: true) { _, s in stock(s) }
             .onOpenURL { u in
+                // A friend's link, or their code seen through the camera.
+                if store.data.joined, let i = Invite(u) { router.capture = nil; router.adder = .init(invite: i); return }
                 // Tapping the widget opens the photo it was showing.
                 guard store.data.joined, u.host() == "pap", let p = store.feed.first(where: { $0.id.uuidString == u.lastPathComponent })
                 else {
@@ -96,10 +117,35 @@ struct Root: View {
             ) { a in
                 Button("Add them") { a.answer(true) }; Button("Not now", role: .cancel) { a.answer(false) }
             } message: { a in
-                Text("Check that both phones say \(a.code). Then you'll get each other's photos and articles.")
+                Text("You'll see each other's posts, and you can chat.")
+            }
+            .sheet(item: Binding(get: { router.adder }, set: { router.adder = $0 })) { a in
+                AddFriendSheet(invite: a.invite).environment(store).environment(online).environment(router).environment(\.screen, screen)
+                    .preferredColorScheme(.light)
+            }
+            .fullScreenCover(isPresented: Binding(get: { router.checking }, set: { router.checking = $0 })) { recheck }
+            .fullScreenCover(isPresented: Binding(get: { router.joining }, set: { router.joining = $0 })) {
+                SignUp(start: .phone, close: { router.joining = false }) { _ in
+                    router.joining = false; store.identity.save()
+                }.environment(store).environment(online).environment(\.screen, screen)
             }
             .onChange(of: wantsCamera, initial: true) { _, on in on ? camera.start() : camera.stop() }
     }
+    private var recheck: some View {
+        ZStack(alignment: .topLeading) {
+            Color.paper.ignoresSafeArea();
+            FaceCheckScreen { u in
+                store.setPortrait(u); Task { try? await online.sendPortrait() }; router.checking = false
+            }.padding(.top, 60)
+            Paper().ignoresSafeArea()
+            Button {
+                router.checking = false
+            } label: {
+                Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28)
+            }.buttonStyle(.glass).padding(.horizontal, 16).accessibilityLabel("Close")
+        }.environment(store).environment(\.screen, screen)
+    }
+    private var wantsOnline: Bool { phase == .active && store.data.joined && !Camera.isTest && online.exists }
     /// Puts the latest photos of friends where the Home Screen widget can see them.
     private func stock(_ s: [WidgetShelf.Item]) {
         guard !Camera.isTest, let tray = WidgetShelf() else { return }
@@ -116,7 +162,7 @@ struct Root: View {
     /// Looks for people once you've opened People, or once you have friends to find.
     private var wantsNearby: Bool {
         phase == .active && store.data.joined && !Camera.isTest && store.data.hidden != true
-            && (router.tab == .people || !store.friends.isEmpty)
+            && (router.tab == .people || !store.friends.isEmpty || store.data.pending?.isEmpty == false)
     }
     private var wantsCamera: Bool { if phase == .active, case .camera = router.capture { return true }; return false }
 
@@ -129,10 +175,10 @@ struct Root: View {
                 })
         ) {
             Tab("Home", systemImage: "house", value: Router.Tab.issue) { Stack(tab: .issue, nearby: nearby) { HomeScreen() } }
-            Tab("People", systemImage: "person.2", value: Router.Tab.people) {
-                Stack(tab: .people, nearby: nearby) { PeopleScreen(nearby: nearby) }
-            }
-            Tab("Create", systemImage: "square.and.pencil", value: Router.Tab.make) { Stack(tab: .make, nearby: nearby) { MakeScreen() } }
+            Tab("Friends", systemImage: "bubble.left.and.bubble.right", value: Router.Tab.people) {
+                Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
+            }.badge(store.unreadChats + online.asks.count)
+            Tab("Post", systemImage: "plus.app", value: Router.Tab.make) { Stack(tab: .make, nearby: nearby) { PostScreen() } }
             Tab("You", systemImage: "person.crop.circle", value: Router.Tab.you) { Stack(tab: .you, nearby: nearby) { YouScreen() } }
                 .badge(store.waiting.count)
             Tab("Camera", systemImage: "camera.fill", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
@@ -154,7 +200,7 @@ struct Root: View {
                 shots: shots, finish: { router.open(nil) },
                 toArticle: {
                     if router.event == nil {
-                        router.home(.make); router.open(nil)
+                        router.home(.make); router.go(.make); router.open(nil)
                     } else {
                         router.open(nil);
                         Task { @MainActor in
@@ -173,7 +219,8 @@ struct Root: View {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             Task { @MainActor in
                 for (n, g) in list.enumerated() {
-                    store.startOver(); router.paths = [:]; router.tab = .issue; router.capture = nil; router.out = nil
+                    store.startOver(); router.paths = [:]; router.tab = .issue; router.capture = nil; router.out = nil; router.adder = nil;
+                    router.picks = []
                     Camera.testScreen = g; openForTest(); step = n + 1
                     try? await Task.sleep(for: .milliseconds(g == "published" ? 3600 : 2600))
                     guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
@@ -195,6 +242,69 @@ struct Root: View {
         }
         private func friendForTest() -> String {
             let i = Identity(); store.befriend(i.card, "Tara"); return i.id
+        }
+        /// Friends, chats, posts and requests, all made up.
+        private func social(_ go: String) {
+            func friend(_ n: String, _ face: String) -> Friend {
+                let i = Identity(); store.befriend(i.card, n); let f = store.friends.last!
+                store.newArrival(
+                    Note(
+                        kind: .me,
+                        facts: Facts(
+                            name: n, username: n.lowercased(), papped: 7, caught: 4,
+                            portrait: UIImage(named: face)?.jpegData(compressionQuality: 0.8), faced: .now)), from: f)
+                return store.friends.last!
+            }
+            let t = friend("Tara", "blue"), k = friend("Kabir", "redcup"), m = friend("Meera", "saree")
+            if let p = UIImage(named: "blue") { store.setPortrait(p) }; store.data.username = "riya"
+            func pap(_ f: Friend, _ a: [String], _ words: String, _ taken: Bool) -> Pap {
+                let ids = a.map { _ in UUID() },
+                    p = Pap(
+                        id: UUID(), who: f.name, by: "", date: .now.addingTimeInterval(-900), file: ids[0], more: Array(ids.dropFirst()),
+                        text: words, tags: [Named(id: m.id, name: "Meera", ok: true)], taken: taken)
+                store.receive(
+                    Note(
+                        kind: .pap, pap: p,
+                        photos: Dictionary(
+                            uniqueKeysWithValues: zip(
+                                ids.map(\.uuidString), a.compactMap { UIImage(named: $0)?.jpegData(compressionQuality: 0.9) }))),
+                    from: f.id, by: nil)
+                return store.pap(p.id) ?? p
+            }
+            let p = pap(t, ["seaside", "hills"], "Last one before the trains start again.", true)
+            store.data.chats = [
+                t.id: [
+                    Message(text: "are you still at the beach", date: .now.addingTimeInterval(-700), mine: false),
+                    Message(text: "yes and I'm not leaving", date: .now.addingTimeInterval(-640), mine: true, pap: p.id),
+                    Message(text: "save me a chair", date: .now.addingTimeInterval(-60), mine: false),
+                ], k.id: [Message(text: "Sunday?", date: .now.addingTimeInterval(-7200), mine: true)],
+            ]
+            store.data.remarks = [
+                Remark(
+                    pap: p.id, byID: m.id, by: "Meera", text: "I have sand in places I didn't know I had",
+                    date: .now.addingTimeInterval(-300)),
+                Remark(pap: p.id, byID: store.identity.id, by: "Riya", text: "worth it", date: .now.addingTimeInterval(-200)),
+            ]
+            switch go {
+            case "chat": router.tab = .people; router.go(.chat(t.id))
+            case "friends": router.tab = .people
+            case "talk": router.go(.pap(p))
+            case "asked": store.data.asks = [Ask(pap: p.id, from: t.id, sig: Data([1]))]; Camera.testScreen = "at-ask"
+            case "add": router.adder = .init()
+            case "invite":
+                router.adder = .init(
+                    invite: Invite(Invite.link(store)).map {
+                        var i = $0; i.card = Identity().card; i.name = "Zoya"; return i
+                    })
+            case "you3":
+                if let u = UIImage(named: "trees") { store.share([(u, true)], text: "Hands up", with: []) };
+                if let u = UIImage(named: "thali") { store.share([(u, false), (u, false)], text: "Lunch", with: []) }; router.tab = .you;
+                Camera.testScreen = "you2"
+            default:
+                router.tab = .make; let u = UIImage(named: "saree")!, v = UIImage(named: "thali")!
+                router.picks = [Pick(id: "a", image: u, taken: true, faces: PostScreen.faces(u)), Pick(id: "b", image: v, taken: false)];
+                router.go(.compose)
+            }
         }
         /// Opens one screen directly, with stand-in photos, so it can be checked on a real phone.
         private func openForTest() {
@@ -224,7 +334,7 @@ struct Root: View {
             }
             if go.hasPrefix("ex-") { store.data.shots = []; store.data.draft = nil; store.seed() }
             switch go {
-            case "join", "pass": store.data.joined = false
+            case "join", "phone", "pass", "face", "line": store.data.joined = false
             case "real": router.tab = .you; router.go(.real)
             case "camera": router.capture = .camera(nil)
             case "event", "event2", "event3", "eventend", "eventadd", "eventsoon", "eventover", "frame", "eventcam":
@@ -245,8 +355,10 @@ struct Root: View {
             case "you2": router.tab = .you
             case "people", "wanted": _ = friendForTest(); router.tab = .people
             case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
-            case "make", "make0", "cover", "picker": router.tab = .make
-            case "story": router.tab = .make; if let s = store.draft.stories.first { router.go(.story(s.id)) }
+            case "make", "make0", "cover", "picker": router.tab = .make; router.go(.make)
+            case "post": router.tab = .make
+            case "compose", "chat", "friends", "asked", "talk", "add", "invite", "you3": social(go)
+            case "story": router.tab = .make; router.go(.make); if let s = store.draft.stories.first { router.go(.story(s.id)) }
             case "photo": if let s = store.printed.first { router.go(.photo(store.print(s))) }
             case "sheet": router.go(.sheet("What we ate", Article.example.stories[1].pics))
             case "read": if let i = store.mine.first { router.go(.read(i.id)) }
@@ -273,6 +385,9 @@ struct Stack<C: View>: View {
             root.navigationDestination(for: Route.self) { r in
                 Group {
                     switch r {
+                    case .chat(let id): ChatScreen(id: id)
+                    case .compose: ComposeScreen()
+                    case .make: MakeScreen()
                     case .read(let id): Reader(id: id).zoomTo(id.uuidString)
                     case .photo(let p): PhotoScreen(print: p).zoomTo(p.id)
                     case .sheet(let t, let p): SheetScreen(title: t, pics: p)
