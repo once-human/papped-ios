@@ -57,7 +57,7 @@ struct RealScreen: View {
     @Environment(\.screen) private var screen
     private let rules = [
         ("No uploads.", "Every photo is taken with the camera in this app. There is no button for anything else."),
-        ("You both say yes.", "Stand next to each other, or read a friend your code. It works once, so nobody can collect strangers."),
+        ("Met in person.", "You add friends while you're next to each other, so an account with nobody around it stays alone."),
         ("One person counts once.", "The same friend catching you fifty times is still one. Buying numbers buys nothing."),
         ("You decide.", "Photos of you wait in your darkroom. Nothing goes on your profile until you print it."),
         ("Found a fake?", "Report it from the menu on any photo or issue you've been sent."),
