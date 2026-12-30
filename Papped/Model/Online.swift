@@ -280,7 +280,8 @@ import UIKit
         for f in st.own.flatMap(\.files) + ([st.data.portrait] + st.myFaces).compactMap({ $0 }) where st.raw(f) != nil {
             _ = try await lend(f)
         }
-        var d = st.data; d.chats = nil; d.held = nil; d.taken = nil; d.shots = d.shots.filter { $0.stage == .printed && $0.example != true }
+        var d = Store.withoutCast(st.data); d.chats = nil; d.held = nil; d.taken = nil;
+        d.shots = d.shots.filter { $0.stage == .printed && $0.example != true }
         d.mail = d.mail?.mapValues { $0.filter { $0.kind != .chat && $0.kind != .photo } }
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
         guard let j = try? e.encode(d) else { return }; let h = Data(SHA256.hash(data: j)); guard h != saved else { return }
@@ -297,7 +298,7 @@ import UIKit
         guard let j = try? ChaChaPoly.open(ChaChaPoly.SealedBox(combined: d), using: i.vaultKey),
             var v = try? JSONDecoder().decode(Store.Saved.self, from: j)
         else { return false }
-        v.joined = true; v.seeded = true; v.seen = nil; st.restore(v); doors = ""
+        v.joined = true; v.seeded = true; v.cast = true; v.seen = nil; st.restore(v); doors = ""
         // A month of chats, both sides.
         var after = ""; later = []; defer { later = nil }
         while true {
@@ -336,7 +337,8 @@ import UIKit
                 let l = try? await s.json([String].self, "GET", "/v1/here?wait=\(hold)", as: i, timeout: Double(hold) + 15)
             else { if once { return }; try? await Task.sleep(for: .seconds(4)); continue }
             for b in l {
-                guard let d = Data(base64Encoded: b), let p = try? Wire.decode(Parcel.self, d), let (from, inside) = i.unwrap(p, card: { st.card(of: $0) }),
+                guard let d = Data(base64Encoded: b), let p = try? Wire.decode(Parcel.self, d),
+                    let (from, inside) = i.unwrap(p, card: { st.card(of: $0) }),
                     let n = try? Wire.decode(Note.self, inside), n.kind == .here, let t = n.date, abs(t.timeIntervalSinceNow) < 90
                 else { continue }
                 st.arrived(from, typing: n.text == "typing")

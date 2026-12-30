@@ -5,7 +5,10 @@ extension Message {
     static let choices = ["❤️", "😂", "😭", "🔥", "💀", "👀"]
     /// One line, for lists and replies.
     var short: String {
-        !text.isEmpty ? text : flip != nil ? (mine ? "You sent your face" : "Sent their face") : file != nil ? "Photo" : ""
+        !text.isEmpty
+            ? text
+            : flip?.sticker == true
+                ? "Sticker" : flip != nil ? (mine ? "You sent your face" : "Sent their face") : file != nil ? "Photo" : ""
     }
     /// One to three emoji and nothing else, which are shown big.
     var isLoud: Bool {
@@ -25,12 +28,15 @@ extension Store {
     }
     /// Words, and a photo or sticker if there is one.
     func say(_ text: String, to id: String, about: UUID? = nil, photo: Data? = nil, flip: Flip? = nil, reply: UUID? = nil) {
-        let t = String(text.trimmed.prefix(4000)); let real = id != Friend.example.id; guard isFriend(id) || !real, !t.isEmpty || photo != nil else { return }
+        let t = String(text.trimmed.prefix(4000)); guard isFriend(id), !t.isEmpty || photo != nil else { return }
         var m = Message(text: t, pap: about); m.reply = reply; m.flip = flip
-        if let photo { let f = UUID(); guard write(photo, f) else { return }; m.file = f }
+        if let photo {
+            let f = UUID(); guard write(photo, f) else { return }; m.file = f
+            if let b = flip?.back { m.flip?.cut = b == .room ? nil : f; m.flip?.room = b == .room ? f : nil }
+        }
         var d = data
         d.chats = (d.chats ?? [:]).merging([id: [m]]) { $0 + $1 }
-        if real { d.mail = (d.mail ?? [:]).merging([id: [Letter(kind: .chat, ref: m.id)]]) { $0 + $1 } }
+        d.mail = (d.mail ?? [:]).merging([id: [Letter(kind: .chat, ref: m.id)]]) { $0 + $1 }
         d.read = (d.read ?? [:]).merging([id: .now]) { $1 }; data = d
     }
     func send(_ u: UIImage, to id: String, reply: UUID? = nil) {
@@ -38,7 +44,11 @@ extension Store {
     }
     func send(_ f: Flip, to id: String, reply: UUID? = nil) {
         guard let d = f.file.flatMap(raw) else { return };
-        say("", to: id, photo: d, flip: Flip(count: f.count, back: f.back, live: f.live), reply: reply)
+        say(
+            "", to: id, photo: d,
+            flip: Flip(
+                count: f.count, back: f.sticker == true || f.back == .room || Flip.Back.papers.contains(f.back) ? f.back : .of(data.name),
+                live: f.live, sticker: f.sticker), reply: reply)
     }
     /// The same thing to somebody else. It doesn't say where it came from.
     func forward(_ m: Message, to id: String) { say(m.text, to: id, about: m.pap, photo: m.file.flatMap(raw), flip: m.flip) }
@@ -60,7 +70,7 @@ extension Store {
     func unsend(_ m: Message, in id: String) {
         guard m.mine else { return }; let still = untouched(id, m.id); forget(m, in: id)
         data.mail?[id]?.removeAll { $0.ref == m.id }
-        if !still, id != Friend.example.id { post([Letter(kind: .touch, ref: m.id, text: "unsend")], to: id) }
+        if !still { post([Letter(kind: .touch, ref: m.id, text: "unsend")], to: id) }
     }
     /// Only from this phone.
     func forget(_ m: Message, in id: String) { data.chats?[id]?.removeAll { $0.id == m.id }; if let f = m.file { erase(f) } }
@@ -70,7 +80,6 @@ extension Store {
         }
     }
     private func touch(_ id: String, _ m: UUID, _ text: String, replacing k: String) {
-        guard id != Friend.example.id else { return }
         data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && data.posted?[$0.id.uuidString] == nil }
         post([Letter(kind: .touch, ref: m, text: text)], to: id)
     }

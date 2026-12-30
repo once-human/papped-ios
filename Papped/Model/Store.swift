@@ -72,6 +72,8 @@ extension Pic {
         var flips: [Flip]?, unsent: [UUID]?
         /// Emoji you've reached for, and whether to keep quiet about being in a chat.
         var marks: [String]?, shy: Bool?
+        /// Stickers you made, and whether the example people have been.
+        var stickers: [Flip]?, cast: Bool?, cuts: Int?
         /// What you've posted, what people said, and your chats.
         var own: [Pap]?, remarks: [Remark]?, chats: [String: [Message]]?, read: [String: Date]?
         /// Names: who's asking, what you claimed first, who may count towards "Papped by", and who wants a post gone.
@@ -127,7 +129,7 @@ extension Pic {
     var examples: Bool { data.examples ?? true }
     func dropExamples() {
         data.shots.filter { $0.example == true }.forEach(remove)
-        data.examples = false; data.chats?[Friend.example.id] = nil
+        data.examples = false; dropCast()
     }
 
     // MARK: Photos
@@ -217,7 +219,7 @@ extension Pic {
         try? FileManager.default.removeItem(at: dir.appending(path: id.uuidString + ".jpg"))
     }
     /// The files of every picture of yours, the one showing and the ones you kept.
-    var myFaces: [UUID?] { ([data.flip].compactMap { $0 } + (data.flips ?? [])).flatMap { [$0.cut, $0.room] } }
+    var myFaces: [UUID?] { ([data.flip].compactMap { $0 } + (data.flips ?? []) + stickers).flatMap { [$0.cut, $0.room] } }
     func startOver() {
         let files = Set(
             data.shots.map(\.id) + issues.flatMap { $0.pics.compactMap(\.file) } + ((data.paps ?? []) + (data.own ?? [])).flatMap(\.files)
@@ -275,9 +277,10 @@ extension Pic {
     /// Photos your friends kept of themselves, and yours, newest first.
     var feed: [Pap] {
         let mine = ofMe.map { Pap(id: $0.id, who: data.name, by: $0.by, date: $0.date, file: $0.id) }
-        return (mine + (data.own ?? []) + (data.paps ?? []) + (examples ? Pap.examples(data.night ?? Date()) : [])).sorted {
-            $0.date > $1.date
-        }
+        return (mine + (data.own ?? []) + (data.paps ?? []) + (examples && data.cast != true ? Pap.examples(data.night ?? Date()) : []))
+            .sorted {
+                $0.date > $1.date
+            }
     }
     /// What the widget shows: friends, never you. Real photos push the examples out.
     var tray: [WidgetShelf.Item] {
@@ -310,7 +313,7 @@ extension Pic {
     var issues: [Article] { data.issues ?? [] }
     var mine: [Article] { issues.filter { $0.ownerID.isEmpty }.sorted { $0.date > $1.date } }
     var theirs: [Article] { issues.filter { !$0.ownerID.isEmpty }.sorted { $0.date > $1.date } }
-    var stand: [Article] { issues.sorted { $0.date > $1.date } + (examples ? [.example] : []) }
+    var stand: [Article] { issues.sorted { $0.date > $1.date } + (examples && data.cast != true ? [.example] : []) }
     func issue(_ id: UUID) -> Article? { stand.first { $0.id == id } ?? (id == Article.example.id ? .example : nil) }
     var draft: Article {
         get { data.draft ?? Article() }

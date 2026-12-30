@@ -20,7 +20,8 @@ extension Store {
     // MARK: Faces on photos
     /// One reaction for each person, the latest one.
     func stuck(on p: Pap) -> [Remark] {
-        var seen = Set<String>(); return remarks(on: p).reversed().filter { $0.text.isEmoji && seen.insert($0.byID + $0.by).inserted }.reversed()
+        var seen = Set<String>();
+        return remarks(on: p).reversed().filter { $0.text.isEmoji && seen.insert($0.byID + $0.by).inserted }.reversed()
     }
     /// Everything else people said.
     func said(on p: Pap) -> [Remark] { remarks(on: p).filter { !$0.text.isEmoji } }
@@ -34,16 +35,24 @@ extension Store {
     // MARK: What everyone's doing
     var moments: [Moment] {
         var out = friends.compactMap { f -> Moment? in
-            let new = unread(f.id), m = chat(f.id).last { !$0.mine }, p = (data.paps ?? []).filter { $0.owner == f.id }.max { $0.date < $1.date }
+            let new = unread(f.id), m = chat(f.id).last { !$0.mine },
+                p = (data.paps ?? []).filter { $0.owner == f.id }.max { $0.date < $1.date }
             let r = own.flatMap { q in remarks(on: q).filter { $0.byID == f.id }.map { ($0, q) } }.max { $0.0.date < $1.0.date }
-            if let h = present[f.id], h.until > .now { return Moment(who: f.name, words: h.typing ? "typing…" : "in your chat", date: h.until, to: .chat, friend: f, new: true) }
+            if let h = present[f.id], h.until > .now {
+                return Moment(who: f.name, words: h.typing ? "typing…" : "in your chat", date: h.until, to: .chat, friend: f, new: true)
+            }
             if new > 0, let m { return Moment(who: f.name, words: m.short, date: m.date, to: .chat, friend: f, new: true) }
             let week = Date.now.addingTimeInterval(-7 * 86400)
-            if let r, r.0.date > (p?.date ?? week) { return Moment(who: f.name, words: r.0.text.isEmoji ? "\(r.0.text) your photo" : r.0.text, date: r.0.date, to: .post(r.1), friend: f) }
-            if let p, p.date > week { return Moment(who: f.name, words: p.text?.isEmpty == false ? p.text! : "new photo", date: p.date, to: .post(p), friend: f) }
+            if let r, r.0.date > (p?.date ?? week) {
+                return Moment(
+                    who: f.name, words: r.0.text.isEmoji ? "\(r.0.text) your photo" : r.0.text, date: r.0.date, to: .post(r.1), friend: f)
+            }
+            if let p, p.date > week {
+                return Moment(who: f.name, words: p.text?.isEmpty == false ? p.text! : "new photo", date: p.date, to: .post(p), friend: f)
+            }
             return Moment(who: f.name, words: "say hi", date: f.since, to: .chat, friend: f)
         }
-        if examples, friends.count < 3 {
+        if examples, data.cast != true, friends.count < 3 {
             let have = Set(out.map(\.who)); var seen = have
             out += Pap.examples(data.night ?? .now).filter { seen.insert($0.who).inserted }.compactMap { p in
                 guard let r = Remark.examples(on: p).first(where: { $0.by != p.who }) else { return nil }
@@ -69,21 +78,11 @@ extension Store {
     func isHere(_ id: String) -> Presence? { present[id].flatMap { $0.until > .now ? $0 : nil } }
 }
 
-extension Friend {
-    /// Somebody to try chat with before anyone you know is here. Nothing you send goes anywhere.
-    static let example = Friend(id: "example", name: "Aisha")
-}
-extension Message {
-    static func examples(_ now: Date) -> [Message] {
-        var a = Message(text: "ok who took this one", date: now.addingTimeInterval(-3000), mine: false); a.marks = ["them": "💀"]
-        return [
-            a, Message(text: "I'm an example, so nothing you write goes anywhere. Hold a message, tap it twice, pull it sideways.", date: now.addingTimeInterval(-2900), mine: false),
-            Message(text: "👀", date: now.addingTimeInterval(-2800), mine: false),
-        ]
-    }
-}
 extension Pap {
-    static let exampleWords = ["saree": "I was mid bite.", "redcup": "it was one drink", "trees": "do NOT post this", "seaside": "breakfast at 2pm", "hills": "worth the 5am", "shore": "didn't know you were there"]
+    static let exampleWords = [
+        "saree": "I was mid bite.", "redcup": "it was one drink", "trees": "do NOT post this", "seaside": "breakfast at 2pm",
+        "hills": "worth the 5am", "shore": "didn't know you were there",
+    ]
 }
 extension Remark {
     /// What the example people say to each other.
