@@ -37,6 +37,7 @@ struct HomeScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let p = feed.first { front(p).id("cover") } else { empty.id("cover") }
                         press.id("press")
+                        ForEach(store.asks) { NameCard(ask: $0).id("ask") }
                         if !store.events.isEmpty { WhatsOn().id("events") }
                         ForEach(items(feed)) { i in
                             switch i {
@@ -75,7 +76,8 @@ struct HomeScreen: View {
 
     /// The front page writes itself, so it's new every time somebody is caught.
     private func front(_ p: Pap) -> some View {
-        var i = Article(); i.cover = p.pic; i.date = p.date; i.headline = "\(store.isMine(p) ? "You" : p.who),\ncaught by \(p.by)."
+        var i = Article(); i.cover = p.pic; i.date = p.date;
+        i.headline = "\(store.isMine(p) ? "You" : p.who),\n\(p.posted ? p.date.spoken : p.how)."
         return Button {
             router.go(.pap(p))
         } label: {
@@ -88,9 +90,9 @@ struct HomeScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Papped").font(.fig(112, .semibold)).tracking(-8).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Color.flashRed)
                 Spacer()
-                Text("Nobody's been caught yet.").font(.fig(50)).tracking(-1.8).lineSpacing(-6)
-                Text("Pap a friend, or let one pap you.").font(.fig(20))
-                Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton())
+                Text("Nothing here. Yet.").font(.fig(50)).tracking(-1.8).lineSpacing(-6)
+                Text("Post something, or add the friends you'd show it to.").font(.fig(20))
+                Button("Add a friend") { router.adder = .init() }.buttonStyle(InkButton())
             }.foregroundStyle(Color.ink).padding(.horizontal, 20).padding(.top, screen.top + 6).padding(.bottom, 128)
         }.frame(width: screen.size.width, height: screen.size.height)
     }
@@ -106,7 +108,8 @@ struct HomeScreen: View {
     private var end: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("You're all\ncaught up.").font(.fig(64)).tracking(-2.8).lineSpacing(-10).floatIn()
-            Text("That's everyone. Go and catch somebody.").font(.fig(19, .regular)).foregroundStyle(Color.soft).floatIn(0.1)
+            Text("That's everyone you know. Go and do something worth a photo.").font(.fig(19, .regular)).foregroundStyle(Color.soft)
+                .floatIn(0.1)
             Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton()).floatIn(0.2)
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
     }
@@ -127,6 +130,59 @@ struct CircleButton: View {
         }.buttonStyle(.plain).sensoryFeedback(.impact(weight: .light), trigger: on).accessibilityLabel("Circle this photo")
             .accessibilityAddTraits(on ? .isSelected : [])
     }
+}
+
+/// Who's in it, how many people have said something, and whether it came straight from the camera.
+struct PapFacts: View {
+    @Environment(Store.self) private var store
+    let pap: Pap
+    var ink = Color.ink
+    var body: some View {
+        let n = store.remarks(on: pap).count, who = (pap.tags ?? []).filter(\.ok).map(\.name)
+        if !who.isEmpty || n > 0 || pap.taken == true {
+            VStack(alignment: .leading, spacing: 7) {
+                if !who.isEmpty { Text("with \(who.formatted(.list(type: .and)))").font(.pen(29)).lineLimit(1) }
+                HStack(spacing: 12) {
+                    if n > 0 { Text(n == 1 ? "1 comment" : "\(n) comments").font(.fig(15)) }
+                    if pap.taken == true { TakenMark(ink: ink == .ink ? .pencil : ink) }
+                }
+            }.padding(.top, 6)
+        }
+    }
+}
+/// "Riya put your name on a photo." Nobody else sees it until you say yes.
+struct NameCard: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    let ask: Ask
+    var body: some View {
+        if let p = store.pap(ask.pap) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Is this you?").font(.fig(50)).tracking(-2)
+                Text(
+                    ask.sig == nil
+                        ? "A friend thinks you're in \(p.who)'s photo."
+                        : "\(p.who) wants to put your name on this. Nobody else sees it unless you say yes."
+                ).font(.fig(18)).padding(.top, 6)
+                Button {
+                    router.go(.pap(p))
+                } label: {
+                    Photo(print: p.pic.print()).frame(width: screen.size.width * 0.56, height: screen.size.width * 0.66).padding(
+                        [.horizontal, .top], 10
+                    ).padding(.bottom, 38).background(Color.card).shadow(color: .black.opacity(0.3), radius: 10, y: 6).rotationEffect(
+                        .degrees(-2))
+                }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 24)
+                Button("Yes, add my name") { say(.yes) }.buttonStyle(InkButton())
+                HStack {
+                    Button("Leave me out") { say(.no) }; Spacer(); Button("Ask to take it down") { say(.down) }
+                }.font(.fig(17)).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 50).padding(.horizontal, 6).padding(
+                    .top, 4)
+            }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 24).background(Color.envelope).padding(
+                .bottom, 44)
+        }
+    }
+    private func say(_ a: Store.Answer) { withAnimation(.settle) { store.answer(ask, a) } }
 }
 
 /// One photo in the feed. Three layouts in turn, so it reads like pages and not a list.
@@ -161,15 +217,22 @@ struct PapCard: View {
         Button {
             router.go(.pap(pap))
         } label: {
-            Photo(print: pap.pic.print()).frame(width: w, height: h).overlay { GreaseRing(on: store.isCircled(pap), width: 7).padding(24) }
+            Photo(print: pap.pic.print()).frame(width: w, height: h).overlay(alignment: .topTrailing) {
+                if pap.files.count > 1 {
+                    Text("1 of \(pap.files.count)").font(.pen(29)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.7), radius: 4)
+                        .padding(16)
+                }
+            }.overlay { GreaseRing(on: store.isCircled(pap), width: 7).padding(24) }
         }.buttonStyle(.plain).zoomFrom("pap-" + pap.id.uuidString)
-            .accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), caught by \(pap.by)")
+            .accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)")
     }
     private func words(_ ink: Color) -> some View {
         HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
-                Text("caught by \(pap.by), \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+                Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+                if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
+                PapFacts(pap: pap, ink: ink)
             }.padding(.top, 8)
             Spacer(minLength: 8)
             if !store.isMine(pap) { CircleButton(pap: pap, ink: ink) }
@@ -194,66 +257,6 @@ struct ArticleCard: View {
             }
         }.foregroundStyle(Color.card).padding(.horizontal, 30).padding(.vertical, 48).background(Color.film).padding(.bottom, 44)
     }
-}
-
-/// One photo from the feed, on its own.
-struct PapScreen: View {
-    @Environment(Store.self) private var store
-    @Environment(Router.self) private var router
-    @Environment(\.screen) private var screen
-    let pap: Pap
-    @State private var reporting = false
-    @State private var removing = false
-    var body: some View {
-        let mine = store.isMine(pap), by = store.circledBy(pap.id), friend = store.friends.first { $0.id == pap.owner }
-        Page {
-            VStack(alignment: .leading, spacing: 0) {
-                Photo(print: pap.pic.print()).frame(width: screen.size.width, height: screen.size.width * 1.2725).overlay {
-                    GreaseRing(on: store.isCircled(pap), width: 8).padding(26)
-                }.onTapGesture(count: 2) { if !mine { store.circle(pap) } }.padding(.top, screen.top + 54)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(mine ? "You" : pap.who).font(.fig(50)).tracking(-2.2).lineLimit(1).minimumScaleFactor(0.6)
-                        Text("caught by \(pap.by), \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    Spacer(minLength: 6)
-                    if !mine { CircleButton(pap: pap) }
-                }.padding(.horizontal, 20).padding(.top, 14)
-                if mine {
-                    Text(by.isEmpty ? "Nobody has circled this yet." : "Circled by \(by.formatted(.list(type: .and))).").font(
-                        .fig(17, .regular)
-                    )
-                    .foregroundStyle(Color.soft).padding(.horizontal, 20).padding(.top, 8)
-                }
-                Spacer(minLength: 0)
-            }.foregroundStyle(Color.ink).frame(width: screen.size.width, height: screen.size.height, alignment: .top).background(
-                Color.paper
-            )
-            .physical()
-        } glass: {
-            EmptyView()
-        }
-        .toolbar {
-            if let friend {
-                ToolbarItem(placement: .topBarTrailing) { Button("Profile") { router.go(.friend(friend.id)) } }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Report", systemImage: "flag") { reporting = true }
-                        Button("Hide this photo", systemImage: "eye.slash") { removing = true }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }.accessibilityLabel("More")
-                }
-            }
-        }
-        .confirmationDialog("Hide this photo? \(pap.who) isn't told.", isPresented: $removing, titleVisibility: .visible) {
-            Button("Hide it", role: .destructive) { gone() }
-        }
-        .modifier(Reporting(on: $reporting, friend: friend, about: pap.who, ref: pap.id.uuidString) { gone() })
-    }
-    private func gone() { router.back(); withAnimation(.settle) { store.hidePap(pap) } }
 }
 
 /// "Aisha papped you, last night, 11.40." The print is already half out of its envelope.
