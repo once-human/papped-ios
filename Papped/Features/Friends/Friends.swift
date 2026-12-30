@@ -102,8 +102,10 @@ struct FriendsScreen: View {
                         FaceStamp(friend: f)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(f.name).font(.fig(23)).tracking(-0.5).lineLimit(1)
-                            Text(m.map { ($0.mine ? "You: " : "") + $0.text } ?? status(f)).font(.fig(16, new > 0 ? .medium : .regular))
-                                .foregroundStyle(new > 0 ? Color.ink : Color.soft).lineLimit(1)
+                            Text(m.map { ($0.mine && !$0.text.isEmpty ? "You: " : "") + $0.short } ?? status(f)).font(
+                                .fig(16, new > 0 ? .medium : .regular)
+                            )
+                            .foregroundStyle(new > 0 ? Color.ink : Color.soft).lineLimit(1)
                         }
                         Spacer(minLength: 6)
                         if new > 0 {
@@ -128,7 +130,7 @@ struct FriendsScreen: View {
                 Text("Near you now").font(.fig(34)).tracking(-0.9)
                 ForEach(p) { p in
                     HStack {
-                        Text(p.name).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6); Spacer()
+                        FaceStamp(.name(p.name), size: 44); Text(p.name).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6); Spacer()
                         Button {
                             nearby.add(p)
                         } label: {
@@ -142,7 +144,8 @@ struct FriendsScreen: View {
         }
         ForEach(store.data.pending ?? []) { p in
             HStack {
-                Text(p.name).font(.fig(20)); Spacer(); Text("asked").font(.pen(28)).foregroundStyle(Color.soft)
+                FaceStamp(.name(p.name), size: 38); Text(p.name).font(.fig(20)); Spacer();
+                Text("asked").font(.pen(28)).foregroundStyle(Color.soft)
             }.padding(.horizontal, 22).frame(minHeight: 54)
                 .contextMenu {
                     Button("Take it back", role: .destructive) { withAnimation { store.data.pending?.removeAll { $0.id == p.id } } }
@@ -186,6 +189,7 @@ struct FriendsScreen: View {
     private func line(_ n: String, _ note: String, struck: Bool) -> some View {
         VStack(spacing: 0) {
             HStack {
+                FaceStamp(.name(n), size: 42).padding(.trailing, 6)
                 Text(n).font(.pen(46)).lineLimit(1).overlay {
                     Rectangle().fill(Color.pencil).frame(height: 3).rotationEffect(.degrees(-3)).scaleEffect(x: struck ? 1.08 : 0)
                 }
@@ -223,6 +227,7 @@ struct FriendScreen: View {
                             line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
                             sub: (f.username.map { "@\($0), friends" } ?? "Friends")
                                 + " since \(f.since.formatted(.dateTime.day().month(.wide)))", live: f.portrait, faced: f.faced,
+                            face: .friend(f),
                             papped: f.papped ?? issues.first?.pappedBy,
                             caught: f.caught ?? issues.first?.caught
                         )
