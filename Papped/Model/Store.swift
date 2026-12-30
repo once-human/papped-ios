@@ -16,9 +16,6 @@ struct Shot: Codable, Identifiable, Hashable {
     var example: Bool?
     /// The event it was taken at, if there was one.
     var event: String?
-    /// Where it was taken. Only kept for photos taken at a real event.
-    var lat: Double?
-    var lon: Double?
     var file: String { id.uuidString + ".jpg" }
 }
 
@@ -48,15 +45,13 @@ extension Pic {
         var me: String?, friends: [Friend]?, outbox: [String: [UUID]]?, lookouts: [String]?, ads: [String]?
         var issues: [Issue]?, draft: Issue?, myAds: [Ad]?, answered: [String: String]?, mail: [String: [Letter]]?, seeded: Bool?,
             examples: Bool?, sunday: Bool?, top: UUID?, adult: Bool?, blocked: [Friend]?, reports: [Report]?, night: Date?, posts: [Post]?,
-            gone: [String]?, collected: [String]?
+            gone: [String]?
         /// Settings. Missing means the default.
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, pressDay: Int?, pressHour: Int?
     }
     var data = Saved() { didSet { save() } }
     /// A roll goes into the darkroom at most this many frames at a time. There is no limit on taking them.
     static let perRoll = 36
-    /// Real events, from the server.
-    var live: [Event] = []
     @ObservationIgnored private let cache = NSCache<NSString, UIImage>()
     @ObservationIgnored private let dir: URL = {
         guard Camera.isTest else { return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -114,8 +109,7 @@ extension Pic {
     func image(_ id: UUID) -> UIImage? {
         let f = id.uuidString + ".jpg"
         if let i = cache.object(forKey: f as NSString) { return i }
-        guard let i = UIImage(contentsOfFile: dir.appending(path: f).path) ?? UIImage(contentsOfFile: Self.shelf.appending(path: f).path)
-        else { return nil }
+        guard let i = UIImage(contentsOfFile: dir.appending(path: f).path) else { return nil }
         cache.setObject(i, forKey: f as NSString); return i
     }
     /// Small enough to show a hundred at once.
@@ -181,8 +175,8 @@ extension Pic {
     // MARK: Events
     /// The example events, with your own photos in them and anything you've removed taken out.
     var events: [Event] {
-        let shown = live + (examples ? data.night.map(Event.examples) ?? [] : [])
-        return shown.map { e in
+        guard examples, let night = data.night else { return [] }
+        return Event.examples(night: night).map { e in
             var e = e; let gone = Set(data.gone ?? [])
             let mine = posts(at: e.id).compactMap { p in data.shots.first { $0.id == p.shot } }.map { s in
                 Frame(id: s.id.uuidString, pic: pic(s), at: min(e.end, max(e.start, s.date)), by: data.name, shot: s.id)
@@ -190,27 +184,13 @@ extension Pic {
             e.frames = (e.frames.filter { !gone.contains($0.id) } + mine).sorted { $0.at < $1.at }; return e
         }
     }
-    /// Other people's event photos. iOS may clear these when the phone is full, and they'll be fetched again.
-    @ObservationIgnored private static let shelf: URL = {
-        let u = URL.cachesDirectory.appending(path: "events");
-        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
-        return u
-    }()
-    func keep(_ d: Data, _ id: UUID) {
-        guard let i = UIImage(data: d), i.size.width <= 6000, i.size.height <= 6000 else { return }
-        try? d.write(to: Self.shelf.appending(path: id.uuidString + ".jpg"), options: .atomic)
-    }
-    func locate(_ id: UUID, _ lat: Double, _ lon: Double) {
-        if let i = data.shots.firstIndex(where: { $0.id == id }) { data.shots[i].lat = lat; data.shots[i].lon = lon }
-    }
     func event(_ id: String) -> Event? { events.first { $0.id == id } }
     /// Keeps the example night going: once it's over, tonight becomes the night.
     func setNight() {
         guard data.night.map({ Date().timeIntervalSince($0) > 4.4 * 3600 }) ?? true else { return }
         // A new example night starts empty. Your photos stay yours, they just aren't from this one.
-        var d = data; let real = { (e: String?) in e.flatMap(UUID.init) != nil }
-        d.posts = d.posts?.filter { real($0.event) }; d.gone = d.gone?.filter { real($0) }
-        for i in d.shots.indices where !real(d.shots[i].event) { d.shots[i].event = nil }
+        var d = data; d.posts = nil; d.gone = nil
+        for i in d.shots.indices { d.shots[i].event = nil }
         d.night = Date(timeIntervalSince1970: ((Date().timeIntervalSince1970 - 140 * 60) / 300).rounded() * 300); data = d
     }
     func shots(at event: String) -> [Shot] { data.shots.filter { $0.event == event && !$0.ofMe }.reversed() }

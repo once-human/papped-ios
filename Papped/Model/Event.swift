@@ -13,10 +13,6 @@ struct Event: Identifiable, Hashable {
     let cover: Pic
     let tone: Tone
     var frames: [Frame] = []
-    /// How many people the server says were shooting, before their photos have arrived.
-    var counted = 0
-    /// Real events have an id from the server. Examples have a word.
-    var isReal: Bool { UUID(uuidString: id) != nil }
 
     /// Who you're after when it's nobody in particular. Never counts as a person.
     static let night = "The night"
@@ -24,7 +20,7 @@ struct Event: Identifiable, Hashable {
     static let limit = 10
 
     var state: State { let n = Date(); return n < start ? .soon : n < end ? .live : .over }
-    var shooters: Int { max(counted, Set(frames.map(\.by)).count) }
+    var shooters: Int { Set(frames.map(\.by)).count }
 }
 
 /// One photo on an event's timeline.
