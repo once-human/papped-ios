@@ -216,6 +216,7 @@ struct EventScreen: View {
     @ViewBuilder private func end(_ e: Event) -> some View {
         if !e.frames.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
+                WhoWasThere(event: e).padding(.horizontal, -20).padding(.bottom, 50)
                 Text(e.state == .live ? "Still going." : "That was\nthe night.").font(.fig(58)).tracking(-2.7).lineSpacing(-10).floatIn()
                 Text(
                     e.state == .live
@@ -290,7 +291,15 @@ struct FrameScreen: View {
                     Photo(print: f.pic.print()).frame(width: screen.size.width, height: screen.size.width * 1.2725)
                     HStack(alignment: .firstTextBaseline) {
                         Text(f.at.clock).font(.fig(62)).tracking(-3).monospacedDigit(); Spacer();
-                        Text(f.shot == nil ? "by \(f.by)" : "by you").font(.pen(40)).lineLimit(1)
+                        if f.shot == nil {
+                            Button {
+                                router.go(.person(f.by))
+                            } label: {
+                                Text("by \(f.by)").font(.pen(40)).lineLimit(1).underline()
+                            }.buttonStyle(.plain).accessibilityHint("See what else they shot")
+                        } else {
+                            Text("by you").font(.pen(40))
+                        }
                     }.padding(.horizontal, 20).padding(.top, 14)
                     Text("\(e.title), \(e.place)").font(.fig(16, .regular)).opacity(0.75).padding(.horizontal, 20)
                     Spacer(minLength: 0)
@@ -324,6 +333,89 @@ struct FrameScreen: View {
         }
     }
     private func gone(_ f: Frame) { router.back(); withAnimation(.settle) { store.hide(f.id) } }
+}
+
+// MARK: People you meet through a night
+
+/// Everyone who shot it. The way to find people is to have been in the same place.
+struct WhoWasThere: View {
+    @Environment(Router.self) private var router
+    let event: Event
+    var body: some View {
+        let by = Dictionary(grouping: event.frames.filter { $0.shot == nil }, by: \.by).sorted {
+            ($1.value.count, $0.key) < ($0.value.count, $1.key)
+        }
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Who was there").font(.fig(34)).tracking(-0.9).padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                HStack(spacing: 14) {
+                    ForEach(by, id: \.key) { n, f in
+                        Button {
+                            router.go(.person(n))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Photo(print: f[0].pic.print()).frame(width: 118, height: 146)
+                                Text(n).font(.pen(32)).lineLimit(1)
+                                Text(f.count == 1 ? "1 photo" : "\(f.count) photos").font(.fig(14, .regular)).opacity(0.7)
+                            }.frame(width: 118, alignment: .leading)
+                        }.buttonStyle(.plain).accessibilityElement(children: .combine)
+                    }
+                }
+            }.contentMargins(.horizontal, 20, for: .scrollContent).scrollIndicators(.hidden)
+        }.floatIn()
+    }
+}
+
+/// Somebody you don't know yet, seen only through what they shot. No follower count, and no photo of them until you've met.
+struct PersonScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    let name: String
+    var body: some View {
+        let shot = store.events.map { e in (e, e.frames.filter { $0.by == name && $0.shot == nil }) }.filter { !$0.1.isEmpty }
+        let on = store.lookouts.contains(name)
+        Page {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).font(.fig(96, .semibold)).tracking(-5.6).lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Color.flashRed)
+                    Text("You haven't met. This is what they saw.").font(.fig(20)).padding(.top, 4)
+                    Button(on ? "On your lookout" : "I want to catch them") { withAnimation(.settle) { store.look(name, !on) } }
+                        .buttonStyle(
+                            InkButton()
+                        ).padding(.top, 24)
+                    Text(
+                        on
+                            ? "They're in People. Find them, and add each other."
+                            : "You add each other in person, so you both know it's real."
+                    )
+                    .font(.fig(16, .regular)).foregroundStyle(Color.soft).padding(.top, 10)
+                    ForEach(shot, id: \.0.id) { e, frames in
+                        Button {
+                            router.go(.event(e.id))
+                        } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(e.title).font(.fig(32)).tracking(-0.8); Spacer();
+                                Text(e.when).font(.fig(15, .regular)).foregroundStyle(Color.soft)
+                            }
+                        }.buttonStyle(.plain).padding(.top, 48).padding(.bottom, 18)
+                        ForEach(Array(frames.enumerated()), id: \.element.id) { i, f in
+                            Button {
+                                router.go(.frame(e.id, f.id))
+                            } label: {
+                                PrintCard(
+                                    print: Print(
+                                        id: f.id, asset: f.pic.asset, file: f.pic.file, caption: f.at.clock,
+                                        focus: .init(x: f.pic.x, y: f.pic.y)), height: 330)
+                            }.buttonStyle(.plain).rotationEffect(.degrees(i % 2 == 0 ? -1.2 : 1.3)).floatIn().padding(.bottom, 30)
+                        }
+                    }
+                }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, screen.top + 58).padding(.bottom, 110)
+            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+        } glass: {
+            EmptyView()
+        }
+    }
 }
 
 // MARK: Adding yours
