@@ -28,3 +28,15 @@ Each one comes from a real person doing something real.
 - Strangers in the feed
 - Buying reach or numbers
 - Infinite scroll. An issue ends.
+
+## Events
+
+Events, not topics. A topic never ends, so it fills with spam. An event has a place, a start and an end.
+
+- Only a few at a time, each one approved by a person.
+- Anyone can look. Only people who were there can add photos, ten each at most.
+- Photos come from Papped's camera and sit at the minute they were taken.
+- You can add yours later, but only photos taken there.
+- Anyone can take down a photo of themselves without giving a reason.
+
+Needs the server: real events, checking the place, a check that the phone is real, review of a new account's first photos, and photos reaching other people.

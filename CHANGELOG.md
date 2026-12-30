@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- What's on: a few events on Home, shown as tickets.
+- An event is a timeline of one night. Drag the strip to move through it.
+- Add up to ten of your own photos, taken there with Papped's camera, then or later.
+- "That's me, remove it" on every event photo that isn't yours.
+- The events are examples until there is a server to send real ones and check the place.
+
 ## 0.2 (30 December 2026)
 
 - Sign-up: number, code and a press pass. Preview only until there's an account server.
