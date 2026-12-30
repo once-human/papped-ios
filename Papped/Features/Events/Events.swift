@@ -109,7 +109,6 @@ struct EventScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     let id: String
-    @Environment(Server.self) private var server
     @State private var at: String?
     @State private var scrubbing = false
 
@@ -157,7 +156,6 @@ struct EventScreen: View {
             .sheet(isPresented: Binding(get: { router.adding }, set: { router.adding = $0 })) {
                 AddYours(id: id).environment(\.screen, screen)
             }
-            .task { await server.open(id, store) }
             .task {
                 guard Camera.isTest, let g = Camera.testScreen else { return }
                 try? await Task.sleep(for: .milliseconds(700))
@@ -224,12 +222,8 @@ struct EventScreen: View {
                         ? "New photos land here until \(e.end.clock)."
                         : "It's closed to new people. If you took photos there, you can still add them."
                 ).font(.fig(19, .regular)).opacity(0.8).floatIn(0.1)
-                Text(
-                    e.isReal
-                        ? "Everyone here was there. New people's photos are checked by a person first."
-                        : "An example night, with made-up names. Your photos show up on your iPhone only, and nobody checks where you are yet."
-                )
-                .font(.fig(15, .regular)).opacity(0.6).padding(.top, 10)
+                Text("An example night, with made-up names. Your photos show up on your iPhone only, and nobody checks where you are yet.")
+                    .font(.fig(15, .regular)).opacity(0.6).padding(.top, 10)
             }.padding(.horizontal, 20).padding(.top, 60).padding(.bottom, 210)
         }
     }
