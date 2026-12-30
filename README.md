@@ -43,3 +43,8 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRODUCT.md](docs/PRO
 - **Accounts.** The sign-up screens are finished, but no server checks them. `Accounts.live` is `false`.
 - **Friends far away.** Photos and issues move only when two phones are near each other.
 - **Moderation.** Reports are stored on the phone. They need somewhere to go before launch.
+
+## Not in git
+
+- `Papped/Resources/Mine.xcassets`: the example photos. They show real people, so a fresh clone shows blank frames.
+- `Papped/Resources/server.txt`: one line, the server's address, such as `http://my-mac.local:4870`. Without it the app works phone to phone only.

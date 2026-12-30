@@ -6,7 +6,12 @@
 - An event is a timeline of one night. Drag the strip to move through it.
 - Add up to ten of your own photos, taken there with Papped's camera, then or later.
 - "That's me, remove it" on every event photo that isn't yours.
-- The events are examples until there is a server to send real ones and check the place.
+- Sign in with a code sent to your number, on a real server.
+- Friends anywhere: add each other with a code that works once, and photos and issues travel through the server.
+- Real events, with the time and place checked. The example night is still there without a server.
+- The live camera is clear again. The paper is drawn as see-through ridges.
+- The camera shows the lenses the iPhone really has.
+- The example issue and events use our own photos.
 
 ## 0.2 (30 December 2026)
 
