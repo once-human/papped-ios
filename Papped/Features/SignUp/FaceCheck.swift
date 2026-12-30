@@ -41,7 +41,10 @@ struct FaceQuiz {
     enum Event: Equatable { case wait, passed, swapped, jumped, wrong, slow, finished }
     private(set) var steps: [Step]
     private(set) var at = 0
-    private var calm = Look(), calmed = 0, last: (Look, Double)?, since: Double?, rested = false, swaps = 0, strikes = 0, struck = false
+    /// How close they are to doing what's asked, and whether they still need to come back to the middle first.
+    private(set) var near = 0.0, astray = false
+    private var calm = Look(), learned = false, recent: [Look] = [], last: (Look, Double)?, since: Double?, rested = false, swaps = 0,
+        strikes = 0, struck = false
 
     /// Quick is for somebody who has already done the whole thing and only wants a new picture. Nothing is asked, but they have to be solid,
     /// and the same person.
@@ -64,44 +67,41 @@ struct FaceQuiz {
         }
         return Move.allCases.filter { !used.contains($0) }.randomElement()
     }
-    private mutating func next(_ t: Double) { at += 1; since = t; rested = false; struck = false }
+    private mutating func next(_ t: Double) { at += 1; since = t; rested = false; struck = false; near = 0; astray = false }
 
     mutating func see(_ l: Look, _ t: Double) -> Event {
         guard let step else { return .finished }
-        // Learns their resting face first, because nobody's is the same and phones are held at all sorts of angles.
-        if calmed < 12 {
-            guard abs(l.yaw) < 0.3, l.open < 0.3, l.shut < 0.6 else { return .wait }
-            let n = Double(calmed); func mean(_ a: Double, _ b: Double) -> Double { (a * n + b) / (n + 1) }
-            calm = Look(
-                yaw: mean(calm.yaw, l.yaw), pitch: mean(calm.pitch, l.pitch), roll: mean(calm.roll, l.roll),
-                smile: mean(calm.smile, l.smile),
-                shut: mean(calm.shut, l.shut), brows: mean(calm.brows, l.brows), open: mean(calm.open, l.open),
-                tongue: mean(calm.tongue, l.tongue))
-            calmed += 1; last = (l, t); since = t; return .wait
-        }
+        // Learns their resting face first, because nobody's is the same and phones are held at all sorts of angles. It waits until they're
+        // still, or somebody who's just lifting the phone would be measured halfway there and never get back to it.
+        recent = Array((recent + [l]).suffix(15))
+        if !learned { guard settled else { return .wait }; calm = mean; learned = true; last = (l, t); since = t; return .wait }
         // A head can't jump. A recording that's been cut together can.
-        if let (p, w) = last, t - w < 0.1, abs(l.yaw - p.yaw) > 0.5 || abs(l.pitch - p.pitch) > 0.45 || abs(l.roll - p.roll) > 0.5 {
+        if let (p, w) = last, t - w < 0.04, abs(l.yaw - p.yaw) > 0.5 || abs(l.pitch - p.pitch) > 0.45 || abs(l.roll - p.roll) > 0.5 {
             return .jumped
         }
         last = (l, t); if step == .light { return .wait }
         if atRest(l) { rested = true; struck = false }
-        guard rested, let s = since, t - s > 0.3 else { return waited(t) }
+        // They've shifted, or the phone has. If they're still and facing it, that's where rest is now.
+        if !rested, let s = since, t - s > 1.6, settled { calm = mean; rested = true }
+        astray = !rested && t - (since ?? t) > 0.9
+        guard rested, let s = since, t - s > 0.3 else { near = 0; return waited(t) }
         let ok: Bool, asked: [Move]
         switch step {
         case .one(let m): ok = doing(m, l); asked = [m]
         case .both(let a, let b): ok = doing(a, l, 0.78) && doing(b, l, 0.8); asked = [a, b]
         case .light: return .wait
         }
+        near = min(1, asked.map { amount($0, l) }.min() ?? 0)
         if ok { next(t); return self.step == nil ? .finished : .passed }
-        // A recording of somebody else's check turns the wrong way. Once is a mistake, three times isn't.
-        if !struck, let w = Move.allCases.first(where: { $0.turns && doing($0, l) }), !asked.contains(w) {
-            struck = true; strikes += 1; if strikes >= 3 { return .wrong }
+        // A recording of somebody else's check turns the wrong way. Once is a mistake, four times isn't.
+        if !struck, let w = Move.allCases.first(where: { $0.turns && amount($0, l) > 1.38 }), !asked.contains(w) {
+            struck = true; strikes += 1; if strikes >= 4 { return .wrong }
         }
         return waited(t)
     }
     /// Some people can't do some movements, so after a while they get a different one.
     private mutating func waited(_ t: Double) -> Event {
-        guard let s = since, t - s > 7 else { return .wait }
+        guard let s = since, t - s > 8 else { return .wait }
         guard swaps < 3, let m = spare() else { return .slow }
         swaps += 1; steps[at] = .one(m); since = t; rested = false; struck = false; return .swapped
     }
@@ -109,19 +109,43 @@ struct FaceQuiz {
         abs(l.yaw - calm.yaw) < 0.18 && abs(l.pitch - calm.pitch) < 0.16 && abs(l.roll - calm.roll) < 0.16 && l.smile < calm.smile + 0.2
             && l.shut < calm.shut + 0.3 && l.brows < calm.brows + 0.2 && l.open < calm.open + 0.15 && l.tongue < 0.2
     }
+    private var mean: Look {
+        let n = Double(max(1, recent.count));
+        func m(_ k: KeyPath<Look, Double>) -> Double { recent.map { $0[keyPath: k] }.reduce(0, +) / n }
+        return Look(
+            yaw: m(\.yaw), pitch: m(\.pitch), roll: m(\.roll), smile: m(\.smile), shut: m(\.shut), brows: m(\.brows), open: m(\.open),
+            tongue: m(\.tongue))
+    }
+    /// Still for a quarter of a second, facing the phone, and not pulling a face.
+    private var settled: Bool {
+        guard recent.count == 15 else { return false }
+        func spread(_ k: KeyPath<Look, Double>) -> Double {
+            let v = recent.map { $0[keyPath: k] }; return (v.max() ?? 0) - (v.min() ?? 0)
+        }
+        let c = mean
+        return spread(\.yaw) < 0.1 && spread(\.pitch) < 0.1 && spread(\.roll) < 0.1 && abs(c.yaw) < 0.35 && c.open < 0.25 && c.shut < 0.55
+            && c.tongue < 0.2 && c.smile < 0.5 && c.brows < 0.55
+    }
     private func doing(_ m: Move, _ l: Look, _ k: Double = 1) -> Bool {
-        let yaw = l.yaw - calm.yaw, pitch = l.pitch - calm.pitch, ahead = k < 1 || abs(yaw) < 0.3
+        amount(m, l) >= k && (k < 1 || m.turns && m != .tilt || abs(l.yaw - calm.yaw) < 0.35)
+    }
+    /// How far into a movement they are. One is all the way.
+    private func amount(_ m: Move, _ l: Look) -> Double {
+        let yaw = l.yaw - calm.yaw, pitch = l.pitch - calm.pitch
+        func rise(_ v: Double, _ from: Double, _ need: Double, _ most: Double) -> Double {
+            max(0, (v - from) / min(need, max(0.15, most - from)))
+        }
         switch m {
-        case .left: return yaw > 0.42 * k
-        case .right: return yaw < -0.42 * k
-        case .up: return pitch > 0.25
-        case .down: return pitch < -0.25
-        case .tilt: return abs(l.roll - calm.roll) > 0.28 && abs(yaw) < 0.35
-        case .smile: return ahead && l.smile > max(0.45, calm.smile + 0.25) * k
-        case .blink: return ahead && l.shut > max(0.6, calm.shut + 0.3)
-        case .brows: return ahead && l.brows > max(0.4, calm.brows + 0.25) * k
-        case .open: return ahead && l.open > 0.45 * k
-        case .tongue: return ahead && l.tongue > 0.4
+        case .left: return yaw / 0.38
+        case .right: return -yaw / 0.38
+        case .up: return pitch / 0.22
+        case .down: return -pitch / 0.22
+        case .tilt: return abs(l.roll - calm.roll) / 0.26
+        case .smile: return rise(l.smile, calm.smile, 0.35, 0.8)
+        case .blink: return rise(l.shut, calm.shut, 0.45, 0.8)
+        case .brows: return rise(l.brows, calm.brows, 0.32, 0.75)
+        case .open: return rise(l.open, calm.open, 0.38, 0.8)
+        case .tongue: return l.tongue / 0.35
         }
     }
 }
@@ -154,6 +178,18 @@ struct Lamp {
     }
 }
 
+/// What the last check did, in numbers, so a check that goes wrong can be understood. No pictures. It stays on this phone.
+private struct Diary {
+    private var lines: [String] = [], began = Date()
+    mutating func add(_ s: String) {
+        lines = Array((lines + [String(format: "%.1f ", -began.timeIntervalSinceNow) + s]).suffix(120));
+        let all = lines.joined(separator: "\n")
+        DispatchQueue.global(qos: .utility).async {
+            try? all.write(to: URL.documentsDirectory.appending(path: "facecheck.txt"), atomically: true, encoding: .utf8)
+        }
+    }
+}
+
 /// Makes sure there's a real person in front of the phone, then takes their live photo and films their moving picture.
 ///
 /// It asks for movements in an order nobody can guess, shines coloured light and looks for it on the face, and checks with the depth
@@ -166,6 +202,8 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     /// The colour the screen is showing, while it's being a lamp.
     @Published private(set) var lamp: Int?
     @Published private(set) var filmed = 0
+    @Published private(set) var near = 0.0
+    @Published private(set) var astray = false
     /// Three, two, one.
     @Published private(set) var count = 0
     private(set) var portrait: UIImage?
@@ -174,7 +212,7 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     var quick = false
     private var quiz = FaceQuiz(), light = Lamp(), litAt: Double?
     private var face: UUID?, lastSeen = 0.0, stepped = 0.0, solid = 0, flat = 0, still = 0, window = CGRect.zero, shot = 0.0,
-        seenFilming = 0
+        seenFilming = 0, holding: Double?, crowd: Double?
     static var works: Bool { ARFaceTrackingConfiguration.isSupported }
 
     func start() {
@@ -198,7 +236,9 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         quiz = FaceQuiz(quick: quick); light = Lamp(); litAt = nil; lamp = nil; face = nil; solid = 0; flat = 0; still = 0; frames = [];
         filmed = 0; count = 0;
         passed = 0; portrait = nil; hint = why; state = .looking
+        holding = nil; crowd = nil; near = 0; astray = false; diary.add("again: \(why ?? "start"), quick \(quick)")
     }
+    private var diary = Diary()
     var asks: Int { quiz.steps.count }
     func session(_ s: ARSession, didFailWithError e: Error) { state = (e as? ARError)?.code == .cameraUnauthorized ? .denied : .missing }
     func sessionInterruptionEnded(_ s: ARSession) { if state != .done { restart("Let's start again.") } }
@@ -206,18 +246,19 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     func session(_ s: ARSession, didUpdate f: ARFrame) {
         guard ![.done, .denied, .missing].contains(state) else { return }
         let seen = f.anchors.compactMap { $0 as? ARFaceAnchor }.filter(\.isTracked), t = f.timestamp
-        if seen.count > 1 { restart("Just you, please."); return }
+        // A face on a poster behind you shouldn't stop anything. Somebody standing there should.
+        if seen.count > 1 { crowd = crowd ?? t; if t - (crowd ?? t) > 1 { restart("Just you, please."); return } } else { crowd = nil }
         let mine = seen.first.flatMap { $0.identifier == face ? $0 : nil }
         // Hiding behind your hand is fine while it films. It's the most Papped thing you can do.
         if state == .film { film(f, t, mine); return }
-        guard let a = seen.first else {
-            if state != .looking, t - lastSeen > 0.5 { restart("Keep your face in the frame.") }; return
+        guard let a = seen.first(where: { $0.identifier == face }) ?? seen.first else {
+            if state != .looking, t - lastSeen > 1 { restart("Keep your face in the frame.") }; return
         }
         lastSeen = t
         if state == .looking { face = a.identifier; state = quiz.step.map(State.asking) ?? .hold }
         if a.identifier != face { restart("Keep your face in the frame."); return }
         if let r = Self.relief(f, a) { if r > 0.006 { solid += 1 } else { flat += 1 } }
-        if flat > 20, flat > solid { restart("That looks like a picture. It has to be you."); return }
+        if flat > 30, flat > solid * 2 { restart("That looks like a picture. It has to be you."); return }
 
         let look = Self.look(f, a)
         switch state {
@@ -230,16 +271,32 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
             case .slow: restart("Take your time. Let's go again."); return
             case .wait: break
             }
-            if passed != quiz.at { passed = quiz.at }
+            if passed != quiz.at { passed = quiz.at; diary.add("passed \(passed), solid \(solid), flat \(flat)") }
+            if e == .swapped { diary.add("swapped at \(quiz.at), \(look)") }
+            let n = (quiz.near * 20).rounded() / 20; if near != n { near = n }; if astray != quiz.astray { astray = quiz.astray }
             let now = quiz.step.map(State.asking) ?? .hold; if state != now { stepped = t; state = now }
         case .hold:
-            still = abs(look.yaw) < 0.14 && look.shut < 0.35 ? still + 1 : 0
-            guard still > 14 else { return }
-            guard solid > 25 else { if t - stepped > 5 { restart("Hold the phone a little further away.") }; return }
+            let began = holding ?? t; holding = began
+            still = abs(look.yaw) < 0.2 && look.shut < 0.5 ? still + 1 : 0
+            switch FaceCheck.ready(still: still, solid: solid, flat: flat, waited: t - began, quick: quick) {
+            case .yes: break
+            case .no: return
+            case .far: if hint != Self.further { hint = Self.further; diary.add("far, solid \(solid), flat \(flat)") }; return
+            }
             guard let u = Self.photo(f, a) else { return }
-            portrait = u; window = Self.frame(f, a); shot = t + 3; count = 3; seenFilming = 0; state = .film
+            hint = nil; diary.add("filming"); portrait = u; window = Self.frame(f, a); shot = t + 3; count = 3; seenFilming = 0;
+            state = .film
         default: break
         }
+    }
+    static let further = "Hold the phone a little further away."
+    enum Ready { case yes, no, far }
+    /// Whether to start filming. It only ever waits; it never sends anyone back to the start. The depth camera is slower than the picture, so
+    /// it's given time, and somebody who has already done the whole check isn't held up when it can't see at all.
+    static func ready(still: Int, solid: Int, flat: Int, waited: Double, quick: Bool) -> Ready {
+        guard still > 14 else { return .no }
+        if solid >= (quick ? 6 : 25) || quick && solid + flat == 0 && waited > 3 { return .yes }
+        return waited > 4 ? .far : .no
     }
     private func shine(_ f: ARFrame, _ a: ARFaceAnchor, _ t: Double) {
         guard let began = litAt else { litAt = t; lamp = light.order[0]; return }
@@ -260,8 +317,8 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         if a != nil { seenFilming += 1 }
         if let g = Self.still(f, window) { frames.append(g); filmed = frames.count }
         guard frames.count >= Flip.most else { return }
-        guard seenFilming * 2 >= Flip.most else { restart("We lost you while filming. Let's go again."); return }
-        state = .done; session.pause()
+        guard seenFilming * 3 >= Flip.most else { restart("We lost you while filming. Let's go again."); return }
+        diary.add("done"); state = .done; session.pause()
     }
 
     static func look(_ f: ARFrame, _ a: ARFaceAnchor) -> Look {
@@ -320,12 +377,12 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     }
     private static let ctx = CIContext()
     /// Head and shoulders, four by five, in the upright picture.
-    private static func frame(_ f: ARFrame, _ a: ARFaceAnchor, _ wide: CGFloat = 2.9) -> CGRect {
+    private static func frame(_ f: ARFrame, _ a: ARFaceAnchor, _ wide: CGFloat = 2.35) -> CGRect {
         let s = CGSize(width: CVPixelBufferGetHeight(f.capturedImage), height: CVPixelBufferGetWidth(f.capturedImage)),
             b = box(f, a, s, .portrait)
         guard b.width > 40 else { return .zero }
         let w = min(s.width, b.width * wide), h = min(s.height, w * 1.25), x = max(0, min(s.width - w, b.midX - w / 2)),
-            y = max(0, min(s.height - h, b.midY - h * 0.49))
+            y = max(0, min(s.height - h, b.midY - h * 0.47))
         return CGRect(x: x, y: s.height - y - h, width: w, height: h)
     }
     private static func photo(_ f: ARFrame, _ a: ARFaceAnchor) -> UIImage? {
@@ -441,8 +498,15 @@ struct FaceCheckScreen: View {
             HStack(spacing: 13) {
                 ForEach(0..<max(check.asks, 1), id: \.self) { i in
                     Ring().stroke(Color.ink.opacity(0.25), lineWidth: 1.5).overlay {
+                        // Fills as they do it, so it's clear it can see them.
+                        if i == check.passed, check.near > 0.05 {
+                            Ring().trim(from: 0, to: check.near).stroke(
+                                Color.flashRed.opacity(0.55), style: .init(lineWidth: 3.5, lineCap: .round)
+                            )
+                            .animation(.easeOut(duration: 0.12), value: check.near)
+                        }
                         GreaseRing(on: i < check.passed || check.state == .done || check.state == .hold, width: 3.5)
-                    }.frame(width: 24, height: 22)
+                    }.frame(width: 28, height: 26)
                 }
             }
         }
@@ -463,6 +527,7 @@ struct FaceCheckScreen: View {
         case .denied: "Allow the camera in Settings, then come back.";
         case .missing: "The face check needs an iPhone with Face ID.";
         case .film: "Laugh, hide, turn around. Two and a half seconds.";
+        case .asking where check.astray: "Come back to the middle first.";
         case .asking(.light): "Your screen changes colour, and we look for it on your face.";
         case .done: "Cutting you out.";
         default: check.hint ?? "This checks there's a real person here. It doesn't work out who you are, and only your picture is kept."
