@@ -154,7 +154,7 @@ struct Welcome: View {
                 Text("Papped").font(.fig(22, .semibold)).tracking(-0.8).foregroundStyle(Color.flashRed).padding(.bottom, 4)
                 Text("You're famous to\ntwelve people.").font(.fig(42)).tracking(-1.5).lineSpacing(-6).fixedSize(
                     horizontal: false, vertical: true)
-                Text("A weekly magazine of you and\nyour friends, shot by each other.").font(.fig(18, .regular)).foregroundStyle(Color.soft)
+                Text("You don't post yourself.\nYour friends do it for you.").font(.fig(18, .regular)).foregroundStyle(Color.soft)
                     .padding(.top, 9)
             }.multilineTextAlignment(.center).foregroundStyle(Color.ink).frame(maxWidth: .infinity).padding(
                 .top, screen.size.height * 0.505
