@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 @main struct PappedApp: App {
     @State private var store = Store()
@@ -8,8 +9,9 @@ import SwiftUI
 
 /// Every place a tab can push to.
 enum Route: Hashable {
-    case read(UUID), photo(Print), sheet(String, [Pic]), friend(String), thread, settings, real, story(UUID), event(String), frame(
-        String, String)
+    case read(UUID), photo(Print), sheet(String, [Pic]), friend(String), pap(Pap), person(String), settings, real, story(UUID), event(
+        String), frame(
+            String, String)
 }
 
 /// Where you are: the selected tab, a path for each tab, and anything covering the whole screen.
@@ -19,7 +21,7 @@ enum Route: Hashable {
     var tab = Tab.issue
     var paths: [Tab: [Route]] = [:]
     var capture: Capture?
-    var out: Issue?
+    var out: Article?
     /// The event the camera is open at, if there is one, and whether its "Add yours" sheet is up.
     var event: String?
     var adding = false
@@ -50,6 +52,9 @@ struct Root: View {
             } action: {
                 if $0.bottom < 120 { screen = $0 }
             }
+            #if DEBUG
+                if Camera.testScreen == "widget" { WidgetPreview().zIndex(9) }
+            #endif
             if store.data.joined {
                 tabs.transition(.opacity)
             } else {
@@ -71,25 +76,42 @@ struct Root: View {
                     // The real camera, not the stand-in photos.
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
-                let s = store
-                nearby.me = { (s.data.me ?? "", s.data.name) }; nearby.isFriend = s.isFriend; nearby.isBlocked = s.isBlocked;
-                nearby.befriend = { i, n in withAnimation(.settle) { s.befriend(i, n) } }
-                nearby.received = { n, i in withAnimation(.settle) { s.receive(n, from: i) } }; nearby.delivered = s.delivered
-                nearby.outbox = { s.waitingFor($0).map(\.id.uuidString) }
-                nearby.write = { f, l in s.waitingFor(f).first { $0.id.uuidString == l }.flatMap(s.note(for:)) }
+                nearby.desk = store; store.dropOld()
             }
             .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight() } }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
             .onChange(of: store.data.mail) { _, _ in nearby.flush() }
+            .onChange(of: store.tray, initial: true) { _, s in stock(s) }
+            .onOpenURL { u in
+                // Tapping the widget opens the photo it was showing.
+                guard store.data.joined, u.host() == "pap", let p = store.feed.first(where: { $0.id.uuidString == u.lastPathComponent })
+                else {
+                    return
+                }
+                router.capture = nil; router.home(.issue); router.go(.pap(p))
+            }
             .alert(
                 "\(nearby.ask?.name ?? "Someone") wants to be friends", isPresented: Binding(get: { nearby.ask != nil }, set: { _ in }),
                 presenting: nearby.ask
             ) { a in
                 Button("Add them") { a.answer(true) }; Button("Not now", role: .cancel) { a.answer(false) }
-            } message: { _ in
-                Text("You'll get each other's issues and photos whenever you're together.")
+            } message: { a in
+                Text("Check that both phones say \(a.code). Then you'll get each other's photos and articles.")
             }
             .onChange(of: wantsCamera, initial: true) { _, on in on ? camera.start() : camera.stop() }
+    }
+    /// Puts the latest photos of friends where the Home Screen widget can see them.
+    private func stock(_ s: [WidgetShelf.Item]) {
+        guard !Camera.isTest, let tray = WidgetShelf() else { return }
+        let feed = store.feed
+        if tray.put(
+            s,
+            image: { i in
+                feed.first { $0.id == i.id }.flatMap { p in p.asset.flatMap { UIImage(named: $0) } ?? p.file.flatMap(store.image) }
+            })
+        {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
     /// Looks for people once you've opened People, or once you have friends to find.
     private var wantsNearby: Bool {
@@ -130,7 +152,7 @@ struct Root: View {
         case .darkroom(let shots):
             Darkroom(
                 shots: shots, finish: { router.open(nil) },
-                toIssue: {
+                toArticle: {
                     if router.event == nil {
                         router.home(.make); router.open(nil)
                     } else {
@@ -165,10 +187,14 @@ struct Root: View {
                     w.rootViewController?.presentedViewController?.dismiss(animated: false)
                 }
                 if let i = store.stand.first, let u = Press.pdf(i, store: store, screen: screen) {
-                    try? FileManager.default.copyItem(at: u, to: dir.appending(path: "issue.pdf"))
+                    try? FileManager.default.copyItem(at: u, to: dir.appending(path: "article.pdf"))
                 }
+                try? Rehearsal.run().write(to: dir.appending(path: "rehearsal.txt"), atomically: true, encoding: .utf8)
                 try? Data().write(to: dir.appending(path: "done"))
             }
+        }
+        private func friendForTest() -> String {
+            let i = Identity(); store.befriend(i.card, "Tara"); return i.id
         }
         /// Opens one screen directly, with stand-in photos, so it can be checked on a real phone.
         private func openForTest() {
@@ -189,14 +215,10 @@ struct Root: View {
                 store.addToDraft(three); store.draft.headline = "Everybody\nblinked."; store.draft.line = "Eleven frames,\nno survivors."
             }
             if go == "full" || go == "published" || go.hasPrefix("at-") || go == "friend" || go == "read" {
-                store.befriend("x", "Tara"); store.place("Anyone moved to Pune alone?")
-                if let a = store.myAds.first {
-                    store.data.myAds?[0].replies = [Reply(from: "Tara", text: "Me, in 2023. Get a flat near a park.")]; _ = a
-                }
+                let tara = friendForTest();
                 let i = store.publish(); if go == "published" { router.out = i }
-                var t = i; t.id = UUID(); t.ownerID = "x"; t.owner = "Tara"; t.number = 3; t.pappedBy = 9; t.caught = 5;
+                var t = i; t.id = UUID(); t.ownerID = tara; t.owner = "Tara"; t.pappedBy = 9; t.caught = 5;
                 t.masthead = "Tara"; t.ink = .yellow; t.headline = "Late, but\nworth it."; t.date = Date().addingTimeInterval(-3600);
-                t.ads = [Ad(text: "A dentist who doesn't rush you?")]
                 store.data.issues = store.issues + [t]
                 store.addToDraft(three)
             }
@@ -221,14 +243,16 @@ struct Root: View {
             case "one", "onelit", "tally": if let s = me("shore", "Kabir") { router.capture = .darkroom([s]) }
             case "you", "bare": router.tab = .you
             case "you2": router.tab = .you
-            case "people", "wanted": store.befriend("x", "Tara"); router.tab = .people
-            case "friend": router.tab = .people; router.go(.friend("x"))
+            case "people", "wanted": _ = friendForTest(); router.tab = .people
+            case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
             case "make", "make0", "cover", "picker": router.tab = .make
             case "story": router.tab = .make; if let s = store.draft.stories.first { router.go(.story(s.id)) }
             case "photo": if let s = store.printed.first { router.go(.photo(store.print(s))) }
-            case "sheet": router.go(.sheet("What we ate", Issue.example.stories[1].pics))
+            case "sheet": router.go(.sheet("What we ate", Article.example.stories[1].pics))
             case "read": if let i = store.mine.first { router.go(.read(i.id)) }
-            case "thread": router.go(.thread)
+            case "pap": router.go(.pap(store.feed.first { $0.asset == "redcup" } ?? store.feed[0]))
+            case "person": router.go(.person("Zoya"))
+            case "widget": store.data.joined = true
             case "settings": router.tab = .you; router.go(.settings)
             default: break
             }
@@ -253,7 +277,8 @@ struct Stack<C: View>: View {
                     case .photo(let p): PhotoScreen(print: p).zoomTo(p.id)
                     case .sheet(let t, let p): SheetScreen(title: t, pics: p)
                     case .friend(let id): FriendScreen(id: id, nearby: nearby)
-                    case .thread: Thread()
+                    case .pap(let p): PapScreen(pap: p).zoomTo("pap-" + p.id.uuidString)
+                    case .person(let n): PersonScreen(name: n)
                     case .settings: SettingsScreen()
                     case .real: RealScreen()
                     case .event(let id): EventScreen(id: id).zoomTo("event-" + id)
