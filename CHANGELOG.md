@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Chat: react, reply, change your words, unsend, copy, share, and send something on to another friend.
+- Photos in chat, and your own moving picture as a sticker.
+- Browse your whole gallery and its albums inside Papped, if you allow it.
+- Keep up to eight pictures of yourself. Filming a new one is a 3-2-1 countdown.
+- Moving profile pictures: a short film of you, cut out like paper, on a colour, on nothing, or with the real background.
+- Pictures next to names everywhere: feed, comments, chat, friends, events and settings.
+- The face check asks for more, in a random order, and looks for the screen's colours on your face.
+- A new profile picture has to be the same person who did the face check.
+- "Is this Meera?" on faces in a post, for friends who turned it on.
 - Sign up by sending one text from your own number. One number, one account.
 - A live face check, and the photo it takes is the one strangers see.
 - Usernames, invite links and codes to scan. Nobody is added without saying yes.

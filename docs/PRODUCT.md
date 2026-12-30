@@ -8,7 +8,8 @@ Papped is meant to replace Instagram, not sit beside it. People should be easy t
 - The photo strangers see is taken during the face check. They also see your name and "Papped by". Nothing else.
 - Post your own photos, or let friends post you.
 - Your name goes on nothing without your yes.
-- We never guess who a stranger is from a photo, and keep no map of anyone's face.
+- We never guess who a stranger is from a photo, and keep no map of anyone's face. Friends can be suggested, if they turned it on, and it's always a question.
+- Your picture is a short film of you, cut out like paper. Or a photo. Either way it has to be you.
 - "Papped by" counts different people whose photo of you you agreed to. It sits on your profile and never nudges.
 
 ## What brings people back

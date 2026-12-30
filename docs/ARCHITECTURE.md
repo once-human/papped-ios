@@ -34,9 +34,11 @@ Received data is checked before it's saved: size, image dimensions, counts, repe
 
 ## Who somebody is
 
-`FaceCheck` runs on the phone with ARKit: random movements, and enough depth that a photo or screen is refused. The app reports that it passed, and the server can't confirm that yet, so a tampered app could lie. App Attest closes that gap and needs a paid developer account.
+`FaceCheck` runs on the phone with ARKit. `FaceQuiz` asks for six things in a random order: a turn, another head movement, two expressions, the screen's coloured lights, and a turn with an expression at the same time. It learns the resting face first, wants a rest between movements, and starts again on a jump, on the wrong turns, on a second face, or on a face with no depth. `Lamp` looks for the screen's colours on the skin. Where they can't be seen, in sunlight, one more movement is asked instead. The live photo and the moving picture come from the same unbroken look. The app reports that it passed, and the server can't confirm that yet, so a tampered app could lie. App Attest closes that gap and needs a paid developer account.
 
-We don't match gallery photos to a face. Apple's general image comparison was measured on our own photos and it scored different people as alike as the same person. So the live photo is the proof, and friends name friends by hand.
+`FaceMatch` compares faces on the phone with SFace (OpenCV Zoo, Apache 2.0), converted to Core ML in half precision. It does two jobs. A new profile picture has to be the person from the face check. And in a post it can suggest a friend's name, only for friends who turned that on, and only as a question. On 52 faces from our own photos, three photos of one person found them 96% of the time at the 0.45 used here, with 6 wrong matches in 10,000. That's one person's photos, so measure again with more people before launch. Two things were tried first and were too weak: Apple's general image comparison, and a matcher we wrote ourselves without training.
+
+`Flip` is the moving picture: thirty frames on one sheet, cut out with a paper edge, between about 600 KB and 1.1 MB. Friends get it when it changes. After moving to a new iPhone, the app asks friends' phones to send theirs again.
 
 ## The widget
 
