@@ -3,7 +3,8 @@ import SwiftUI
 @main struct PappedApp: App {
     @State private var store = Store()
     @State private var router = Router()
-    var body: some Scene { WindowGroup { Root().environment(store).environment(router).preferredColorScheme(.light) } }
+    @State private var server = Server()
+    var body: some Scene { WindowGroup { Root().environment(store).environment(router).environment(server).preferredColorScheme(.light) } }
 }
 
 /// Every place a tab can push to.
@@ -29,10 +30,45 @@ enum Route: Hashable {
     func home(_ t: Tab) { paths[t] = []; tab = t }
 }
 
+/// Tells the server about things you do anywhere in the app: posting, removing, reporting, blocking.
+struct Told: ViewModifier {
+    @Environment(Store.self) private var store
+    @Environment(Server.self) private var server
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.data.posts ?? []) { a, b in
+                for p in b where !a.contains(p) {
+                    if let s = store.data.shots.first(where: { $0.id == p.shot }) { Task { await server.post(s, to: p.event, store) } }
+                }
+                for p in a where !b.contains(p) && UUID(uuidString: p.event) != nil {
+                    server.quietly("DELETE", "v1/photos/\(p.shot.uuidString)")
+                }
+            }
+            .onChange(of: store.data.gone ?? []) { a, b in
+                for f in b where !a.contains(f) && UUID(uuidString: f) != nil { server.quietly("POST", "v1/photos/\(f)/takedown") }
+            }
+            .onChange(of: store.data.reports ?? []) { a, b in for r in b where !a.contains(r) { server.report(r.ref, r.reason.name) } }
+            .onChange(of: store.friends) { a, b in
+                for f in a where !b.contains(where: { $0.id == f.id }) { server.quietly("DELETE", "v1/friends/\(f.id)") }
+            }
+            .onChange(of: store.blocked) { a, b in
+                for f in b where !a.contains(f) { server.quietly("PUT", "v1/blocks/\(f.id)") }
+                for f in a where !b.contains(f) { server.quietly("DELETE", "v1/blocks/\(f.id)") }
+            }
+            .onChange(of: store.data.name) { _, n in Task { await server.rename(n) } }
+            .alert("That didn't work", isPresented: Binding(get: { server.trouble != nil }, set: { if !$0 { server.trouble = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(server.trouble ?? "")
+            }
+    }
+}
+
 /// Wires the camera, nearby friends and saved data together, and decides between sign-up and the tabs.
 struct Root: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Server.self) private var server
     @Environment(\.scenePhase) private var phase
     @StateObject private var camera = Camera()
     @StateObject private var nearby = Nearby()
@@ -68,6 +104,9 @@ struct Root: View {
                 #if DEBUG
                     openForTest()
                     if ProcessInfo.processInfo.arguments.contains("-tour") { tour() }
+                    if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-servertest") {
+                        let a = ProcessInfo.processInfo.arguments; Task { await server.rehearse(store, code: a[i + 1], event: a[i + 2]) }
+                    }
                     // The real camera, not the stand-in photos.
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
@@ -80,7 +119,19 @@ struct Root: View {
             }
             .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight() } }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
-            .onChange(of: store.data.mail) { _, _ in nearby.flush() }
+            .onChange(of: store.data.mail) { _, _ in
+                nearby.flush(); Task { await server.sync(store) }
+            }
+            .task(id: "\(phase) \(server.signedIn)") {
+                while phase == .active, server.signedIn, !Task.isCancelled {
+                    await server.sync(store); try? await Task.sleep(for: .seconds(20))
+                }
+            }
+            .modifier(Told())
+            // Friends next to you need to see the same id the server uses.
+            .onChange(of: store.data.me) { _, _ in
+                nearby.stop(); if wantsNearby { nearby.start() }
+            }
             .alert(
                 "\(nearby.ask?.name ?? "Someone") wants to be friends", isPresented: Binding(get: { nearby.ask != nil }, set: { _ in }),
                 presenting: nearby.ask
@@ -149,6 +200,7 @@ struct Root: View {
                 list = a[(a.firstIndex(of: "-tour")! + 1)...].first?.split(separator: ",").map(String.init) ?? []
             let dir = URL.documentsDirectory.appending(path: "tour"); try? FileManager.default.removeItem(at: dir);
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            UIApplication.shared.isIdleTimerDisabled = true
             Task { @MainActor in
                 for (n, g) in list.enumerated() {
                     store.startOver(); router.paths = [:]; router.tab = .issue; router.capture = nil; router.out = nil
