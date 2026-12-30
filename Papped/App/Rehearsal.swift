@@ -28,13 +28,15 @@
             func meet(_ a: Store, _ b: Store) { a.befriend(b.identity.card, b.data.name); b.befriend(a.identity.card, a.data.name) }
             func hand(_ a: Store, _ b: Store) {
                 for l in a.letters(for: b.identity.id) {
-                    if let n = a.note(l, for: b.identity.id) { b.receive(n, from: a.identity.id, by: nil) }
+                    if var n = a.note(l, for: b.identity.id) { n.letter = l; b.receive(n, from: a.identity.id, by: nil) }
                     a.delivered(l)
                 }
             }
             let riya = person("Riya"), aisha = person("Aisha"), kabir = person("Kabir")
             let R = riya.identity.id, A = aisha.identity.id, K = kabir.identity.id
             meet(riya, aisha); meet(riya, kabir); meet(aisha, kabir)
+            // New friends swap profiles first.
+            for a in [riya, aisha, kabir] { for b in [riya, aisha, kabir] where a !== b { hand(a, b) } }
             check("everyone has two friends", [riya, aisha, kabir].allSatisfy { $0.friends.count == 2 })
             guard let u = UIImage(named: "redcup"), let s = riya.add(u, who: "Kabir", by: "Riya", ofMe: false) else {
                 return "FAIL no photo"
@@ -66,7 +68,7 @@
 
             // Kabir keeps it, so it's posted to his friends.
             check("nobody sees it before Kabir says so", aisha.data.paps?.isEmpty != false)
-            guard let k = kabir.waiting.last else { return "FAIL nothing waiting" }
+            guard let k = kabir.waiting.last else { return (out + ["FAIL nothing waiting"]).joined(separator: "\n") }
             kabir.set([k.id], .printed); hand(kabir, aisha); hand(kabir, riya)
             guard let post = aisha.data.paps?.first else { return (out + ["FAIL no post"]).joined(separator: "\n") }
             check("Aisha's feed has Kabir, caught by Riya", post.who == "Kabir" && post.by == "Riya" && post.owner == K)
@@ -79,6 +81,55 @@
             check(
                 "the article arrives with its photo",
                 kabir.theirs.first.map { $0.id == a.id && $0.pics.compactMap(\.file).allSatisfy { kabir.image($0) != nil } } == true)
+
+            // Posting, names, comments and chat, phone to phone with no server.
+            if let f = riya.friends.first(where: { $0.id == A }), let g = riya.share([(u, false)], text: "hello", with: [f]) {
+                func all() {
+                    for _ in 0..<2 { for a in [riya, aisha, kabir] { for b in [riya, aisha, kabir] where a !== b { hand(a, b) } } }
+                }
+                all(); check("a post arrives with its words", kabir.pap(g.id)?.text == "hello" && kabir.pap(g.id)?.files.isEmpty == false)
+                check(
+                    "only Aisha is asked, and Kabir isn't told",
+                    aisha.asks.count == 1 && kabir.asks.isEmpty && kabir.pap(g.id)?.tags?.isEmpty != false)
+                aisha.answer(aisha.asks[0], .yes); all();
+                check("her yes reaches everyone, and counts once", kabir.pap(g.id)?.tags?.first?.name == "Aisha" && aisha.pappedBy == 1)
+                kabir.remark("nice", on: kabir.pap(g.id)!); all(); check("a comment gets round", aisha.remarks(on: g).first?.by == "Kabir")
+                riya.say("hi", to: K); all(); check("a message arrives once", kabir.chat(R).map(\.text) == ["hi"] && kabir.unread(R) == 1)
+                riya.takeDown(g.id); all();
+                check(
+                    "deleting it takes it off every phone",
+                    kabir.pap(g.id) == nil && aisha.pap(g.id) == nil && kabir.data.remarks?.isEmpty != false)
+            }
+            // The worst case: eight photos that are nothing but grain still fit in one note between two phones.
+            let grain = UIGraphicsImageRenderer(
+                size: CGSize(width: 640, height: 480),
+                format: {
+                    let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
+                }()
+            ).image { c in
+                for y in stride(from: 0, to: 480, by: 4) {
+                    for x in stride(from: 0, to: 640, by: 4) {
+                        UIColor(white: .random(in: 0.2...0.8), alpha: 1).setFill(); c.fill(CGRect(x: x, y: y, width: 4, height: 4))
+                    }
+                }
+            }
+            let big = UIGraphicsImageRenderer(
+                size: CGSize(width: 2560, height: 1920),
+                format: {
+                    let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
+                }()
+            ).image { _ in grain.draw(in: CGRect(x: 0, y: 0, width: 2560, height: 1920)) }
+            check("eight detailed photos fit in one note", (Negative.save(big)?.1.count ?? .max) < Nearby.biggestNote / Negative.most)
+            check(
+                "a made-up AI label is spotted",
+                PostScreen.isMade(Data("x http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia y".utf8))
+                    && !PostScreen.isMade(u.jpegData(compressionQuality: 0.5)!))
+            var flat: [(Double, Double, Double)] = [], nose = flat
+            for n in 0..<256 {
+                let x = Double(n % 16), y = Double(n / 16), z = 0.4 + x * 0.004, r = (x - 8) * (x - 8) + (y - 8) * (y - 8)
+                flat.append((x, y, z)); nose.append((x, y, z - 0.05 * exp(-r / 18)))
+            }
+            check("a tilted photo is flat, and a nose isn't", FaceCheck.flatness(flat) < 0.002 && FaceCheck.flatness(nose) > 0.006)
 
             // Limits, strangers and leaving.
             let stranger = person("Nobody");
@@ -99,7 +150,7 @@
             back.befriend(riya.identity.card, "Riya")
             check(
                 "an old friend gets a key and keeps their mail",
-                back.friends.count == 1 && back.friends[0].id == R && back.waitingFor(R).count == 1)
+                back.friends.count == 1 && back.friends[0].id == R && back.waitingFor(R).contains { $0.kind == .photo })
             let shelf = WidgetShelf(dir: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
             let item = WidgetShelf.Item(id: UUID(), who: "A", by: "B", date: .now)
             check(
