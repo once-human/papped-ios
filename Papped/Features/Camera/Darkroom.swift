@@ -31,7 +31,7 @@ struct Darkroom: View {
     @Environment(\.screen) private var screen
     let shots: [Shot]
     var finish: () -> Void
-    var toIssue: () -> Void
+    var toArticle: () -> Void
     @State private var tray = Tray()
     @State private var lit = false
     @State private var torn = false
@@ -190,19 +190,25 @@ struct Darkroom: View {
                 }
             }.foregroundStyle(Color.ink).expose(0.5)
         } else {
-            Button {
-                let all = Set(shots.map(\.id)); store.set(all, .sheet); store.set(picked, .printed); store.queue(picked);
-                if shots.first?.event == nil { store.addToDraft(picked) }; picked.isEmpty ? finish() : toIssue()
-            } label: {
-                Text(
-                    picked.isEmpty
-                        ? "Keep them as negatives" : "Print \(picked.count)\(shots.first?.event == nil ? " for your next issue" : "")"
-                ).font(.fig(18))
-                    .foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 46).contentTransition(.numericText())
-            }
-            .buttonStyle(.glassProminent).tint(.ink).animation(.easeInOut(duration: 0.3), value: picked.count).expose(0.6)
+            let event = shots.first?.event != nil
+            VStack(spacing: 6) {
+                if !event, picked.count > 1 {
+                    Button("Print them and start an article") {
+                        develop(); store.addToDraft(picked); toArticle()
+                    }.font(.fig(16)).foregroundStyle(Color.ink).frame(minHeight: 40).transition(.opacity)
+                }
+                Button {
+                    develop(); event && !picked.isEmpty ? toArticle() : finish()
+                } label: {
+                    Text(picked.isEmpty ? "Keep them as negatives" : "Print \(picked.count)").font(.fig(18)).foregroundStyle(Color.paper)
+                        .frame(
+                            maxWidth: .infinity, minHeight: 46
+                        ).contentTransition(.numericText())
+                }.buttonStyle(.glassProminent).tint(.ink)
+            }.animation(.easeInOut(duration: 0.3), value: picked.count).expose(0.6)
         }
     }
+    private func develop() { store.set(Set(shots.map(\.id)), .sheet); store.set(picked, .printed); store.queue(picked) }
     /// Your number goes up only when somebody new has caught you.
     private func tally(_ s: Shot) -> some View {
         ZStack {

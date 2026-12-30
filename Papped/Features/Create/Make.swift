@@ -20,7 +20,7 @@ extension Story.Kind {
     var limit: Int { self == .photo ? 1 : 24 }
 }
 
-/// The desk where your next issue gets made.
+/// Where an article gets written. One whenever something happens, and none when nothing does.
 struct MakeScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
@@ -35,10 +35,10 @@ struct MakeScreen: View {
         Page {
             List {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Issue \(store.nextNumber)").font(.fig(84)).tracking(-4.6)
+                    Text("Article").font(.fig(84)).tracking(-4.6)
                     Text(
                         d.isBlank
-                            ? "An issue is one edition of your magazine. Start with the cover, then add stories."
+                            ? "For when one photo isn't enough. Start with a photo and a headline."
                             : "Tap anything to change it."
                     ).font(.fig(18, .regular)).foregroundStyle(Color.soft)
                 }.plainRow().padding(.top, 8)
@@ -54,7 +54,7 @@ struct MakeScreen: View {
                         ).offset(x: 18, y: 14)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 20).plainRow().accessibilityLabel("Edit the cover")
-                if !d.stories.isEmpty { Text("Stories inside").font(.fig(34)).tracking(-0.9).plainRow().padding(.top, 18) }
+                if !d.stories.isEmpty { Text("What's in it").font(.fig(34)).tracking(-0.9).plainRow().padding(.top, 18) }
                 ForEach(d.stories) { s in
                     Button {
                         router.go(.story(s.id))
@@ -68,11 +68,6 @@ struct MakeScreen: View {
                         }
                 }.onMove { store.draft.stories.move(fromOffsets: $0, toOffset: $1) }
                 Menu {
-                    let a = Assignment.thisWeek()
-                    Button("This week's assignment", systemImage: "scope") {
-                        let s = Story(kind: .prints, title: a.title, tone: .paper);
-                        withAnimation(.settle) { store.draft.stories.append(s) }; router.go(.story(s.id))
-                    }
                     ForEach(Story.Kind.allCases, id: \.self) { k in
                         Button(k.name, systemImage: k.icon) {
                             let s = Story(kind: k, tone: k == .words ? .red : .paper);
@@ -81,13 +76,13 @@ struct MakeScreen: View {
                     }
                 } label: {
                     HStack {
-                        Image(systemName: "plus"); Text("Add a story")
+                        Image(systemName: "plus"); Text("Add more")
                     }.font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 58).overlay(
                         Capsule().stroke(Color.ink, lineWidth: 1.5)
                     ).contentShape(Capsule())
                 }.plainRow().padding(.top, 10)
                 if d.stories.count > 1 {
-                    Text("hold a story to move it, swipe to bin it").font(.pen(28)).foregroundStyle(Color.pencil).plainRow()
+                    Text("hold a part to move it, swipe to bin it").font(.pen(28)).foregroundStyle(Color.pencil).plainRow()
                 }
                 Button("Publish") { sure = true }.buttonStyle(InkButton()).disabled(!ready).opacity(ready ? 1 : 0.4).plainRow().padding(
                     .top, 6)
@@ -95,7 +90,7 @@ struct MakeScreen: View {
                     ready
                         ? (store.friends.isEmpty
                             ? "You can send it to anyone as a PDF. Friends you add get it on their phone."
-                            : "Your friends get it next time you're together.") : "It needs a photo on the cover first."
+                            : "It goes to your friends.") : "It needs a photo on the cover first."
                 ).font(.fig(16, .regular)).foregroundStyle(Color.soft).plainRow()
                 if d.isBlank, store.examples {
                     Button("Start from the example instead") { withAnimation(.settle) { store.editAgain(.example) } }.font(.fig(17))
@@ -115,21 +110,21 @@ struct MakeScreen: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $cover) { CoverEditor().environment(\.screen, screen) }
-        .fullScreenCover(isPresented: $preview) { PreviewIssue().environment(\.screen, screen) }
+        .fullScreenCover(isPresented: $preview) { PreviewArticle().environment(\.screen, screen) }
         .task { if Camera.isTest, Camera.testScreen == "cover" { try? await Task.sleep(for: .milliseconds(500)); cover = true } }
-        .alert("Publish issue \(store.nextNumber)?", isPresented: $sure) {
+        .alert("Publish this article?", isPresented: $sure) {
             Button("Publish") {
                 let i = store.publish(); withAnimation(.easeInOut(duration: 0.7)) { router.out = i }
             }; Button("Not yet", role: .cancel) {}
         } message: {
             Text(
                 store.friends.isEmpty
-                    ? "It goes on your newsstand."
-                    : "It goes to \(store.friends.count == 1 ? store.friends[0].name : "your \(store.friends.count) friends") when you're next together."
+                    ? "It goes on your profile."
+                    : "It goes to \(store.friends.count == 1 ? store.friends[0].name : "your \(store.friends.count) friends")."
             )
         }
-        .confirmationDialog("Clear everything on this issue? Your photos stay.", isPresented: $clearing, titleVisibility: .visible) {
-            Button("Clear it", role: .destructive) { withAnimation(.settle) { store.draft = Issue() } }
+        .confirmationDialog("Clear everything in this article? Your photos stay.", isPresented: $clearing, titleVisibility: .visible) {
+            Button("Clear it", role: .destructive) { withAnimation(.settle) { store.draft = Article() } }
         }
     }
     private var ready: Bool { store.draft.cover != nil }
@@ -177,7 +172,7 @@ struct CoverEditor: View {
         Page {
             ZStack {
                 Color.paper
-                IssueCover(issue: d, edit: $store.draft, prompts: true).focused($typing)
+                ArticleCover(issue: d, edit: $store.draft, prompts: true).focused($typing)
                     .background { Color.clear }
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8).onChanged { v in
@@ -357,10 +352,10 @@ struct StoryEditor: View {
                         binning = true
                     } label: {
                         Image(systemName: "trash")
-                    }.accessibilityLabel("Delete this story")
+                    }.accessibilityLabel("Delete this part")
                 }
             }
-            .confirmationDialog("Delete this story?", isPresented: $binning, titleVisibility: .visible) {
+            .confirmationDialog("Delete this part?", isPresented: $binning, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     router.back(); store.draft.stories.removeAll { $0.id == id }
                 }
@@ -400,7 +395,7 @@ struct Picker: View {
         self.limit = limit; _chosen = State(initialValue: chosen); self.done = done
     }
     var body: some View {
-        let own = (store.printed + store.ofMe).map(store.pic), ex = own.isEmpty && store.examples ? unique(Issue.example.pics) : []
+        let own = (store.printed + store.ofMe).map(store.pic), ex = own.isEmpty && store.examples ? unique(Article.example.pics) : []
         NavigationStack {
             Page {
                 ScrollView {
@@ -450,15 +445,15 @@ struct Picker: View {
     }
 }
 
-struct PreviewIssue: View {
+struct PreviewArticle: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        var i = store.draft; i.number = store.nextNumber
+        var i = store.draft; i.owner = store.data.name
         return Page {
             ScrollView {
                 VStack(spacing: 0) {
-                    IssueCover(issue: i); ForEach(i.stories) { StoryView(story: $0) }
+                    ArticleCover(issue: i); ForEach(i.stories) { StoryView(story: $0) }
                 }.background(Color.paper)
             }.scrollIndicators(.hidden).ignoresSafeArea()
         } glass: {
@@ -481,7 +476,7 @@ struct Out: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
-    let issue: Issue
+    let issue: Article
     @State private var file: URL?
     @State private var up = false
     var body: some View {
@@ -489,7 +484,7 @@ struct Out: View {
             ZStack {
                 Tone.red.color
                 VStack(spacing: 34) {
-                    Text("Issue \(issue.number) is out.").font(.fig(46)).tracking(-1.6).foregroundStyle(Color.card).expose(0.2)
+                    Text("It's out.").font(.fig(46)).tracking(-1.6).foregroundStyle(Color.card).expose(0.2)
                     MiniCover(issue: issue, width: screen.size.width * 0.58).shadow(color: .black.opacity(0.45), radius: 22, y: 14)
                         .rotationEffect(.degrees(up ? -2.5 : 0)).offset(y: up ? 0 : 70).opacity(up ? 1 : 0).brightness(up ? 0 : 0.35)
                 }.padding(.bottom, 150)

@@ -273,8 +273,8 @@ struct CameraScreen: View {
                 Spacer(minLength: 0)
                 controls
                 Spacer(minLength: 0)
-                if catcher == nil {
-                    Text(event.map { "at \($0.title)" } ?? "this week: \(Assignment.thisWeek().title.lowercased())").font(.pen(27))
+                if catcher == nil, let event {
+                    Text("at \(event.title)").font(.pen(27))
                         .foregroundStyle(Color.envelope).lineLimit(
                             1
                         ).minimumScaleFactor(0.7).padding(.horizontal, 24)
@@ -460,7 +460,7 @@ struct CameraScreen: View {
                 if store.data.copies == true { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
                 // Developing is optional: people who find it slow can print as they go.
                 if store.data.quick == true, !mine {
-                    store.set([s.id], .printed); store.queue([s.id]); store.addToDraft([s.id]);
+                    store.set([s.id], .printed); store.queue([s.id]);
                     withAnimation(.easeInOut(duration: 0.5)) { last = store.data.shots.first { $0.id == s.id } }
                 }
                 if mine { develop([s]) }
