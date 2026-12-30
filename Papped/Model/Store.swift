@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// Someone you added while standing next to them. The card is how their phone proves it's really them.
-struct Friend: Codable, Identifiable, Hashable { var id: String; var name: String; var since = Date(); var card: Data? }
+/// Someone you added, who added you back. The card is how their phone proves it's really them.
+struct Friend: Codable, Identifiable, Hashable {
+    var id: String; var name: String; var since = Date(); var card: Data?
+    /// What their own phone last told yours, sealed.
+    var username: String?, portrait: UUID?, papped: Int?, caught: Int?, faced: Date?
+}
 
 /// A sealed parcel for someone else, looked after on this phone until you next see them.
 struct Held: Codable, Hashable { var letter: UUID; var to: String; var from: String; var date = Date() }
@@ -21,6 +25,8 @@ struct Shot: Codable, Identifiable, Hashable {
     var event: String?
     /// The friend who carried it to you, if it didn't come straight from the photographer.
     var via: String?
+    /// Who took it, and their signature for it, so it can count towards "Papped by".
+    var from: String?, sig: Data?
     var file: String { id.uuidString + ".jpg" }
 }
 
@@ -54,6 +60,14 @@ extension Pic {
         var paps: [Pap]?, circled: [UUID]?, circles: [String: [String]]?
         /// Carrying: what you hold for others, who holds yours, proof to pass back, and what you've already had.
         var held: [Held]?, taken: [String: [String]]?, receipts: [String: [Receipt]]?, seen: [UUID]?
+        /// You: the name people find you by, your live photo and when it was taken, and whether your number is proven.
+        var username: String?, portrait: UUID?, faced: Date?, phoned: Bool?
+        /// What you've posted, what people said, and your chats.
+        var own: [Pap]?, remarks: [Remark]?, chats: [String: [Message]]?, read: [String: Date]?
+        /// Names: who's asking, what you claimed first, who may count towards "Papped by", and who wants a post gone.
+        var asks: [Ask]?, claims: [UUID]?, credits: [String: Data]?, pleas: [String: [String]]?
+        /// The server: people you've asked, letters already left there, locked photos, which are yours, and which to remove.
+        var pending: [Pending]?, posted: [String: Date]?, blobs: [String: Blob]?, lent: [String]?, trash: [String]?, counted: [String]?
         /// Settings. Missing means the default.
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, carries: Bool?
     }
@@ -67,7 +81,7 @@ extension Pic {
         try? FileManager.default.createDirectory(at: t, withIntermediateDirectories: true); return t
     }()
     @ObservationIgnored private var loaded = false
-    @ObservationIgnored private(set) var identity = Camera.isTest ? Identity() : Identity.load()
+    @ObservationIgnored private(set) var identity = Camera.isTest ? Identity() : Identity.saved() ?? Identity()
 
     init() {
         let url = dir.appending(path: "papped.json")
@@ -79,6 +93,8 @@ extension Pic {
             }
         }
         loaded = true
+        // Existing accounts move their key to iCloud Keychain. New ones wait until sign-up, in case an old key is still on its way.
+        if data.joined, !Camera.isTest { identity.save() }
         // Letters from older versions that nobody can read any more.
         data.mail = data.mail?.mapValues { $0.filter { $0.kind != .reply } }
         if data.joined { seed() }
@@ -108,11 +124,15 @@ extension Pic {
     var ofMe: [Shot] { data.shots.filter { $0.ofMe && $0.stage == .printed }.reversed() }
     /// The photo on the front of your profile: the one you chose, or the latest.
     var top: Shot? { ofMe.first { $0.id == data.top } ?? ofMe.first }
-    /// The only number that matters: how many different people have caught you, in person.
-    var pappedBy: Int { Set(ofMe.filter { $0.example != true }.map(\.by)).count }
-    var caught: Int { Set(sheet.map(\.who).filter { $0 != Event.night }).count }
+    /// How many different people have posted or taken a photo of you that you said yes to.
+    var pappedBy: Int {
+        let named = Set(ofMe.filter { $0.example != true }.map { s in s.from ?? friends.first { $0.name == s.by }?.id ?? s.by })
+        return named.union((data.credits ?? [:]).keys).count
+    }
+    var caught: Int { Set(sheet.map(\.who).filter { $0 != Event.night && $0 != data.name }).count }
     func times(_ name: String) -> Int { sheet.filter { $0.who == name }.count }
 
+    func keep(_ u: UIImage, _ id: UUID) { cache.setObject(u, forKey: (id.uuidString + ".jpg") as NSString) }
     func image(_ id: UUID) -> UIImage? {
         let f = id.uuidString + ".jpg"
         if let i = cache.object(forKey: f as NSString) { return i }
@@ -149,9 +169,13 @@ extension Pic {
         data.shots.append(s); return s
     }
     func set(_ ids: Set<UUID>, _ stage: Shot.Stage) {
+        let was = pappedBy; defer { if pappedBy != was { announce() } }
         var d = data; for i in d.shots.indices where ids.contains(d.shots[i].id) { d.shots[i].stage = stage }
         // Keeping a photo of yourself is what posts it: your friends get it too.
         if stage == .printed {
+            for s in d.shots where ids.contains(s.id) && s.ofMe {
+                if let f = s.from, let x = s.sig { d.credits = (d.credits ?? [:]).merging([f: x]) { $1 } }
+            }
             let mine = d.shots.filter { ids.contains($0.id) && $0.ofMe && $0.example != true }.map { Letter(kind: .pap, ref: $0.id) }
             if !mine.isEmpty { for f in friends { d.mail = (d.mail ?? [:]).merging([f.id: mine]) { $0 + $1 } } }
         }
@@ -169,18 +193,33 @@ extension Pic {
         }
         d.mail = d.mail?.mapValues { $0.filter { $0.ref != s.id } }; d.circles?[s.id.uuidString] = nil
         data = d
+        // Friends who already have it lose it too.
+        if s.ofMe, s.stage == .printed, s.example != true { for f in friends { post([Letter(kind: .gone, ref: s.id)], to: f.id) } }
         // A photo that's already in a published issue stays in that issue.
-        if !issues.contains(where: { $0.pics.contains { $0.file == s.id } }) { erase(s.id) }
+        if !issues.contains(where: { $0.pics.contains { $0.file == s.id } }) { scrap(s.id) }
     }
     func erase(_ id: UUID) {
         cache.removeObject(forKey: ("t" + id.uuidString) as NSString); cache.removeObject(forKey: (id.uuidString + ".jpg") as NSString);
         try? FileManager.default.removeItem(at: dir.appending(path: id.uuidString + ".jpg"))
     }
     func startOver() {
-        let files = Set(data.shots.map(\.id) + issues.flatMap { $0.pics.compactMap(\.file) } + (data.paps ?? []).compactMap(\.file))
+        let files = Set(
+            data.shots.map(\.id) + issues.flatMap { $0.pics.compactMap(\.file) } + ((data.paps ?? []) + (data.own ?? [])).flatMap(\.files)
+                + friends.compactMap(\.portrait)
+                + [data.portrait].compactMap { $0 })
         data = Saved(); files.forEach(erase); try? FileManager.default.removeItem(at: safe)
-        if !Camera.isTest { Identity.forget(); identity = .load() }
+        if !Camera.isTest { Identity.forget() }; identity = Identity()
     }
+    /// A key that arrived from your iCloud Keychain, before you've signed up here.
+    func findKey() -> Bool {
+        guard !data.joined, !Camera.isTest, let i = Identity.saved() else { return false }
+        identity = i; return true
+    }
+    #if DEBUG
+        func adopt(_ i: Identity) { identity = i }
+    #endif
+    /// Puts a backup in place of what's here.
+    func restore(_ s: Saved) { data = s }
     func print(_ s: Shot) -> Print {
         Print(id: s.id.uuidString, file: s.id, shot: s, caption: s.ofMe ? "\(s.who), by \(s.by)" : s.who, back: s.note ?? "", by: s.by)
     }
@@ -221,7 +260,9 @@ extension Pic {
     /// Photos your friends kept of themselves, and yours, newest first.
     var feed: [Pap] {
         let mine = ofMe.map { Pap(id: $0.id, who: data.name, by: $0.by, date: $0.date, file: $0.id) }
-        return (mine + (data.paps ?? []) + (examples ? Pap.examples(data.night ?? Date()) : [])).sorted { $0.date > $1.date }
+        return (mine + (data.own ?? []) + (data.paps ?? []) + (examples ? Pap.examples(data.night ?? Date()) : [])).sorted {
+            $0.date > $1.date
+        }
     }
     /// What the widget shows: friends, never you. Real photos push the examples out.
     var tray: [WidgetShelf.Item] {
@@ -245,7 +286,10 @@ extension Pic {
     }
     /// Who circled a photo of you.
     func circledBy(_ id: UUID) -> [String] { (data.circles?[id.uuidString] ?? []).compactMap { i in friends.first { $0.id == i }?.name } }
-    func hidePap(_ p: Pap) { data.paps?.removeAll { $0.id == p.id }; if let f = p.file { erase(f) } }
+    func hidePap(_ p: Pap) {
+        var d = data; d.paps?.removeAll { $0.id == p.id }; d.remarks?.removeAll { $0.pap == p.id }; d.asks?.removeAll { $0.pap == p.id }
+        data = d; p.files.forEach(scrap)
+    }
 
     // MARK: Articles
     var issues: [Article] { data.issues ?? [] }
@@ -293,7 +337,7 @@ extension Pic {
     /// Everyone you might point a camera at.
     var names: [String] { data.crew + friends.map(\.name).filter { !data.crew.contains($0) } }
     func isFriend(_ id: String) -> Bool { friends.contains { $0.id == id } }
-    /// Add someone whose phone has just proved who it is. They get your profile photo and latest article straight away.
+    /// Add someone whose phone has just proved who it is. They get your profile, your latest photos and your latest article straight away.
     func befriend(_ card: Data, _ name: String) {
         let id = Identity.id(of: card); guard !isFriend(id), !isBlocked(id) else { return }
         var d = data
@@ -304,16 +348,20 @@ extension Pic {
         } else {
             d.friends = friends + [Friend(id: id, name: name, card: card)]
             let hello =
-                (top.map { $0.example == true ? [] : [Letter(kind: .pap, ref: $0.id)] } ?? [])
+                [Letter(kind: .me, ref: UUID())]
+                + (own.prefix(6).map(\.id) + ofMe.filter { $0.example != true }.prefix(6).map(\.id)).map { Letter(kind: .pap, ref: $0) }
                 + (mine.first.map { [Letter(kind: .issue, ref: $0.id)] } ?? [])
             if !hello.isEmpty { d.mail = (d.mail ?? [:]).merging([id: hello]) { $0 + $1 } }
         }
-        data = d
+        d.pending?.removeAll { $0.id == id }; data = d
     }
     func unfriend(_ f: Friend) {
         theirs.filter { $0.ownerID == f.id }.forEach(drop); (data.paps ?? []).filter { $0.owner == f.id }.forEach(hidePap)
         (data.held ?? []).filter { $0.to == f.id || $0.from == f.id }.forEach { letGo($0.letter) }
-        var d = data; d.friends = friends.filter { $0.id != f.id }; d.mail?[f.id] = nil; d.receipts?[f.id] = nil
+        var d = data; d.friends = friends.filter { $0.id != f.id }; d.mail?[f.id] = nil; d.receipts?[f.id] = nil; d.chats?[f.id] = nil;
+        d.asks?.removeAll { $0.from == f.id }
+        if let p = f.portrait { erase(p) }
+        for i in (d.own ?? []).indices { d.own?[i].tags?.removeAll { $0.id == f.id } }
         data = d
     }
     // MARK: Safety
@@ -324,7 +372,12 @@ extension Pic {
         unfriend(f); if !isBlocked(f.id) { data.blocked = blocked + [f] }
     }
     func unblock(_ f: Friend) { data.blocked = blocked.filter { $0.id != f.id } }
-    func file(_ r: Report) { data.reports = (data.reports ?? []) + [r] }
+    /// Keeps its own copy of the photo, because the reported one is about to go.
+    func file(_ r: Report) {
+        var r = r
+        if let f = UUID(uuidString: r.ref), let d = raw(pap(f)?.file ?? f) { let c = UUID(); if write(d, c) { r.photo = c } }
+        data.reports = (data.reports ?? []) + [r]
+    }
     func look(_ n: String, _ on: Bool) { data.lookouts = lookouts.filter { $0 != n } + (on ? [n] : []) }
     func shots(of n: String) -> [Shot] { printed.filter { $0.who == n } }
 }

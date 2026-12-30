@@ -2,8 +2,8 @@ import UIKit
 
 /// Everything that goes between phones: what's waiting for whom, what arrives, and what you're looking after for somebody else.
 ///
-/// Nothing here knows how things travel. Nearby empties the queue today; a server can empty the same queue later, and since
-/// parcels are sealed for one person, it can't open what it carries either.
+/// Nothing here knows how things travel. Nearby and Online empty the same queue, and since parcels are sealed for
+/// one person, neither a carrier nor the server can open what it passes on.
 extension Store: Desk {
     static let mostHeld = 80, biggestParcel = 12_000_000, holdFor = 21.0 * 86400
     var safe: URL { dir.appending(path: "carried") }
@@ -17,7 +17,8 @@ extension Store: Desk {
     func waitingFor(_ id: String) -> [Letter] { data.mail?[id] ?? [] }
     func letters(for id: String) -> [UUID] { waitingFor(id).map(\.id) }
     func delivered(_ letter: UUID) {
-        data.mail = data.mail?.mapValues { $0.filter { $0.id != letter } }; data.taken?[letter.uuidString] = nil
+        data.mail = data.mail?.mapValues { $0.filter { $0.id != letter } }; data.taken?[letter.uuidString] = nil;
+        data.posted?[letter.uuidString] = nil
     }
     /// Photos you took of friends, on their way to them.
     func queue(_ ids: Set<UUID>) {
@@ -28,15 +29,18 @@ extension Store: Desk {
         }
         data.mail = post
     }
-    func note(_ letter: UUID, for id: String) -> Note? { waitingFor(id).first { $0.id == letter }.flatMap(note) }
-    private func note(_ l: Letter) -> Note? {
+    func note(_ letter: UUID, for id: String) -> Note? { waitingFor(id).first { $0.id == letter }.flatMap { note($0, for: id) } }
+    func isPending(_ id: String) -> Bool { data.pending?.contains { $0.id == id } == true }
+    private func note(_ l: Letter, for id: String) -> Note? {
         func jpeg() -> Data? { try? Data(contentsOf: dir.appending(path: l.ref.uuidString + ".jpg")) }
         let shot = data.shots.first { $0.id == l.ref }
         switch l.kind {
-        case .photo: return jpeg().map { Note(kind: .photo, letter: l.id, jpeg: $0, date: shot?.date) }
-        case .pap:
+        case .photo: return jpeg().map { Note(kind: .photo, letter: l.id, jpeg: $0, date: shot?.date, sig: identity.vouch(for: id)) }
+        case .pap where data.own?.contains { $0.id == l.ref } != true:
             guard let shot, let d = jpeg() else { return nil }
-            return Note(kind: .pap, letter: l.id, jpeg: d, pap: Pap(id: shot.id, who: data.name, by: shot.by, date: shot.date))
+            return Note(
+                kind: .pap, letter: l.id, jpeg: d,
+                pap: Pap(id: shot.id, who: data.name, by: shot.by, date: shot.date, file: shot.id, taken: true))
         case .circle:
             return Note(kind: .circle, letter: l.id, pap: Pap(id: l.ref, who: "", by: "", date: .now, on: l.text == "on"))
         case .issue:
@@ -50,10 +54,13 @@ extension Store: Desk {
             }
             return Note(kind: .issue, letter: l.id, issue: i, photos: ph)
         case .reply: return nil
+        default: return newNote(l, for: id)
         }
     }
-    func receive(_ n: Note, from id: String, by carrier: String?) {
-        guard let f = friends.first(where: { $0.id == id }), data.seen?.contains(n.letter) != true else { return }
+    /// False means there's no room right now, so whoever is handing it over should hold on to it.
+    @discardableResult func receive(_ n: Note, from id: String, by carrier: String?) -> Bool {
+        guard let f = friends.first(where: { $0.id == id }), data.seen?.contains(n.letter) != true else { return true }
+        if n.kind == .photo, waiting.count >= 500 { return false }
         data.seen = Array(((data.seen ?? []) + [n.letter]).suffix(2000))
         func good(_ d: Data) -> UIImage? { UIImage(data: d).flatMap { $0.size.width <= 4000 && $0.size.height <= 4000 ? $0 : nil } }
         func keep(_ d: Data) -> UUID? {
@@ -62,25 +69,42 @@ extension Store: Desk {
         }
         switch n.kind {
         case .photo:
-            guard waiting.count < 60, let i = n.jpeg.flatMap(good),
+            guard let i = n.jpeg.flatMap(good),
                 let s = add(i, who: data.name, by: f.name, ofMe: true, date: min(n.date ?? .now, .now))
-            else { return }
+            else { return true }
+            if let k = data.shots.firstIndex(where: { $0.id == s.id }) {
+                data.shots[k].from = id;
+                if let g = n.sig, let c = f.card, Identity.vouched(g, for: identity.id, by: c) { data.shots[k].sig = g }
+            }
             if let c = carrier.flatMap({ c in friends.first { $0.id == c }?.name }), let k = data.shots.firstIndex(where: { $0.id == s.id })
             {
                 data.shots[k].via = c
             }
         case .pap:
             // The name is always the friend's own, whatever the message says.
-            guard var p = n.pap, data.paps?.contains(where: { $0.id == p.id }) != true, let file = n.jpeg.flatMap(keep) else { return }
+            guard var p = n.pap, pap(p.id) == nil else { return true }
+            let from = p.files; var into: [UUID] = [], blobs = data.blobs ?? [:]
+            for f in from.prefix(Negative.most) {
+                guard let new = (n.photos?[f.uuidString] ?? (f == from.first ? n.jpeg : nil)).flatMap(keep) else { continue }
+                into.append(new); if let b = p.blobs?[f.uuidString] { blobs[new.uuidString] = b }
+            }
+            if from.isEmpty, let new = n.jpeg.flatMap(keep) { into = [new] }
+            guard let file = into.first else { return true }
+            data.blobs = blobs; p.blobs = nil; p.more = into.count > 1 ? Array(into.dropFirst()) : nil
             p.who = f.name; p.owner = f.id; p.by = String(p.by.prefix(40)); p.asset = nil; p.file = file; p.date = min(p.date, .now)
+            p.text = p.text.map { String($0.prefix(600)) }; p.tags = tidy(p.tags)
             let all = ((data.paps ?? []) + [p]).sorted { $0.date > $1.date }
-            data.paps = Array(all.prefix(300)); all.dropFirst(300).compactMap(\.file).forEach(erase)
+            data.paps = Array(all.prefix(300)); all.dropFirst(300).flatMap(\.files).forEach(scrap)
         case .circle:
-            guard let p = n.pap, data.shots.contains(where: { $0.id == p.id && $0.ofMe }) else { return }
+            guard let p = n.pap,
+                data.shots.contains(where: { $0.id == p.id && $0.ofMe }) || data.own?.contains(where: { $0.id == p.id }) == true
+            else { return true }
             let rest = (data.circles?[p.id.uuidString] ?? []).filter { $0 != id }
             data.circles = (data.circles ?? [:]).merging([p.id.uuidString: rest + (p.on == true ? [id] : [])]) { $1 }
         case .issue:
-            guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }) else { return }
+            guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }) else {
+                return true
+            }
             var ids: [UUID: UUID] = [:]
             for (k, d) in n.photos ?? [:] { if let old = UUID(uuidString: k), let new = keep(d) { ids[old] = new } }
             func fix(_ p: Pic) -> Pic { var q = p; q.file = p.file.flatMap { ids[$0] }; return q }
@@ -88,8 +112,9 @@ extension Store: Desk {
             i.ownerID = f.id; i.owner = f.name; i.isExample = false; i.date = min(i.date, .now)
             data.issues = issues + [i]
             theirs.filter { $0.ownerID == f.id }.dropFirst(20).forEach(drop)
-        default: break
+        default: newArrival(n, from: f)
         }
+        return true
     }
 
     // MARK: Yours, carried by a friend
@@ -100,7 +125,9 @@ extension Store: Desk {
     func parcel(to id: String, by carrier: String) -> Parcel? {
         guard let c = card(of: id) else { return nil }
         for l in untaken(id, carrier) {
-            if let n = note(l), let d = try? Wire.encode(n), d.count <= Self.biggestParcel, let p = identity.wrap(d, letter: l.id, to: c) {
+            if let n = note(l, for: id), let d = try? Wire.encode(n), d.count <= Self.biggestParcel,
+                let p = identity.wrap(d, letter: l.id, to: c)
+            {
                 return p
             }
         }
