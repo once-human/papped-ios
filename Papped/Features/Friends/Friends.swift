@@ -22,7 +22,7 @@ struct FriendsScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Friends").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
                     requests
-                    if store.friends.isEmpty { empty; if store.examples { practice } } else { list }
+                    if store.friends.isEmpty { empty } else { list }
                     near
                     ForEach(store.carrying, id: \.friend.id) { f, n in
                         Text("You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking.").font(
@@ -91,19 +91,6 @@ struct FriendsScreen: View {
             ) { Text("Send my link") }.buttonStyle(InkButton()).padding(.top, 6)
         }.padding(.horizontal, 22).padding(.top, 30).floatIn()
     }
-    /// So you can feel what a chat is like before anyone you know is here.
-    private var practice: some View {
-        Button { router.go(.chat(Friend.example.id)) } label: {
-            HStack(spacing: 14) {
-                FaceStamp(.name(Friend.example.name), size: 66, lively: true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(Friend.example.name).font(.fig(23)).tracking(-0.5)
-                    Text("An example, to try chat with").font(.fig(16, .regular)).foregroundStyle(Color.soft)
-                }
-                Spacer(); Text("👀").font(.system(size: 30)).rotationEffect(.degrees(8))
-            }.padding(.horizontal, 22).padding(.vertical, 22).contentShape(Rectangle())
-        }.buttonStyle(.plain).floatIn(0.1)
-    }
     private var list: some View {
         VStack(spacing: 0) {
             ForEach(sorted) { f in
@@ -127,9 +114,10 @@ struct FriendsScreen: View {
                         } else if let h = store.isHere(f.id) {
                             Text(h.typing ? "typing…" : "in your chat").font(.pen(27)).foregroundStyle(Color.pencil)
                         } else if let p = latest(f) {
-                            Photo(print: p.pic.print()).frame(width: 40, height: 50).padding(3).padding(.bottom, 5).background(Color.card).shadow(
-                                color: .ink.opacity(0.22), radius: 3, y: 2
-                            ).rotationEffect(.degrees(4))
+                            Photo(print: p.pic.print()).frame(width: 40, height: 50).padding(3).padding(.bottom, 5).background(Color.card)
+                                .shadow(
+                                    color: .ink.opacity(0.22), radius: 3, y: 2
+                                ).rotationEffect(.degrees(4))
                         } else if nearby.here.contains(f.id) {
                             Text("here").font(.pen(27)).foregroundStyle(Color.pencil)
                         }
@@ -143,7 +131,7 @@ struct FriendsScreen: View {
         (store.data.paps ?? []).filter { $0.owner == f.id && $0.date > .now.addingTimeInterval(-86400) }.max { $0.date < $1.date }
     }
     private func status(_ f: Friend) -> String {
-        f.card == nil ? "Add each other again to connect" : store.chat(f.id).isEmpty ? "Say something" : ""
+        !f.reachable ? "Add each other again to connect" : store.chat(f.id).isEmpty ? "Say something" : ""
     }
     /// Works with no internet at all, so it's always here.
     @ViewBuilder private var near: some View {
@@ -248,8 +236,9 @@ struct FriendScreen: View {
                         ProfileCover(
                             title: f.name, photo: kept.first ?? posts.first?.pic.print() ?? shots.first ?? issues.first?.cover?.print(),
                             line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
-                            sub: (f.username.map { "@\($0), friends" } ?? "Friends")
-                                + " since \(f.since.formatted(.dateTime.day().month(.wide)))", live: f.portrait, faced: f.faced,
+                            sub: (f.username.map { "@\($0), " } ?? "")
+                                + (f.isExample ? "an example" : "friends since \(f.since.formatted(.dateTime.day().month(.wide)))"),
+                            live: f.portrait, faced: f.faced,
                             face: .friend(f),
                             papped: f.papped ?? issues.first?.pappedBy,
                             caught: f.caught ?? issues.first?.caught

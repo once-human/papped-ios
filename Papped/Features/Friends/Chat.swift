@@ -23,9 +23,8 @@ struct ChatScreen: View {
     @State private var flash: UUID?
     @State private var told = Date.distantPast
     @FocusState private var typing: Bool
-    private var example: Bool { id == Friend.example.id }
     var body: some View {
-        let all = store.chat(id), friend = store.friends.first { $0.id == id } ?? (example ? .example : nil)
+        let all = store.chat(id), friend = store.friends.first { $0.id == id }
         Page {
             ScrollViewReader { to in
                 ScrollView {
@@ -59,11 +58,14 @@ struct ChatScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Button {
-                    if !example { router.go(.friend(id)) }
+                    router.go(.friend(id))
                 } label: {
                     HStack(spacing: 8) {
-                        if let friend { FaceStamp(example ? .name(friend.name) : .friend(friend), size: 32) };
-                        Text(friend?.name ?? "").font(.fig(18)).foregroundStyle(Color.ink)
+                        if let friend { FaceStamp(friend: friend, size: 32) };
+                        VStack(alignment: .leading, spacing: -1) {
+                            Text(friend?.name ?? "").font(.fig(18)).foregroundStyle(Color.ink)
+                            if friend?.isExample == true { Text("example").font(.fig(12, .regular)).foregroundStyle(Color.soft) }
+                        }
                     }
                 }.buttonStyle(.plain)
             }
@@ -87,10 +89,10 @@ struct ChatScreen: View {
         .photosPicker(isPresented: $choosing, selection: $picked, maxSelectionCount: 8, matching: .images)
         .onChange(of: picked) { _, p in if !p.isEmpty { send(p) } }
         .onAppear {
-            if example, store.chat(id).isEmpty { store.data.chats = (store.data.chats ?? [:]).merging([id: Message.examples(.now)]) { $1 } }
             store.saw(id)
             #if DEBUG
                 if Camera.testScreen == "hold" { held = all.first { $0.mine && $0.reply != nil } }
+                if Camera.testScreen == "tray" { faces = true }
             #endif
         }
         .onChange(of: text) { _, t in
@@ -102,6 +104,7 @@ struct ChatScreen: View {
                 if -told.timeIntervalSinceNow > 5 { store.tell?(id, false) }; try? await Task.sleep(for: .seconds(5))
             }
         }
+        .onChange(of: typing) { _, t in if t, faces { withAnimation(.settle) { faces = false } } }
         .onChange(of: all.count) { _, _ in store.saw(id) }
         .sensoryFeedback(.impact(weight: .light), trigger: all.count).sensoryFeedback(.impact(weight: .medium), trigger: held?.id)
         .sensoryFeedback(.selection, trigger: reply?.id)
@@ -136,15 +139,21 @@ struct ChatScreen: View {
                 Menu {
                     Button("Choose photos", systemImage: "photo") { choosing = true }
                     Button("Take a photo", systemImage: "camera") { shooting = true }
-                    Button("Send your face", systemImage: "face.smiling") {
-                        typing = false; withAnimation(.settle) { faces.toggle() }
-                    }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).foregroundStyle(Color.ink).frame(
                         width: 30, height: 32)
                 }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Photos and stickers")
                 TextField("Message", text: $text, axis: .vertical).lineLimit(1...5).focused($typing).font(.fig(17)).padding(.horizontal, 18)
-                    .padding(.vertical, 12).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+                    .padding(.trailing, 30).padding(.vertical, 12).overlay(alignment: .bottomTrailing) {
+                        Button {
+                            typing = false; withAnimation(.settle) { faces.toggle() }
+                        } label: {
+                            Image(systemName: faces ? "keyboard" : "face.smiling").font(.system(size: 21)).foregroundStyle(
+                                Color.ink.opacity(0.7)
+                            )
+                            .frame(width: 44, height: 46).contentShape(Rectangle())
+                        }.buttonStyle(Pop()).accessibilityLabel("Stickers")
+                    }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
                 Button {
                     if let e = edit { store.reword(e, text, in: id) } else { store.say(text, to: id, reply: reply?.id) }
                     text = "";
@@ -177,31 +186,13 @@ struct ChatScreen: View {
                 .accessibilityLabel(h.typing ? "\(f.name) is typing" : "\(f.name) is here")
         }
     }
-    /// Your own pictures, sent as stickers. Nobody else can send your face.
+    /// Your face, and the stickers you made. Nobody else can send your face.
     private var tray: some View {
-        let mine = [store.data.flip].compactMap { $0 } + (store.data.flips ?? [])
-        return ScrollView(.horizontal) {
-            HStack(spacing: 14) {
-                ForEach(mine, id: \.self) { f in
-                    Button {
-                        store.send(f, to: id, reply: reply?.id);
-                        withAnimation(.settle) {
-                            faces = false; reply = nil
-                        }
-                    } label: {
-                        FaceStamp(.flip(f), size: 84, lively: true)
-                    }.buttonStyle(.plain).accessibilityLabel("Send this picture of you")
-                }
-                Button {
-                    router.go(.picture)
-                } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: "video").font(.system(size: 20));
-                        Text(mine.isEmpty ? "Film your face" : "Film one").font(.fig(14))
-                    }.foregroundStyle(Color.ink).frame(width: 96, height: 96).overlay(Ring().stroke(Color.ink, lineWidth: 1.5))
-                }.buttonStyle(.plain)
-            }.padding(.horizontal, 10).padding(.vertical, 6)
-        }.scrollIndicators(.hidden).transition(.move(edge: .bottom).combined(with: .opacity))
+        StickerDrawer { f in
+            store.send(f, to: id, reply: reply?.id);
+            withAnimation(.settle) { reply = nil }
+        }.frame(height: min(300, screen.size.height * 0.34)).padding(.horizontal, -12).padding(.top, 4).transition(
+            .move(edge: .bottom).combined(with: .opacity))
     }
     private func send(_ p: [PhotosPickerItem]) {
         let r = reply?.id; picked = []; withAnimation { reply = nil }
@@ -290,14 +281,19 @@ struct ChatScreen: View {
                 }
             ).id(m.id)
     }
-    private var who: FaceStamp.Who { store.friends.first { $0.id == id }.map(FaceStamp.Who.friend) ?? .name(Friend.example.name) }
+    private var who: FaceStamp.Who { store.friends.first { $0.id == id }.map(FaceStamp.Who.friend) ?? .name("") }
     @ViewBuilder private func marks(_ m: Message) -> some View {
         if let k = m.marks, !k.isEmpty {
             HStack(spacing: -5) {
                 ForEach([k["them"], k["me"]].compactMap { $0 }, id: \.self) { e in
-                    Text(e).font(.system(size: 17)).padding(5).background(Color.card, in: Circle()).shadow(
-                        color: .ink.opacity(0.22), radius: 2, y: 1
-                    )
+                    Group {
+                        if e == "face" {
+                            FaceStamp(k["me"] == "face" && k["them"] != "face" ? .me : who, size: 36, lively: true)
+                        } else {
+                            Text(e).font(.system(size: 17)).padding(5).background(Color.card, in: Circle()).shadow(
+                                color: .ink.opacity(0.22), radius: 2, y: 1)
+                        }
+                    }
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
                 }
             }.rotationEffect(.degrees(m.mine ? -7 : 7)).offset(x: m.mine ? -12 : 12, y: 16).allowsHitTesting(false).accessibilityLabel(
@@ -317,7 +313,7 @@ struct Bubble: View {
             if let p = m.pap.flatMap(store.pap) { print(p.pic.print(), 130) }
             if let f = m.flip {
                 FaceStamp(.flip(f), size: 132, lively: true).padding(4).accessibilityElement().accessibilityLabel(
-                    "A moving picture of them")
+                    f.sticker == true ? "A sticker" : "A moving picture of them")
             } else if let f = m.file {
                 print(Print(id: f.uuidString, file: f), 190)
             }
@@ -428,7 +424,7 @@ private struct PassOn: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Send it to").font(.fig(40)).tracking(-1.6).padding(.top, 30)
-                ForEach(store.friends.filter { $0.id != but && $0.card != nil }) { f in
+                ForEach(store.friends.filter { $0.id != but && $0.reachable }) { f in
                     HStack(spacing: 14) {
                         FaceStamp(friend: f, size: 48); Text(f.name).font(.fig(20)); Spacer()
                         Button(sent.contains(f.id) ? "Sent" : "Send") {
@@ -448,7 +444,9 @@ private struct Dots: View {
         TimelineView(.animation(minimumInterval: 0.12, paused: calm)) { t in
             let n = Int(t.date.timeIntervalSinceReferenceDate / 0.24) % 4
             HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in Circle().fill(Color.ink.opacity(n == i ? 0.85 : 0.3)).frame(width: 8, height: 8).offset(y: n == i ? -3 : 0) }
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(Color.ink.opacity(n == i ? 0.85 : 0.3)).frame(width: 8, height: 8).offset(y: n == i ? -3 : 0)
+                }
             }.padding(.horizontal, 15).padding(.vertical, 13).background(Color.card, in: Capsule())
         }.padding(.bottom, 22)
     }
