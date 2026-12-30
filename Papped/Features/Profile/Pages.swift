@@ -160,6 +160,8 @@ struct ProfileCover: View {
     var face: FaceStamp.Who?
     var papped: Int?
     var caught: Int?
+    /// Only on your own.
+    var edit: (() -> Void)?
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
@@ -173,7 +175,7 @@ struct ProfileCover: View {
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.28), location: 0), .init(color: .clear, location: 0.3),
-                        .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.78), location: 0.86),
+                        .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.8), location: 0.8),
                     ], startPoint: .top, endPoint: .bottom)
             }
             Text(title).font(.fig(112, .semibold)).tracking(-7).lineLimit(1).minimumScaleFactor(0.35).foregroundStyle(Color.flashRed).frame(
@@ -194,8 +196,19 @@ struct ProfileCover: View {
                         }
                     }
                     Spacer(minLength: 10)
-                    if let face, flip != nil {
-                        FaceStamp(face, size: 128, lively: true).rotationEffect(.degrees(2))
+                    if let face {
+                        Button {
+                            edit?()
+                        } label: {
+                            FaceStamp(face, size: 118, lively: true).overlay(alignment: .bottomTrailing) {
+                                if edit != nil {
+                                    Label("Edit", systemImage: "pencil").font(.fig(15)).foregroundStyle(Color.ink).padding(.horizontal, 11)
+                                        .frame(height: 32)
+                                        .background(Color.card, in: Capsule()).shadow(color: .black.opacity(0.3), radius: 3, y: 2).offset(
+                                            x: 6, y: 12)
+                                }
+                            }.rotationEffect(.degrees(2))
+                        }.buttonStyle(Pop()).allowsHitTesting(edit != nil).accessibilityLabel("Edit your picture")
                     } else if let live {
                         VStack(spacing: 0) {
                             Photo(print: Print(id: live.uuidString, file: live, focus: .init(x: 0.5, y: 0.35))).frame(width: 74, height: 92)
@@ -284,13 +297,13 @@ struct YouScreen: View {
     @State private var someone = false
     @State private var share: Image?
     @State private var text = ""
-    private var cover: ProfileCover {
+    private func cover(edit: (() -> Void)? = nil) -> ProfileCover {
         let t = store.top;
         return ProfileCover(
             title: store.data.name, photo: t.map(store.print) ?? store.own.first?.pic.print(),
             line: t.map { "Caught,\nby \($0.by)." } ?? (store.own.isEmpty ? "Nobody has\nthe pictures." : "In your\nown words."),
             sub: store.data.username.map { "@\($0)" } ?? t?.date.spoken.capitalizedFirst ?? "Yet.", live: store.data.portrait,
-            faced: store.data.faced, face: .me, papped: store.pappedBy, caught: store.caught)
+            faced: store.data.faced, face: .me, papped: store.pappedBy, caught: store.caught, edit: edit)
     }
     private var unfinished: some View {
         let lost = online.me?.lost == true, face = store.data.username != nil && online.me?.phone != false
@@ -316,7 +329,7 @@ struct YouScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        cover
+                        cover(edit: { router.go(.picture) })
                             .overlay(alignment: .bottom) {
                                 Menu {
                                     ForEach(store.names, id: \.self) { n in Button(n) { router.open(.camera(n)) } };
@@ -329,6 +342,26 @@ struct YouScreen: View {
                             }
                         if store.data.portrait == nil || store.data.username == nil || online.me?.phone == false { unfinished }
                         Color.clear.frame(height: 46).id("numbers")
+                        Button {
+                            router.go(.stickers)
+                        } label: {
+                            HStack(spacing: 14) {
+                                HStack(spacing: -14) {
+                                    ForEach(store.stickers.prefix(3), id: \.self) { FaceStamp(.flip($0), size: 46) }
+                                    if store.stickers.isEmpty {
+                                        Image(systemName: "scissors").font(.system(size: 24)).frame(width: 46, height: 46)
+                                    }
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Stickers").font(.fig(22)).tracking(-0.5)
+                                    Text(store.stickers.isEmpty ? "Cut one out of any photo" : "\(store.stickers.count) of your own").font(
+                                        .fig(16, .regular)
+                                    )
+                                    .foregroundStyle(Color.soft)
+                                }
+                                Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
+                            }.padding(.horizontal, 22).contentShape(Rectangle())
+                        }.buttonStyle(.plain).padding(.bottom, 44)
                         if !store.own.isEmpty { PostGrid(posts: store.own).padding(.bottom, 50) }
                         if !store.mine.isEmpty {
                             Text("Articles").font(.fig(32)).tracking(-0.7).padding(.horizontal, 22).padding(.bottom, 18)
@@ -368,7 +401,7 @@ struct YouScreen: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .task(id: "\(store.top?.id.uuidString ?? "")\(store.data.name)") {
             share = nil; guard store.top != nil else { return }; try? await Task.sleep(for: .milliseconds(900));
-            share = Darkcloth.image(cover, store: store, screen: screen)
+            share = Darkcloth.image(cover(), store: store, screen: screen)
         }
         .alert("Who's holding the phone?", isPresented: $someone) {
             TextField("Their name", text: $text);
@@ -400,7 +433,7 @@ struct PictureScreen: View {
         Page {
             ScrollView {
                 VStack(spacing: 0) {
-                    Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 34)
+                    Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 62)
                     PictureEditor { router.checking = true }
                     Text("Friends see this next to your name. People who aren't friends yet see the photo from your face check.").font(
                         .fig(16, .regular)
@@ -535,7 +568,14 @@ struct SettingsScreen: View {
         Section("Storage") {
             LabeledContent("On this iPhone", value: size)
             LabeledContent("Photos", value: "\(store.data.shots.count)")
-            if store.examples { Button("Remove the examples") { withAnimation { store.dropExamples() } } }
+            Toggle(
+                "Example people",
+                isOn: Binding(
+                    get: { store.hasCast },
+                    set: { on in
+                        withAnimation { if on { store.bringCast() } else { store.dropExamples() } };
+                        if on { Task { await store.dressCast() } }
+                    }))
         }
         Section {
             Button("Delete account and everything", role: .destructive) { asking = true }
