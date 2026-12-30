@@ -9,6 +9,8 @@ protocol Desk: AnyObject {
     func card(of id: String) -> Data?
     func isBlocked(_ id: String) -> Bool
     func befriend(_ card: Data, _ name: String)
+    /// A friend has your chat open.
+    func arrived(_ id: String, typing: Bool)
     // Letters, for friends who are here.
     func letters(for id: String) -> [UUID]
     func note(_ letter: UUID, for id: String) -> Note?
@@ -39,8 +41,10 @@ struct Note: Codable {
     enum Kind: String, Codable {
         case photo, pap, issue, circle, got, offer, know, carry, full, parcel, receipts
         case edit, ask, answer, nudge, gone, remark, chat, me, wave, touch
+        /// "I'm in our chat." Never waits: if they aren't there, it's gone.
+        case here
         /// Things people send each other. The rest is phones talking about how to deliver them.
-        var isLetter: Bool { ![.got, .offer, .know, .carry, .full, .parcel, .receipts].contains(self) }
+        var isLetter: Bool { ![.here, .got, .offer, .know, .carry, .full, .parcel, .receipts].contains(self) }
     }
     var kind: Kind
     var letter = UUID()
@@ -96,6 +100,7 @@ final class Nearby: NSObject, ObservableObject {
         peers = []; here = []; asking = []; agreed = []; asks = [];
     }
     func add(_ p: Peer) { agreed.insert(p.id); asking.insert(p.id); invite(p) }
+    func tell(_ id: String, typing: Bool) { if let l = links[id], l.ready { say(l, Note(kind: .here, text: typing ? "typing" : "")) } }
     /// Something new to hand over. Look again at everyone who's here.
     func flush() {
         for l in links.values where l.ready { l.offered = nil; work(l) }
@@ -179,6 +184,7 @@ final class Nearby: NSObject, ObservableObject {
             guard l.waiting == n.letter, let f = l.onGot else { return }
             if n.kind == .know { l.knows = (l.offered ?? []).filter { (n.blind ?? []).contains(l.line.blind($0)) } }
             l.waiting = nil; l.onGot = nil; f(n); work(l)
+        case .here: desk.arrived(l.id, typing: n.text == "typing")
         case .offer:
             let known = desk.carries ? (n.blind ?? []).prefix(300).filter { b in desk.friendIDs.contains { l.line.blind($0) == b } } : []
             say(l, Note(kind: .know, letter: n.letter, blind: Array(known)))

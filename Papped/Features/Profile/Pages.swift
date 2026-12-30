@@ -503,6 +503,7 @@ struct SettingsScreen: View {
     @ViewBuilder private var people: some View {
         Section {
             Toggle("Friends nearby can find me", isOn: Binding(get: { store.data.hidden != true }, set: { store.data.hidden = !$0 }))
+            Toggle("Show friends when I'm in their chat", isOn: Binding(get: { store.data.shy != true }, set: { store.data.shy = !$0 }))
             Toggle("Carry things for friends", isOn: Binding(get: { store.carries }, set: { store.data.carries = $0 }))
             Toggle(
                 "Suggest me in friends' photos",

@@ -37,6 +37,7 @@ struct HomeScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let p = feed.first { front(p).id("cover") } else { empty.id("cover") }
                         press.id("press")
+                        Around().id("around")
                         ForEach(store.asks) { NameCard(ask: $0).id("ask") }
                         if !store.events.isEmpty { WhatsOn().id("events") }
                         ForEach(items(feed)) { i in
@@ -81,7 +82,7 @@ struct HomeScreen: View {
         return Button {
             router.go(.pap(p))
         } label: {
-            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst)
+            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst).overlay(alignment: .bottomTrailing) { StuckOn(pap: p, size: 60).padding(.trailing, 22).padding(.bottom, 118) }
         }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
     }
     private var empty: some View {
@@ -138,14 +139,11 @@ struct PapFacts: View {
     let pap: Pap
     var ink = Color.ink
     var body: some View {
-        let n = store.remarks(on: pap).count, who = (pap.tags ?? []).filter(\.ok).map(\.name)
-        if !who.isEmpty || n > 0 || pap.taken == true {
+        let who = (pap.tags ?? []).filter(\.ok).map(\.name)
+        if !who.isEmpty || pap.taken == true {
             VStack(alignment: .leading, spacing: 7) {
                 if !who.isEmpty { Text("with \(who.formatted(.list(type: .and)))").font(.pen(29)).lineLimit(1) }
-                HStack(spacing: 12) {
-                    if n > 0 { Text(n == 1 ? "1 comment" : "\(n) comments").font(.fig(15)) }
-                    if pap.taken == true { TakenMark(ink: ink == .ink ? .pencil : ink) }
-                }
+                if pap.taken == true { TakenMark(ink: ink == .ink ? .pencil : ink) }
             }.padding(.top, 6)
         }
     }
@@ -228,9 +226,10 @@ struct PapCard: View {
             }.overlay { GreaseRing(on: store.isCircled(pap), width: 7).padding(24) }
         }.buttonStyle(.plain).zoomFrom("pap-" + pap.id.uuidString)
             .accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)")
+            .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 52).padding(.leading, 14).offset(y: 20) }.zIndex(1)
     }
     private func words(_ ink: Color) -> some View {
-        HStack(alignment: .center, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) { HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     FaceStamp(pap, store, size: 44);
@@ -239,10 +238,10 @@ struct PapCard: View {
                 Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
                 if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
                 PapFacts(pap: pap, ink: ink)
-            }.padding(.top, 8)
-            Spacer(minLength: 8)
-            if !store.isMine(pap) { CircleButton(pap: pap, ink: ink) }
-        }.foregroundStyle(ink)
+            }
+            Spacer(minLength: 4)
+            if !store.isMine(pap) { StickButton(pap: pap, ink: ink); CircleButton(pap: pap, ink: ink) }
+        }.padding(.top, store.stuck(on: pap).isEmpty ? 10 : 30).zIndex(1); Chatter(pap: pap, ink: ink) }.foregroundStyle(ink)
     }
 }
 

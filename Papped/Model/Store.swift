@@ -70,6 +70,8 @@ extension Pic {
         var username: String?, portrait: UUID?, faced: Date?, phoned: Bool?, flip: Flip?, find: Bool?
         /// Other pictures you've kept, and messages taken back before they got here.
         var flips: [Flip]?, unsent: [UUID]?
+        /// Emoji you've reached for, and whether to keep quiet about being in a chat.
+        var marks: [String]?, shy: Bool?
         /// What you've posted, what people said, and your chats.
         var own: [Pap]?, remarks: [Remark]?, chats: [String: [Message]]?, read: [String: Date]?
         /// Names: who's asking, what you claimed first, who may count towards "Papped by", and who wants a post gone.
@@ -80,6 +82,10 @@ extension Pic {
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, carries: Bool?
     }
     var data = Saved() { didSet { save() } }
+    /// Friends who have your chat open. Never saved.
+    var present: [String: Presence] = [:]
+    /// Tells a friend you're in their chat, however they can be reached.
+    @ObservationIgnored var tell: ((String, Bool) -> Void)?
     /// A roll goes into the darkroom at most this many frames at a time. There is no limit on taking them.
     static let perRoll = 36
     @ObservationIgnored private let cache = NSCache<NSString, UIImage>()
@@ -121,7 +127,7 @@ extension Pic {
     var examples: Bool { data.examples ?? true }
     func dropExamples() {
         data.shots.filter { $0.example == true }.forEach(remove)
-        data.examples = false
+        data.examples = false; data.chats?[Friend.example.id] = nil
     }
 
     // MARK: Photos

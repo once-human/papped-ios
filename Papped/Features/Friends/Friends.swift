@@ -22,7 +22,7 @@ struct FriendsScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Friends").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
                     requests
-                    if store.friends.isEmpty { empty } else { list }
+                    if store.friends.isEmpty { empty; if store.examples { practice } } else { list }
                     near
                     ForEach(store.carrying, id: \.friend.id) { f, n in
                         Text("You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking.").font(
@@ -91,6 +91,19 @@ struct FriendsScreen: View {
             ) { Text("Send my link") }.buttonStyle(InkButton()).padding(.top, 6)
         }.padding(.horizontal, 22).padding(.top, 30).floatIn()
     }
+    /// So you can feel what a chat is like before anyone you know is here.
+    private var practice: some View {
+        Button { router.go(.chat(Friend.example.id)) } label: {
+            HStack(spacing: 14) {
+                FaceStamp(.name(Friend.example.name), size: 66, lively: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Friend.example.name).font(.fig(23)).tracking(-0.5)
+                    Text("An example, to try chat with").font(.fig(16, .regular)).foregroundStyle(Color.soft)
+                }
+                Spacer(); Text("👀").font(.system(size: 30)).rotationEffect(.degrees(8))
+            }.padding(.horizontal, 22).padding(.vertical, 22).contentShape(Rectangle())
+        }.buttonStyle(.plain).floatIn(0.1)
+    }
     private var list: some View {
         VStack(spacing: 0) {
             ForEach(sorted) { f in
@@ -99,7 +112,7 @@ struct FriendsScreen: View {
                     router.go(.chat(f.id))
                 } label: {
                     HStack(spacing: 14) {
-                        FaceStamp(friend: f)
+                        FaceStamp(friend: f, size: 64, lively: new > 0 || store.isHere(f.id) != nil)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(f.name).font(.fig(23)).tracking(-0.5).lineLimit(1)
                             Text(m.map { ($0.mine && !$0.text.isEmpty ? "You: " : "") + $0.short } ?? status(f)).font(
@@ -111,6 +124,12 @@ struct FriendsScreen: View {
                         if new > 0 {
                             Text("\(new)").font(.fig(15)).monospacedDigit().foregroundStyle(Color.card).frame(minWidth: 26, minHeight: 26)
                                 .background(Color.flashRed, in: Circle())
+                        } else if let h = store.isHere(f.id) {
+                            Text(h.typing ? "typing…" : "in your chat").font(.pen(27)).foregroundStyle(Color.pencil)
+                        } else if let p = latest(f) {
+                            Photo(print: p.pic.print()).frame(width: 40, height: 50).padding(3).padding(.bottom, 5).background(Color.card).shadow(
+                                color: .ink.opacity(0.22), radius: 3, y: 2
+                            ).rotationEffect(.degrees(4))
                         } else if nearby.here.contains(f.id) {
                             Text("here").font(.pen(27)).foregroundStyle(Color.pencil)
                         }
@@ -118,6 +137,10 @@ struct FriendsScreen: View {
                 }.buttonStyle(.plain).contextMenu { Button("See profile", systemImage: "person.crop.square") { router.go(.friend(f.id)) } }
             }
         }.padding(.top, 10)
+    }
+    /// What they posted in the last day.
+    private func latest(_ f: Friend) -> Pap? {
+        (store.data.paps ?? []).filter { $0.owner == f.id && $0.date > .now.addingTimeInterval(-86400) }.max { $0.date < $1.date }
     }
     private func status(_ f: Friend) -> String {
         f.card == nil ? "Add each other again to connect" : store.chat(f.id).isEmpty ? "Say something" : ""

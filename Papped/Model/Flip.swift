@@ -27,6 +27,8 @@ struct Flip: Codable, Hashable {
         let loop = 2 * n - 2, k = Int((t / each(n)).rounded(.down)) % (resting ? loop + 40 : loop)
         return k >= loop ? 0 : k < n ? k : loop - k
     }
+    /// How far a still picture leans, a few times a second, so it isn't stuck to the page.
+    static func rock(_ t: Double) -> Double { (sin((t * 7).rounded(.down) / 7 * 2.1) * 3.4 * 2).rounded() / 2 }
     /// The frames on a sheet. Checked first, because sheets also arrive from other people's phones.
     static func frames(_ d: Data, count n: Int, small: Bool) -> [CGImage]? {
         guard (1...most).contains(n), d.count <= biggest, let s = CGImageSourceCreateWithData(d as CFData, nil),

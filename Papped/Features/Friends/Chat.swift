@@ -5,6 +5,7 @@ import SwiftUI
 struct ChatScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Online.self) private var online
     @Environment(\.screen) private var screen
     let id: String
     @State private var text = ""
@@ -20,9 +21,11 @@ struct ChatScreen: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var pull: (UUID, CGFloat)?
     @State private var flash: UUID?
+    @State private var told = Date.distantPast
     @FocusState private var typing: Bool
+    private var example: Bool { id == Friend.example.id }
     var body: some View {
-        let all = store.chat(id), friend = store.friends.first { $0.id == id }
+        let all = store.chat(id), friend = store.friends.first { $0.id == id } ?? (example ? .example : nil)
         Page {
             ScrollViewReader { to in
                 ScrollView {
@@ -56,10 +59,10 @@ struct ChatScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Button {
-                    router.go(.friend(id))
+                    if !example { router.go(.friend(id)) }
                 } label: {
                     HStack(spacing: 8) {
-                        if let friend { FaceStamp(friend: friend, size: 32) };
+                        if let friend { FaceStamp(example ? .name(friend.name) : .friend(friend), size: 32) };
                         Text(friend?.name ?? "").font(.fig(18)).foregroundStyle(Color.ink)
                     }
                 }.buttonStyle(.plain)
@@ -84,10 +87,20 @@ struct ChatScreen: View {
         .photosPicker(isPresented: $choosing, selection: $picked, maxSelectionCount: 8, matching: .images)
         .onChange(of: picked) { _, p in if !p.isEmpty { send(p) } }
         .onAppear {
+            if example, store.chat(id).isEmpty { store.data.chats = (store.data.chats ?? [:]).merging([id: Message.examples(.now)]) { $1 } }
             store.saw(id)
             #if DEBUG
                 if Camera.testScreen == "hold" { held = all.first { $0.mine && $0.reply != nil } }
             #endif
+        }
+        .onChange(of: text) { _, t in
+            if !t.isEmpty, -told.timeIntervalSinceNow > 2.5 { told = .now; store.tell?(id, true) }
+        }
+        .task { await online.listen() }
+        .task {
+            while !Task.isCancelled {
+                if -told.timeIntervalSinceNow > 5 { store.tell?(id, false) }; try? await Task.sleep(for: .seconds(5))
+            }
         }
         .onChange(of: all.count) { _, _ in store.saw(id) }
         .sensoryFeedback(.impact(weight: .light), trigger: all.count).sensoryFeedback(.impact(weight: .medium), trigger: held?.id)
@@ -96,7 +109,8 @@ struct ChatScreen: View {
 
     // MARK: Writing
     private func composer(_ n: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            peek
             if let m = edit ?? reply {
                 HStack(spacing: 10) {
                     Capsule().fill(Color.flashRed).frame(width: 3, height: 34)
@@ -151,6 +165,16 @@ struct ChatScreen: View {
                 endPoint: .bottom
             )
             .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
+        }
+    }
+    /// They're here. Their face leans in over the box, and talks when they type.
+    @ViewBuilder private var peek: some View {
+        if let h = store.isHere(id), let f = store.friends.first(where: { $0.id == id }) {
+            HStack(alignment: .bottom, spacing: 4) {
+                FaceStamp(friend: f, size: 58, lively: true).rotationEffect(.degrees(5))
+                if h.typing { Dots().transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) }
+            }.padding(.leading, 12).padding(.bottom, -14).transition(.move(edge: .bottom).combined(with: .opacity)).accessibilityElement()
+                .accessibilityLabel(h.typing ? "\(f.name) is typing" : "\(f.name) is here")
         }
     }
     /// Your own pictures, sent as stickers. Nobody else can send your face.
@@ -266,6 +290,7 @@ struct ChatScreen: View {
                 }
             ).id(m.id)
     }
+    private var who: FaceStamp.Who { store.friends.first { $0.id == id }.map(FaceStamp.Who.friend) ?? .name(Friend.example.name) }
     @ViewBuilder private func marks(_ m: Message) -> some View {
         if let k = m.marks, !k.isEmpty {
             HStack(spacing: -5) {
@@ -344,17 +369,7 @@ private struct Lifted: View {
             Rectangle().fill(.ultraThinMaterial).overlay(Color.paper.opacity(0.55)).ignoresSafeArea().onTapGesture { act(.none) }
                 .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
             VStack(alignment: side, spacing: 14) {
-                HStack(spacing: 2) {
-                    ForEach(Message.choices, id: \.self) { e in
-                        Button {
-                            act(.mark(e))
-                        } label: {
-                            Text(e).font(.system(size: 29)).frame(width: 46, height: 50).background {
-                                if m.marks?["me"] == e { Circle().fill(Color.ink.opacity(0.12)) }
-                            }
-                        }.buttonStyle(.plain)
-                    }
-                }.padding(.horizontal, 8).glassEffect(.regular, in: .capsule)
+                EmojiStrip(chosen: m.marks?["me"], face: true) { act(.mark($0)) }
                 Bubble(message: m).frame(maxWidth: 300, maxHeight: 300, alignment: m.mine ? .trailing : .leading).fixedSize(
                     horizontal: false, vertical: m.file == nil && m.text.count < 280
                 )
@@ -423,5 +438,18 @@ private struct PassOn: View {
                 }
             }.foregroundStyle(Color.ink).padding(.horizontal, 22)
         }.background(Color.paper.ignoresSafeArea()).presentationDetents([.medium, .large]).sensoryFeedback(.success, trigger: sent)
+    }
+}
+
+/// Three dots that take turns.
+private struct Dots: View {
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.12, paused: calm)) { t in
+            let n = Int(t.date.timeIntervalSinceReferenceDate / 0.24) % 4
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in Circle().fill(Color.ink.opacity(n == i ? 0.85 : 0.3)).frame(width: 8, height: 8).offset(y: n == i ? -3 : 0) }
+            }.padding(.horizontal, 15).padding(.vertical, 13).background(Color.card, in: Capsule())
+        }.padding(.bottom, 22)
     }
 }

@@ -178,13 +178,23 @@
             check("turning it on reaches friends", aisha.friends.first { $0.id == R }?.find == true)
             riya.data.find = nil; riya.announce(); hand(riya, aisha)
             check("turning it off reaches them too", aisha.findable.isEmpty)
+            // Faces on photos.
+            let was = riya.data.remarks, here = Pap.examples(.now)[0]
+            riya.stick("🔥", on: here); riya.stick("🫠", on: here)
+            check("one reaction each, the latest", riya.stuck(on: here).filter { $0.byID == R }.map(\.text) == ["🫠"])
+            riya.stick("🫠", on: here); check("the same again takes it off", riya.mine(on: here) == nil && riya.data.remarks == was)
+            check("emoji are emoji", "🔥".isEmoji && "👨‍👩‍👧".isEmoji && "🇮🇳".isEmoji && !"7".isEmoji && !"a".isEmoji && !"🔥🔥".isEmoji && !"".isEmoji)
+            aisha.arrived(R, typing: true); check("a friend can be here, a stranger can't", aisha.isHere(R)?.typing == true); aisha.arrived("nobody", typing: true); check("not even for a moment", aisha.present.count == 1)
             // Chat that does more than words.
             riya.say("hello", to: A); hand(riya, aisha); var line = riya.chat(A).last!
             riya.mark(line, "🔥", in: A); hand(riya, aisha); aisha.mark(aisha.chat(R).last!, "😂", in: R); hand(aisha, riya)
             check(
                 "both can react",
                 aisha.chat(R).last?.marks == ["them": "🔥", "me": "😂"] && riya.chat(A).last?.marks == ["me": "🔥", "them": "😂"])
-            riya.mark(riya.chat(A).last!, "🔥", in: A); hand(riya, aisha)
+            riya.mark(riya.chat(A).last!, "🦑", in: A); hand(riya, aisha); check("any emoji works", aisha.chat(R).last?.marks?["them"] == "🦑")
+            riya.mark(riya.chat(A).last!, "face", in: A); hand(riya, aisha); check("and your own face", aisha.chat(R).last?.marks?["them"] == "face")
+            aisha.touched(Note(kind: .touch, ref: line.id, text: "mark:rude words"), in: R, mine: false); check("but not words", aisha.chat(R).last?.marks?["them"] == "face")
+            riya.mark(riya.chat(A).last!, "face", in: A); hand(riya, aisha)
             check("the same one twice takes it off", aisha.chat(R).last?.marks == ["me": "😂"])
             riya.reword(line, "hello you", in: A); hand(riya, aisha)
             check("changed words get there, and say so", aisha.chat(R).last?.text == "hello you" && aisha.chat(R).last?.edited == true)

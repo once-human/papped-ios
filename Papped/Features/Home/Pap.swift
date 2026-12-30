@@ -42,7 +42,6 @@ struct PapScreen: View {
             EmptyView()
         }
         .safeAreaBar(edge: .bottom) {
-            if pap.asset == nil {
                 box.background {
                     LinearGradient(
                         stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper, location: 0.35)], startPoint: .top,
@@ -50,7 +49,6 @@ struct PapScreen: View {
                     )
                     .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
                 }
-            }
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -126,6 +124,7 @@ struct PapScreen: View {
             }.scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $page).scrollDisabled(pics.count < 2)
                 .overlay { GreaseRing(on: store.isCircled(pap), width: 8).padding(26) }
                 .onTapGesture(count: 2) { if !mine { store.circle(pap) } }
+                .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 62).padding(.leading, 18).offset(y: 22) }.zIndex(1)
             if pics.count > 1 { Text("\((page ?? 0) + 1) of \(pics.count)").font(.pen(30)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }
     }
@@ -149,8 +148,8 @@ struct PapScreen: View {
                 Text("\(pap.how) \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 6)
-            if !mine { CircleButton(pap: pap) }
-        }.padding(.horizontal, 20).padding(.top, 14)
+            if !mine { StickButton(pap: pap); CircleButton(pap: pap) }
+        }.padding(.horizontal, 20).padding(.top, store.stuck(on: pap).isEmpty ? 14 : 34).zIndex(2)
     }
     @ViewBuilder private var named: some View {
         let yes = store.names(on: pap).filter(\.ok), wait = mine ? store.names(on: pap).filter { !$0.ok } : []
@@ -188,7 +187,7 @@ struct PapScreen: View {
         }
     }
     @ViewBuilder private var talk: some View {
-        let all = store.remarks(on: pap)
+        let all = store.said(on: pap)
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(all) { r in

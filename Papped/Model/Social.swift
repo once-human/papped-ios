@@ -144,7 +144,7 @@ extension Store {
 
     // MARK: Talking
     func remarks(on p: Pap) -> [Remark] {
-        (data.remarks ?? []).filter { $0.pap == p.id && !isBlocked($0.byID) }.sorted { $0.date < $1.date }
+        ((data.remarks ?? []) + (p.asset != nil ? Remark.examples(on: p) : [])).filter { $0.pap == p.id && !isBlocked($0.byID) }.sorted { $0.date < $1.date }
     }
     func remark(_ text: String, on p: Pap) {
         let t = String(text.trimmed.prefix(500)); guard !t.isEmpty else { return }

@@ -25,12 +25,12 @@ extension Store {
     }
     /// Words, and a photo or sticker if there is one.
     func say(_ text: String, to id: String, about: UUID? = nil, photo: Data? = nil, flip: Flip? = nil, reply: UUID? = nil) {
-        let t = String(text.trimmed.prefix(4000)); guard isFriend(id), !t.isEmpty || photo != nil else { return }
+        let t = String(text.trimmed.prefix(4000)); let real = id != Friend.example.id; guard isFriend(id) || !real, !t.isEmpty || photo != nil else { return }
         var m = Message(text: t, pap: about); m.reply = reply; m.flip = flip
         if let photo { let f = UUID(); guard write(photo, f) else { return }; m.file = f }
         var d = data
         d.chats = (d.chats ?? [:]).merging([id: [m]]) { $0 + $1 }
-        d.mail = (d.mail ?? [:]).merging([id: [Letter(kind: .chat, ref: m.id)]]) { $0 + $1 }
+        if real { d.mail = (d.mail ?? [:]).merging([id: [Letter(kind: .chat, ref: m.id)]]) { $0 + $1 } }
         d.read = (d.read ?? [:]).merging([id: .now]) { $1 }; data = d
     }
     func send(_ u: UIImage, to id: String, reply: UUID? = nil) {
@@ -60,7 +60,7 @@ extension Store {
     func unsend(_ m: Message, in id: String) {
         guard m.mine else { return }; let still = untouched(id, m.id); forget(m, in: id)
         data.mail?[id]?.removeAll { $0.ref == m.id }
-        if !still { post([Letter(kind: .touch, ref: m.id, text: "unsend")], to: id) }
+        if !still, id != Friend.example.id { post([Letter(kind: .touch, ref: m.id, text: "unsend")], to: id) }
     }
     /// Only from this phone.
     func forget(_ m: Message, in id: String) { data.chats?[id]?.removeAll { $0.id == m.id }; if let f = m.file { erase(f) } }
@@ -70,6 +70,7 @@ extension Store {
         }
     }
     private func touch(_ id: String, _ m: UUID, _ text: String, replacing k: String) {
+        guard id != Friend.example.id else { return }
         data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && data.posted?[$0.id.uuidString] == nil }
         post([Letter(kind: .touch, ref: m, text: text)], to: id)
     }
@@ -99,7 +100,7 @@ extension Store {
     func touched(_ n: Note, in id: String, mine: Bool) {
         guard let r = n.ref, let t = n.text, t.count <= 4100 else { return }; let m = chat(id).first { $0.id == r }
         if t.hasPrefix("mark:") {
-            let e = String(t.dropFirst(5)); guard e.isEmpty || Message.choices.contains(e) else { return }
+            let e = String(t.dropFirst(5)); guard e.isEmpty || e == "face" || e.isEmoji else { return }
             change(id, r) { $0.marks = ($0.marks ?? [:]).merging([mine ? "me" : "them": e]) { $1 }.filter { !$0.value.isEmpty } }
         } else if t.hasPrefix("edit:"), m?.mine == mine, t.count > 5 {
             change(id, r) {

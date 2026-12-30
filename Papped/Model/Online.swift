@@ -321,6 +321,30 @@ import UIKit
         }
     }
 
+    // MARK: Being there
+    /// Sealed like everything else, and the server forgets it in seconds.
+    func tell(_ id: String, typing: Bool) {
+        guard isOn, let (s, st, i) = try? need(), let card = st.card(of: id), let door = i.door(to: card, box: id) else { return }
+        let l = UUID(), n = Note(kind: .here, letter: l, date: .now, text: typing ? "typing" : "")
+        guard let d = try? Wire.encode(n), let p = i.wrap(d, letter: l, to: card), let body = try? Wire.encode(p) else { return }
+        Task { _ = try? await s.call("POST", "/v1/here/\(id)", body, headers: ["x-door": door.base64EncodedString()], timeout: 8) }
+    }
+    /// Only while a chat is open.
+    func listen(hold: Int = 20, once: Bool = false) async {
+        while !Task.isCancelled {
+            guard isOn, let (s, st, i) = try? need(),
+                let l = try? await s.json([String].self, "GET", "/v1/here?wait=\(hold)", as: i, timeout: Double(hold) + 15)
+            else { if once { return }; try? await Task.sleep(for: .seconds(4)); continue }
+            for b in l {
+                guard let d = Data(base64Encoded: b), let p = try? Wire.decode(Parcel.self, d), let (from, inside) = i.unwrap(p, card: { st.card(of: $0) }),
+                    let n = try? Wire.decode(Note.self, inside), n.kind == .here, let t = n.date, abs(t.timeIntervalSinceNow) < 90
+                else { continue }
+                st.arrived(from, typing: n.text == "typing")
+            }
+            if once { return }
+        }
+    }
+
     // MARK: Safety
     private func sendReports() async {
         guard let (s, st, i) = try? need() else { return }

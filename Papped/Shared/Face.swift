@@ -2,6 +2,8 @@ import PhotosUI
 import SwiftUI
 
 extension Flip.Back {
+    /// Everyone without a picture gets a colour of their own.
+    static func of(_ name: String) -> Self { allCases[name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 4] }
     var color: Color? {
         switch self {
         case .yellow: .envelope;
@@ -50,9 +52,10 @@ struct FlipView: View {
         let f = frames.isEmpty ? (still ? Reels.load(flip, small: small, store) : Reels.ready(flip, small: small) ?? []) : frames
         // Everyone starts at a different moment, or a list would blink in time.
         let late = Double(flip.file?.uuid.0 ?? 0) / 30
-        TimelineView(.animation(minimumInterval: Flip.each(f.count), paused: f.count < 2 || calm || still)) { t in
+        TimelineView(.animation(minimumInterval: Flip.each(f.count), paused: (f.count < 2 && !lively) || calm || still)) { t in
             let i = calm || still ? 0 : Flip.frame(t.date.timeIntervalSinceReferenceDate + late, of: f.count, resting: !lively)
-            if f.indices.contains(i) { Image(decorative: f[i], scale: 1).resizable().interpolation(.high) } else { Color.clear }
+            if f.indices.contains(i) { Image(decorative: f[i], scale: 1).resizable().interpolation(.high)
+                    .rotationEffect(.degrees(f.count == 1 && lively && !calm && !still ? Flip.rock(t.date.timeIntervalSinceReferenceDate + late) : 0), anchor: .bottom) } else { Color.clear }
         }
         .task(id: flip.file) { frames = Reels.load(flip, small: small, store) }
     }
@@ -70,6 +73,11 @@ struct FaceStamp: View {
     /// Whoever posted it.
     init(_ p: Pap, _ store: Store, size: CGFloat) {
         self.init(store.isMine(p) ? .me : store.friends.first { $0.id == p.owner }.map(Who.friend) ?? .name(p.who), size: size)
+    }
+    /// Whoever said it.
+    init(_ r: Remark, _ store: Store, size: CGFloat) {
+        self.init(
+            r.byID == store.identity.id ? .me : store.friends.first { $0.id == r.byID }.map(Who.friend) ?? .name(r.by), size: size)
     }
     private var seen: (flip: Flip?, live: UUID?, name: String) {
         switch who {
@@ -105,13 +113,13 @@ struct FaceStamp: View {
                 }
             } else {
                 ZStack {
-                    Color.envelope
+                    (s.name.isEmpty ? Flip.Back.yellow : .of(s.name)).color
                     if let p = s.live {
                         Photo(print: Print(id: p.uuidString, file: p, focus: .init(x: 0.5, y: 0.3)))
                     } else if let p = example(s.name) {
-                        Photo(print: p)
+                        CutOut(print: p, name: s.name, lively: lively)
                     } else {
-                        Text(s.name.prefix(1)).font(.pen(size * 0.8)).foregroundStyle(Color.ink)
+                        Text(s.name.prefix(1)).font(.pen(size * 0.8)).foregroundStyle([.red, .blue].contains(Flip.Back.of(s.name)) ? Color.card : Color.ink)
                     }
                 }.frame(width: size - edge * 2, height: h - edge * 2).clipped().padding(edge).background(Color.card).shadow(
                     color: .ink.opacity(0.25), radius: 2, y: 1)
@@ -274,5 +282,48 @@ struct FaceFlow: View {
         #if DEBUG
             .onAppear { if Camera.testScreen == "picture" { show = true } }
         #endif
+    }
+}
+
+/// The people in the example photos, cut out the same way you are.
+private struct CutOut: View {
+    let print: Print
+    let name: String
+    let lively: Bool
+    @MainActor static var done: [String: CGImage] = [:]
+    @State private var image: CGImage?
+    @Environment(\.still) private var still
+    @Environment(\.accessibilityReduceMotion) private var calm
+    var body: some View {
+        ZStack {
+            if let i = image ?? Self.done[print.id] {
+                TimelineView(.animation(minimumInterval: 0.12, paused: !lively || still || calm)) { t in
+                    Image(decorative: i, scale: 1).resizable().scaledToFill().rotationEffect(
+                        .degrees(lively && !still && !calm ? Flip.rock(t.date.timeIntervalSinceReferenceDate + Double(name.count)) : 0), anchor: .bottom)
+                }.background(Flip.Back.of(name).color)
+            } else {
+                Photo(print: print)
+            }
+        }.task {
+            guard Self.done[print.id] == nil, let a = print.asset else { return }
+            let i = await Task.detached(priority: .utility) { () -> CGImage? in
+                guard let u = UIImage(named: a), let f = PostScreen.faces(u).max(by: { $0.width < $1.width }) else { return nil }
+                let r = CGRect(x: f.minX * u.size.width, y: f.minY * u.size.height, width: f.width * u.size.width, height: f.height * u.size.height)
+                guard let c = Scissors.crop(u, around: r), let s = Scissors.cut([c]) else { return nil }
+                return Flip.frames(s.cut, count: 1, small: false)?.first
+            }.value
+            if let i { Self.done[print.id] = i; withAnimation { image = i } }
+        }
+    }
+}
+/// Your face, small enough for the tab bar.
+@MainActor enum TabFace {
+    private static var last: (UUID, UIImage)?
+    static func image(_ s: Store) -> UIImage? {
+        guard let f = s.data.flip, let id = f.file else { return nil }; if let l = last, l.0 == id { return l.1 }
+        guard let g = Reels.load(f, small: true, s).first else { return nil }
+        let u = UIGraphicsImageRenderer(size: CGSize(width: 27, height: 31)).image { _ in UIImage(cgImage: g).draw(in: CGRect(x: 0, y: -2, width: 27, height: 33.75)) }
+            .withRenderingMode(.alwaysOriginal)
+        last = (id, u); return u
     }
 }

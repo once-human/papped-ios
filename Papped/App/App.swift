@@ -95,6 +95,7 @@ struct Root: View {
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
                 nearby.desk = store; store.dropOld(); online.attach(store)
+                store.tell = { id, t in if store.data.shy != true { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
             }
             .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight() } }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
@@ -179,7 +180,13 @@ struct Root: View {
                 Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
             }.badge(store.unreadChats + online.asks.count)
             Tab("Post", systemImage: "plus.app", value: Router.Tab.make) { Stack(tab: .make, nearby: nearby) { PostScreen() } }
-            Tab("You", systemImage: "person.crop.circle", value: Router.Tab.you) { Stack(tab: .you, nearby: nearby) { YouScreen() } }
+            Tab(value: Router.Tab.you) {
+                Stack(tab: .you, nearby: nearby) { YouScreen() }
+            } label: {
+                Label { Text("You") } icon: {
+                    if let f = TabFace.image(store) { Image(uiImage: f) } else { Image(systemName: "person.crop.circle") }
+                }
+            }
                 .badge(store.waiting.count)
             Tab("Camera", systemImage: "camera.fill", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
         }
@@ -309,10 +316,16 @@ struct Root: View {
                     pap: p.id, byID: m.id, by: "Meera", text: "I have sand in places I didn't know I had",
                     date: .now.addingTimeInterval(-300)),
                 Remark(pap: p.id, byID: store.identity.id, by: "Riya", text: "worth it", date: .now.addingTimeInterval(-200)),
+                Remark(pap: p.id, byID: k.id, by: "Kabir", text: "🔥", date: .now.addingTimeInterval(-190)),
+                Remark(pap: p.id, byID: store.identity.id, by: "Riya", text: "😭", date: .now.addingTimeInterval(-100)),
             ]
             switch go {
             case "chat": router.tab = .people; router.go(.chat(t.id))
-            case "chat2": router.tab = .people; router.go(.chat(m.id))
+            case "alone": store.data.friends = []; store.data.paps = []; store.data.chats = nil; Camera.testScreen = "at-around"
+            case "alone2": store.data.friends = []; store.data.chats = nil; router.tab = .people
+            case "alone3": store.data.friends = []; store.data.chats = nil; router.tab = .people; router.go(.chat("example"))
+            case "around": Camera.testScreen = "at-around"; store.present[m.id] = Presence(until: .distantFuture, typing: true)
+            case "chat2": store.present[m.id] = Presence(until: .distantFuture, typing: true); router.tab = .people; router.go(.chat(m.id))
             case "hold": Camera.testScreen = "hold"; router.tab = .people; router.go(.chat(m.id))
             case "friends": router.tab = .people
             case "talk": router.go(.pap(p))
@@ -390,7 +403,7 @@ struct Root: View {
             case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
             case "make", "make0", "cover", "picker": router.tab = .make; router.go(.make)
             case "post": router.tab = .make
-            case "compose", "chat", "chat2", "hold", "friends", "asked", "talk", "add", "invite", "you3", "you4", "friend2", "set2",
+            case "compose", "alone", "alone2", "alone3", "around", "chat", "chat2", "hold", "friends", "asked", "talk", "add", "invite", "you3", "you4", "friend2", "set2",
                 "mypic", "home2", "picture":
                 social(go)
             case "story": router.tab = .make; router.go(.make); if let s = store.draft.stories.first { router.go(.story(s.id)) }
