@@ -200,7 +200,6 @@ struct CameraScreen: View {
     var develop: ([Shot]) -> Void
     var cancel: () -> Void
     var openLast: (Shot) -> Void = { _ in }
-    @StateObject private var place = Whereabouts()
     @State private var last: Shot?
     @State private var who: String?
     @State private var lens = 0.0
@@ -285,9 +284,7 @@ struct CameraScreen: View {
         }
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
         .onChange(of: camera.mono) { _, v in store.data.mono = v }.onChange(of: camera.flash) { _, v in store.data.flash = v }
-        .onDisappear { place.stop() }
         .onAppear {
-            if event?.isReal == true { place.start() }
             camera.mono = store.data.mono ?? false; camera.flash = store.data.flash ?? true;
             if who == nil { who = event != nil ? Event.night : store.lookouts.last(where: store.names.contains) ?? store.names.first }
         }
@@ -453,7 +450,6 @@ struct CameraScreen: View {
             else {
                 busy = false; failed = true; return
             }
-            if event?.isReal == true, let p = place.here { store.locate(s.id, p.latitude, p.longitude) }
             // The frame isn't shown. It winds on, still undeveloped.
             wind = 0
             withAnimation(calm ? .easeInOut(duration: 0.2) : .wind) { wind = 1 }
