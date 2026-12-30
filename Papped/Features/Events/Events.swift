@@ -137,7 +137,7 @@ struct EventScreen: View {
                 VStack(spacing: 10) {
                     Text(now?.at.clock ?? " ").font(.fig(scrubbing ? 40 : 21)).tracking(scrubbing ? -1.6 : -0.4).monospacedDigit()
                         .contentTransition(.numericText()).foregroundStyle(.white)
-                        .padding(.horizontal, scrubbing ? 24 : 16).frame(height: scrubbing ? 66 : 44).glassEffect(.regular, in: .capsule)
+                        .padding(.horizontal, scrubbing ? 24 : 16).frame(height: scrubbing ? 66 : 44).glassEffect(.clear, in: .capsule)
                         .opacity(now == nil ? 0 : 1).padding(.top, -48).accessibilityHidden(now == nil)
                     Spacer()
                     if !e.frames.isEmpty { Strip(event: e, at: $at, scrubbing: $scrubbing) }
