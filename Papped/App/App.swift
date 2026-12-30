@@ -68,6 +68,8 @@ struct Root: View {
                 #if DEBUG
                     openForTest()
                     if ProcessInfo.processInfo.arguments.contains("-tour") { tour() }
+                    // The real camera, not the stand-in photos.
+                    if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
                 let s = store
                 nearby.me = { (s.data.me ?? "", s.data.name) }; nearby.isFriend = s.isFriend; nearby.isBlocked = s.isBlocked;
