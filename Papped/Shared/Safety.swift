@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Something a person flagged. Kept on this phone until there's a server to send it to.
+/// Something a person flagged. Kept on this phone.
 struct Report: Codable, Hashable, Identifiable {
     enum Reason: String, Codable, CaseIterable {
         case fake, consent, sexual, hate, minor

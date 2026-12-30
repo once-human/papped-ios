@@ -53,7 +53,7 @@ struct Root: View {
             if store.data.joined {
                 tabs.transition(.opacity)
             } else {
-                SignUp(start: ["phone": .phone, "code": .code, "pass": .pass][Camera.isTest ? Camera.testScreen ?? "" : ""] ?? .welcome) {
+                SignUp(start: ["pass": .pass][Camera.isTest ? Camera.testScreen ?? "" : ""] ?? .welcome) {
                     n, adult in
                     withAnimation(.easeInOut(duration: 0.8)) {
                         store.data.name = n; store.data.adult = adult; store.data.joined = true; store.seed(); store.setNight()
@@ -202,7 +202,7 @@ struct Root: View {
             }
             if go.hasPrefix("ex-") { store.data.shots = []; store.data.draft = nil; store.seed() }
             switch go {
-            case "join", "phone", "code", "pass": store.data.joined = false
+            case "join", "pass": store.data.joined = false
             case "real": router.tab = .you; router.go(.real)
             case "camera": router.capture = .camera(nil)
             case "event", "event2", "event3", "eventend", "eventadd", "eventsoon", "eventover", "frame", "eventcam":
