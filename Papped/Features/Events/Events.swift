@@ -386,8 +386,8 @@ struct PersonScreen: View {
                         ).padding(.top, 24)
                     Text(
                         on
-                            ? "They're in People. Find them, and add each other."
-                            : "You add each other in person, so you both know it's real."
+                            ? "They're in Friends, under On the lookout."
+                            : "Nobody is added without saying yes."
                     )
                     .font(.fig(16, .regular)).foregroundStyle(Color.soft).padding(.top, 10)
                     ForEach(shot, id: \.0.id) { e, frames in
