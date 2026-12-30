@@ -295,7 +295,9 @@ struct FrameScreen: View {
                             Button {
                                 router.go(.person(f.by))
                             } label: {
-                                Text("by \(f.by)").font(.pen(40)).lineLimit(1).underline()
+                                HStack(spacing: 10) {
+                                    FaceStamp(.name(f.by), size: 40); Text("by \(f.by)").font(.pen(40)).lineLimit(1).underline()
+                                }
                             }.buttonStyle(.plain).accessibilityHint("See what else they shot")
                         } else {
                             Text("by you").font(.pen(40))

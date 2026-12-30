@@ -41,7 +41,17 @@ struct PapScreen: View {
         } glass: {
             EmptyView()
         }
-        .safeAreaInset(edge: .bottom) { if pap.asset == nil { box } }
+        .safeAreaBar(edge: .bottom) {
+            if pap.asset == nil {
+                box.background {
+                    LinearGradient(
+                        stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper, location: 0.35)], startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
+                }
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let friend {
@@ -132,7 +142,10 @@ struct PapScreen: View {
     private var heading: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(mine ? "You" : pap.who).font(.fig(50)).tracking(-2.2).lineLimit(1).minimumScaleFactor(0.6)
+                HStack(spacing: 12) {
+                    FaceStamp(pap, store, size: 56);
+                    Text(mine ? "You" : pap.who).font(.fig(50)).tracking(-2.2).lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Text("\(pap.how) \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 6)
@@ -180,12 +193,15 @@ struct PapScreen: View {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(all) { r in
                     let own = r.byID == store.identity.id
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(own ? "You" : r.by).font(.fig(17, .semibold));
-                            Text(r.date.formatted(.relative(presentation: .named))).font(.fig(13, .regular)).foregroundStyle(Color.soft)
+                    HStack(alignment: .top, spacing: 12) {
+                        FaceStamp(own ? .me : store.friends.first { $0.id == r.byID }.map(FaceStamp.Who.friend) ?? .name(r.by), size: 40);
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(own ? "You" : r.by).font(.fig(17, .semibold));
+                                Text(r.date.formatted(.relative(presentation: .named))).font(.fig(13, .regular)).foregroundStyle(Color.soft)
+                            }
+                            Text(r.text).font(.fig(18, .regular))
                         }
-                        Text(r.text).font(.fig(18, .regular))
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).transition(.opacity)
                         .contextMenu {
                             if own || mine {

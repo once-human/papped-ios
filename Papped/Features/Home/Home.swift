@@ -159,7 +159,10 @@ struct NameCard: View {
     var body: some View {
         if let p = store.pap(ask.pap) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Is this you?").font(.fig(50)).tracking(-2)
+                HStack {
+                    Text("Is this you?").font(.fig(50)).tracking(-2).minimumScaleFactor(0.7).lineLimit(1); Spacer();
+                    FaceStamp(p, store, size: 56)
+                }
                 Text(
                     ask.sig == nil
                         ? "A friend thinks you're in \(p.who)'s photo."
@@ -229,7 +232,10 @@ struct PapCard: View {
     private func words(_ ink: Color) -> some View {
         HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+                HStack(spacing: 10) {
+                    FaceStamp(pap, store, size: 44);
+                    Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
                 if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
                 PapFacts(pap: pap, ink: ink)
@@ -283,7 +289,9 @@ struct Envelope: View {
             )
             .rotationEffect(.degrees(up ? 3.5 : 0)).offset(y: up ? -172 : -40)
             VStack(spacing: 6) {
-                Text("\(shot.by) papped you").font(.pen(56)).lineLimit(1).minimumScaleFactor(0.6)
+                HStack(spacing: 12) {
+                    FaceStamp(.name(shot.by), size: 58); Text("\(shot.by) papped you").font(.pen(56)).lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Text(shot.date.spoken).font(.pen(34))
                 Button {
                     withAnimation(.easeIn(duration: 0.42)) { flood = true };

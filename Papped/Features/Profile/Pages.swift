@@ -147,6 +147,7 @@ struct PhotoScreen: View {
 
 /// One picture, a name in red. Yours and your friends' look the same.
 struct ProfileCover: View {
+    @Environment(Store.self) private var store
     @Environment(\.screen) private var screen
     @Environment(\.still) private var still
     let title: String
@@ -156,6 +157,7 @@ struct ProfileCover: View {
     /// The photo from their face check, so you always know who you're looking at.
     var live: UUID?
     var faced: Date?
+    var face: FaceStamp.Who?
     var papped: Int?
     var caught: Int?
     var body: some View {
@@ -182,9 +184,19 @@ struct ProfileCover: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(line).font(.fig(44)).tracking(-1.6).lineSpacing(-6);
                         Text(sub).font(.fig(17)).lineLimit(1).minimumScaleFactor(0.7)
+                        if let flip {
+                            Text(
+                                flip.live
+                                    ? "Filmed live"
+                                        + (faced.map { ", " + $0.formatted(.dateTime.month(.abbreviated).year(.twoDigits)) } ?? "")
+                                    : "From a photo"
+                            ).font(.pen(24))
+                        }
                     }
                     Spacer(minLength: 10)
-                    if let live {
+                    if let face, flip != nil {
+                        FaceStamp(face, size: 128, lively: true).rotationEffect(.degrees(2))
+                    } else if let live {
                         VStack(spacing: 0) {
                             Photo(print: Print(id: live.uuidString, file: live, focus: .init(x: 0.5, y: 0.35))).frame(width: 74, height: 92)
                             Text("live\(faced.map { ", " + $0.formatted(.dateTime.month(.abbreviated).year(.twoDigits)) } ?? "")").font(
@@ -205,6 +217,13 @@ struct ProfileCover: View {
             .foregroundStyle(photo == nil ? Color.ink : Color.card).padding(.horizontal, 20).padding(.bottom, 186).frame(
                 maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }.frame(width: screen.size.width, height: screen.size.height).clipped()
+    }
+    private var flip: Flip? {
+        switch face {
+        case .me: store.data.flip;
+        case .friend(let f): f.flip;
+        default: nil
+        }
     }
     private func stat(_ n: Int, _ t: String, _ u: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -271,7 +290,7 @@ struct YouScreen: View {
             title: store.data.name, photo: t.map(store.print) ?? store.own.first?.pic.print(),
             line: t.map { "Caught,\nby \($0.by)." } ?? (store.own.isEmpty ? "Nobody has\nthe pictures." : "In your\nown words."),
             sub: store.data.username.map { "@\($0)" } ?? t?.date.spoken.capitalizedFirst ?? "Yet.", live: store.data.portrait,
-            faced: store.data.faced, papped: store.pappedBy, caught: store.caught)
+            faced: store.data.faced, face: .me, papped: store.pappedBy, caught: store.caught)
     }
     private var unfinished: some View {
         let lost = online.me?.lost == true, face = store.data.username != nil && online.me?.phone != false
@@ -372,6 +391,31 @@ struct Scribble: Shape {
 }
 
 /// Everything here does something. If a switch can't work yet, it isn't shown.
+/// Changes your picture. Friends get the new one when you leave.
+struct PictureScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @State private var was: Flip?
+    var body: some View {
+        Page {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 34)
+                    PictureEditor { router.checking = true }
+                    Text("Friends see this next to your name. People who aren't friends yet see the photo from your face check.").font(
+                        .fig(16, .regular)
+                    )
+                    .foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(30)
+                }.frame(maxWidth: .infinity)
+            }.scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+        } glass: {
+            EmptyView()
+        }
+        .onAppear { was = store.data.flip }
+        .onDisappear { if was != store.data.flip { store.announce(faces: true) } }
+    }
+}
+
 struct SettingsScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
@@ -415,19 +459,17 @@ struct SettingsScreen: View {
     @ViewBuilder private var you: some View {
         Section {
             HStack(spacing: 14) {
-                Group {
-                    if let t = store.top {
-                        Photo(print: store.print(t))
-                    } else {
-                        LinearGradient(colors: [.envelope, Color(red: 0.86, green: 0.55, blue: 0.12)], startPoint: .top, endPoint: .bottom)
-                    }
-                }.frame(width: 50, height: 62).padding(4).background(.white).shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                Button {
+                    router.go(.picture)
+                } label: {
+                    FaceStamp(.me, size: 66, lively: true)
+                }.buttonStyle(.plain).accessibilityLabel("Change your picture")
                 TextField("Your name", text: $name).font(.fig(26)).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(
                     .done
                 ).onSubmit(rename)
             }.padding(.vertical, 4)
         } footer: {
-            Text("This is the name your friends see.")
+            Text("The name and picture your friends see. Tap the picture to change it.")
         }
         Section {
             LabeledContent("Username") {
@@ -462,13 +504,20 @@ struct SettingsScreen: View {
         Section {
             Toggle("Friends nearby can find me", isOn: Binding(get: { store.data.hidden != true }, set: { store.data.hidden = !$0 }))
             Toggle("Carry things for friends", isOn: Binding(get: { store.carries }, set: { store.data.carries = $0 }))
+            Toggle(
+                "Suggest me in friends' photos",
+                isOn: Binding(
+                    get: { store.data.find == true },
+                    set: {
+                        store.data.find = $0; store.announce()
+                    }))
             Button("How we keep it real") { router.go(.real) }
             NavigationLink("Privacy") { PrivacyScreen() }
         } header: {
             Text("People and privacy")
         } footer: {
             Text(
-                "Nearby works with no internet: friends' phones pass things straight to each other. Carrying takes something sealed to somebody you both know. You can't open it."
+                "Nearby works with no internet: friends' phones pass things straight to each other. Carrying takes something sealed to somebody you both know. You can't open it. Suggesting means a friend's phone may ask \"Is this \(store.data.name)?\" when you're in their photo. It happens on their phone, and you still say yes before your name goes on."
             )
         }
     }
@@ -477,7 +526,7 @@ struct SettingsScreen: View {
             Section("Blocked") {
                 ForEach(store.blocked) { f in
                     HStack {
-                        Text(f.name); Spacer(); Button("Unblock") { withAnimation { store.unblock(f) } }
+                        FaceStamp(.name(f.name), size: 32); Text(f.name); Spacer(); Button("Unblock") { withAnimation { store.unblock(f) } }
                     }
                 }
             }
@@ -524,7 +573,11 @@ struct PrivacyScreen: View {
         ),
         (
             "Your face",
-            "The face check runs on this iPhone. It checks that a real person is there. It doesn't work out who you are, and the video isn't saved. We don't keep a map of anyone's face, and nobody can search for you with a photo."
+            "The face check runs on this iPhone. It checks that a real person is there, and it doesn't work out who you are. One photo from it goes on your profile, and the short film at the end becomes your moving picture. The rest isn't kept. When you change your picture, your phone checks it's still you. If you switch on suggestions, your friends' phones may ask \"Is this them?\" about their own photos. That happens on their phones, and we never get it. We keep no map of anyone's face, and nobody can search for you with a photo."
+        ),
+        (
+            "Camera and gallery",
+            "The camera is for photos, the face check and your moving picture. If you allow it, Papped shows your whole gallery so choosing is easier. Looking happens on your phone, and only photos you post or send leave it."
         ),
         (
             "Your name on photos",
@@ -532,7 +585,7 @@ struct PrivacyScreen: View {
         ),
         (
             "How long things are kept",
-            "Chats stay online, locked, for 30 days after they arrive, so a new iPhone can catch up. They stay on your phones until you clear them. Posts stay until you delete them."
+            "Chats stay online, locked, for 30 days after they arrive, so a new iPhone can catch up. They stay on your phones until you clear them, and unsending takes a message off both phones. Posts stay until you delete them."
         ),
         (
             "If you lose your iPhone",

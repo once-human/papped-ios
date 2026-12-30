@@ -11,6 +11,7 @@ import WidgetKit
 /// Every place a tab can push to.
 enum Route: Hashable {
     case chat(String), compose, make, read(UUID), photo(Print), sheet(String, [Pic]), friend(String), pap(Pap), person(String), settings,
+        picture,
         real, story(UUID), event(
             String), frame(
             String, String)
@@ -72,7 +73,8 @@ struct Root: View {
                 tabs.transition(.opacity)
             } else {
                 SignUp(
-                    start: ["phone": .phone, "pass": .name, "face": .face, "line": .line][Camera.isTest ? Camera.testScreen ?? "" : ""]
+                    start: ["phone": .phone, "pass": .name, "face": .face, "picture": .face, "line": .line][
+                        Camera.isTest ? Camera.testScreen ?? "" : ""]
                         ?? .welcome
                 ) { guest in
                     withAnimation(.easeInOut(duration: 0.8)) {
@@ -134,16 +136,14 @@ struct Root: View {
     private var recheck: some View {
         ZStack(alignment: .topLeading) {
             Color.paper.ignoresSafeArea();
-            FaceCheckScreen { u in
-                store.setPortrait(u); Task { try? await online.sendPortrait() }; router.checking = false
-            }.padding(.top, 60)
+            FaceFlow { router.checking = false }.padding(.top, 60)
             Paper().ignoresSafeArea()
             Button {
                 router.checking = false
             } label: {
                 Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28)
             }.buttonStyle(.glass).padding(.horizontal, 16).accessibilityLabel("Close")
-        }.environment(store).environment(\.screen, screen)
+        }.environment(store).environment(online).environment(\.screen, screen)
     }
     private var wantsOnline: Bool { phase == .active && store.data.joined && !Camera.isTest && online.exists }
     /// Puts the latest photos of friends where the Home Screen widget can see them.
@@ -243,8 +243,20 @@ struct Root: View {
         private func friendForTest() -> String {
             let i = Identity(); store.befriend(i.card, "Tara"); return i.id
         }
+        /// A moving picture made from a still one, by rocking it from side to side. Made once, because cutting takes a moment.
+        private static var reels: [String: (cut: Data, room: Data)] = [:]
+        static func reel(_ a: String) -> (cut: Data, room: Data)? {
+            if let r = reels[a] { return r }
+            guard let u = UIImage(named: a), let f = PostScreen.faces(u).max(by: { $0.width < $1.width }) else { return nil }
+            let r = CGRect(
+                x: f.minX * u.size.width, y: f.minY * u.size.height, width: f.width * u.size.width, height: f.height * u.size.height)
+            let s = Scissors.cut(
+                (0..<Flip.most).compactMap { i in Scissors.crop(u, around: r.offsetBy(dx: r.width * 0.1 * sin(Double(i) / 2.5), dy: 0)) })
+            reels[a] = s; return s
+        }
         /// Friends, chats, posts and requests, all made up.
         private func social(_ go: String) {
+            let flips = ["Kabir": Self.reel("redcup"), "Meera": Self.reel("saree")].compactMapValues { $0 }
             func friend(_ n: String, _ face: String) -> Friend {
                 let i = Identity(); store.befriend(i.card, n); let f = store.friends.last!
                 store.newArrival(
@@ -252,11 +264,14 @@ struct Root: View {
                         kind: .me,
                         facts: Facts(
                             name: n, username: n.lowercased(), papped: 7, caught: 4,
-                            portrait: UIImage(named: face)?.jpegData(compressionQuality: 0.8), faced: .now)), from: f)
+                            portrait: UIImage(named: face)?.jpegData(compressionQuality: 0.8), faced: .now, faces: true,
+                            sheet: flips[n]?.cut,
+                            flip: flips[n].map { _ in Flip(back: n == "Meera" ? .pink : .blue, live: true) }, find: true)), from: f)
                 return store.friends.last!
             }
             let t = friend("Tara", "blue"), k = friend("Kabir", "redcup"), m = friend("Meera", "saree")
-            if let p = UIImage(named: "blue") { store.setPortrait(p) }; store.data.username = "riya"
+            if let p = UIImage(named: "seaside") { store.setPortrait(p) }; store.data.username = "riya"
+            if let r = Self.reel("seaside") { store.setFlip(r, count: Flip.most, live: true) }
             func pap(_ f: Friend, _ a: [String], _ words: String, _ taken: Bool) -> Pap {
                 let ids = a.map { _ in UUID() },
                     p = Pap(
@@ -272,12 +287,22 @@ struct Root: View {
                 return store.pap(p.id) ?? p
             }
             let p = pap(t, ["seaside", "hills"], "Last one before the trains start again.", true)
+            func lively() -> [Message] {
+                var a = Message(text: "who took this", date: .now.addingTimeInterval(-900), mine: false); a.marks = ["me": "😂"]
+                var b = Message(text: "", date: .now.addingTimeInterval(-860), mine: true); b.file = UUID()
+                if let u = UIImage(named: "trees"), let (v, d) = Negative.save(u, side: 1200) { _ = store.write(d, b.file!, v) };
+                b.marks = ["them": "🔥", "me": "👀"]
+                var c = Message(text: "me. obviously", date: .now.addingTimeInterval(-800), mine: true); c.reply = a.id; c.edited = true
+                var e = Message(text: "", date: .now.addingTimeInterval(-500), mine: false); e.file = UUID()
+                if let d = flips["Meera"]?.cut { _ = store.write(d, e.file!); e.flip = Flip(cut: e.file, back: .none) }
+                return [a, b, c, e, Message(text: "🔥🔥", date: .now.addingTimeInterval(-400), mine: true)]
+            }
             store.data.chats = [
                 t.id: [
                     Message(text: "are you still at the beach", date: .now.addingTimeInterval(-700), mine: false),
                     Message(text: "yes and I'm not leaving", date: .now.addingTimeInterval(-640), mine: true, pap: p.id),
                     Message(text: "save me a chair", date: .now.addingTimeInterval(-60), mine: false),
-                ], k.id: [Message(text: "Sunday?", date: .now.addingTimeInterval(-7200), mine: true)],
+                ], m.id: lively(), k.id: [Message(text: "Sunday?", date: .now.addingTimeInterval(-7200), mine: true)],
             ]
             store.data.remarks = [
                 Remark(
@@ -287,6 +312,8 @@ struct Root: View {
             ]
             switch go {
             case "chat": router.tab = .people; router.go(.chat(t.id))
+            case "chat2": router.tab = .people; router.go(.chat(m.id))
+            case "hold": Camera.testScreen = "hold"; router.tab = .people; router.go(.chat(m.id))
             case "friends": router.tab = .people
             case "talk": router.go(.pap(p))
             case "asked": store.data.asks = [Ask(pap: p.id, from: t.id, sig: Data([1]))]; Camera.testScreen = "at-ask"
@@ -300,6 +327,12 @@ struct Root: View {
                 if let u = UIImage(named: "trees") { store.share([(u, true)], text: "Hands up", with: []) };
                 if let u = UIImage(named: "thali") { store.share([(u, false), (u, false)], text: "Lunch", with: []) }; router.tab = .you;
                 Camera.testScreen = "you2"
+            case "you4": router.tab = .you
+            case "friend2": router.tab = .people; router.go(.friend(k.id))
+            case "set2": router.tab = .you; router.go(.settings)
+            case "mypic": router.tab = .you; router.go(.picture)
+            case "home2": Camera.testScreen = "at-1"
+            case "picture": store.data.joined = false
             default:
                 router.tab = .make; let u = UIImage(named: "saree")!, v = UIImage(named: "thali")!
                 router.picks = [Pick(id: "a", image: u, taken: true, faces: PostScreen.faces(u)), Pick(id: "b", image: v, taken: false)];
@@ -357,7 +390,9 @@ struct Root: View {
             case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
             case "make", "make0", "cover", "picker": router.tab = .make; router.go(.make)
             case "post": router.tab = .make
-            case "compose", "chat", "friends", "asked", "talk", "add", "invite", "you3": social(go)
+            case "compose", "chat", "chat2", "hold", "friends", "asked", "talk", "add", "invite", "you3", "you4", "friend2", "set2",
+                "mypic", "home2", "picture":
+                social(go)
             case "story": router.tab = .make; router.go(.make); if let s = store.draft.stories.first { router.go(.story(s.id)) }
             case "photo": if let s = store.printed.first { router.go(.photo(store.print(s))) }
             case "sheet": router.go(.sheet("What we ate", Article.example.stories[1].pics))
@@ -395,6 +430,7 @@ struct Stack<C: View>: View {
                     case .pap(let p): PapScreen(pap: p).zoomTo("pap-" + p.id.uuidString)
                     case .person(let n): PersonScreen(name: n)
                     case .settings: SettingsScreen()
+                    case .picture: PictureScreen()
                     case .real: RealScreen()
                     case .event(let id): EventScreen(id: id).zoomTo("event-" + id)
                     case .frame(let e, let f): FrameScreen(event: e, id: f).zoomTo(f)
