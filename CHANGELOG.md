@@ -2,11 +2,17 @@
 
 ## Unreleased
 
+- Profile pictures are cut cleanly, hair and all, and lean out of a small Polaroid. Or just your letter, in pen.
+- Filming a new picture no longer sends you back to the start. The face check copes with how you hold the phone, and shows how close you are.
+- Make as many stickers as you like, from a photo, the camera or your handwriting.
+- React with any emoji, or your own face. On photos, faces stick to the edge.
+- See who's typing, and what everyone's up to on Home.
+- Example people who post, react and answer, so everything can be tried. Nothing sent to them leaves the phone.
 - Chat: react, reply, change your words, unsend, copy, share, and send something on to another friend.
 - Photos in chat, and your own moving picture as a sticker.
 - Browse your whole gallery and its albums inside Papped, if you allow it.
 - Keep up to eight pictures of yourself. Filming a new one is a 3-2-1 countdown.
-- Moving profile pictures: a short film of you, cut out like paper, on a colour, on nothing, or with the real background.
+- Moving profile pictures: a short film of you, on a colour or as it was filmed.
 - Pictures next to names everywhere: feed, comments, chat, friends, events and settings.
 - The face check asks for more, in a random order, and looks for the screen's colours on your face.
 - A new profile picture has to be the same person who did the face check.

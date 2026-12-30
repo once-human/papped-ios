@@ -42,13 +42,13 @@ struct PapScreen: View {
             EmptyView()
         }
         .safeAreaBar(edge: .bottom) {
-                box.background {
-                    LinearGradient(
-                        stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper, location: 0.35)], startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
-                }
+            box.background {
+                LinearGradient(
+                    stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper, location: 0.35)], startPoint: .top,
+                    endPoint: .bottom
+                )
+                .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
+            }
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
@@ -65,7 +65,7 @@ struct PapScreen: View {
             Button(mine ? "Delete it" : "Hide it", role: .destructive) { gone() }
         }
         .confirmationDialog("Who is it? Only they'll be told.", isPresented: $telling, titleVisibility: .visible) {
-            ForEach(store.friends.filter { $0.id != pap.owner && $0.card != nil }.prefix(12)) { f in Button(f.name) { store.nudge(f, pap) }
+            ForEach(store.friends.filter { $0.id != pap.owner && $0.reachable }.prefix(12)) { f in Button(f.name) { store.nudge(f, pap) }
             }
         }
         .alert("Change the words", isPresented: $editing) {
@@ -221,7 +221,7 @@ struct PapScreen: View {
             TextField("Say something", text: $text, axis: .vertical).lineLimit(1...4).focused($typing).font(.fig(17)).padding(
                 .horizontal, 18
             ).padding(.vertical, 12).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
-            if !mine, let friend, friend.card != nil, !text.trimmed.isEmpty {
+            if !mine, let friend, friend.reachable, !text.trimmed.isEmpty {
                 Button {
                     store.say(text, to: friend.id, about: pap.id); text = ""; typing = false; router.go(.chat(friend.id))
                 } label: {

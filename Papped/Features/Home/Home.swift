@@ -82,7 +82,9 @@ struct HomeScreen: View {
         return Button {
             router.go(.pap(p))
         } label: {
-            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst).overlay(alignment: .bottomTrailing) { StuckOn(pap: p, size: 60).padding(.trailing, 22).padding(.bottom, 118) }
+            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst).overlay(alignment: .bottomTrailing) {
+                StuckOn(pap: p, size: 60).padding(.trailing, 22).padding(.bottom, 118)
+            }
         }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
     }
     private var empty: some View {
@@ -229,19 +231,21 @@ struct PapCard: View {
             .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 52).padding(.leading, 14).offset(y: 20) }.zIndex(1)
     }
     private func words(_ ink: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) { HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    FaceStamp(pap, store, size: 44);
-                    Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        FaceStamp(pap, store, size: 44);
+                        Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+                    if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
+                    PapFacts(pap: pap, ink: ink)
                 }
-                Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
-                if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
-                PapFacts(pap: pap, ink: ink)
-            }
-            Spacer(minLength: 4)
-            if !store.isMine(pap) { StickButton(pap: pap, ink: ink); CircleButton(pap: pap, ink: ink) }
-        }.padding(.top, store.stuck(on: pap).isEmpty ? 10 : 30).zIndex(1); Chatter(pap: pap, ink: ink) }.foregroundStyle(ink)
+                Spacer(minLength: 4)
+                if !store.isMine(pap) { StickButton(pap: pap, ink: ink); CircleButton(pap: pap, ink: ink) }
+            }.padding(.top, store.stuck(on: pap).isEmpty ? 10 : 30).zIndex(1); Chatter(pap: pap, ink: ink)
+        }.foregroundStyle(ink)
     }
 }
 

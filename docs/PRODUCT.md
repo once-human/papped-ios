@@ -9,7 +9,8 @@ Papped is meant to replace Instagram, not sit beside it. People should be easy t
 - Post your own photos, or let friends post you.
 - Your name goes on nothing without your yes.
 - We never guess who a stranger is from a photo, and keep no map of anyone's face. Friends can be suggested, if they turned it on, and it's always a question.
-- Your picture is a short film of you, cut out like paper. Or a photo. Either way it has to be you.
+- Your picture is a short film of you, leaning out of a small Polaroid. Or a photo of you. Or just your letter.
+- Example people are ordinary friends with no key (`Model/Cast.swift`). They come once, can be switched off in Settings, and are never backed up.
 - "Papped by" counts different people whose photo of you you agreed to. It sits on your profile and never nudges.
 
 ## What brings people back
