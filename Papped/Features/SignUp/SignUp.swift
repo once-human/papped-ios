@@ -12,6 +12,8 @@ struct SignUp: View {
     var close: (() -> Void)?
     /// Called once everything's in place. True when they only want to look around.
     var done: (Bool) -> Void
+    /// The face check is over and their picture is on screen.
+    @State private var pictured = false
     @State private var step = Step.welcome
     @State private var name = ""
     @State private var username = ""
@@ -35,9 +37,7 @@ struct SignUp: View {
                 case .phone: phone.transition(.opacity)
                 case .name: pass.transition(.opacity)
                 case .face:
-                    FaceCheckScreen { u in
-                        store.setPortrait(u); Task { try? await online.sendPortrait() }; next()
-                    }.padding(.top, screen.top + 40).transition(.opacity)
+                    FaceFlow(showing: $pictured) { next() }.padding(.top, screen.top + 26).transition(.opacity)
                 case .line: queue.transition(.opacity)
                 case .back:
                     page("Welcome\nback.", "Your key came back from your iCloud Keychain. Your photos, friends and chats are on their way.")
@@ -206,7 +206,7 @@ struct SignUp: View {
                     big("Carry on") { go(.name) }
                 }
             case .name: big("Next", !name.trimmed.isEmpty && username.count >= 3 && adult && free != false) { keep() }
-            case .face: if !FaceCheck.works || Camera.isTest || !online.exists { quiet("Do this later") { next() } }
+            case .face: if !pictured, !FaceCheck.works || Camera.isTest || !online.exists { quiet("Do this later") { next() } }
             case .line: big("Use the code", !place.trimmed.isEmpty) { enter() }
             case .back: if trouble != nil { big("Try again") { restore() } }
             }
