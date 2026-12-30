@@ -10,7 +10,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     @Published var mono = false
     /// As people say it: 0.5, 1, 2.
     @Published var zoom = 1.0
-    @Published var wide = false
+    @Published var lenses = isTest ? [0.5, 1, 2] : [1, 2]
     private var one: CGFloat = 1
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
@@ -48,21 +48,32 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     /// Back camera only. There is no way to turn it on yourself.
     private func configure() {
         guard
-            let d = AVCaptureDevice.default(.builtInDualWideCamera, for: .video, position: .back)
-                ?? .default(.builtInWideAngleCamera, for: .video, position: .back), let i = try? AVCaptureDeviceInput(device: d)
+            let d = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera], mediaType: .video,
+                position: .back
+            ).devices.first, let i = try? AVCaptureDeviceInput(device: d)
         else { return }
         session.beginConfiguration(); session.sessionPreset = .photo
         if session.canAddInput(i) { session.addInput(i) }
         if session.canAddOutput(output) { session.addOutput(output) }
         if let c = output.connection(with: .video), c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
         session.commitConfiguration(); configured = !session.inputs.isEmpty && !session.outputs.isEmpty
-        if let s = d.virtualDeviceSwitchOverVideoZoomFactors.first { one = CGFloat(truncating: s) }
+        one = 1 / d.displayVideoZoomFactorMultiplier
         if (try? d.lockForConfiguration()) != nil { d.videoZoomFactor = one; d.unlockForConfiguration() }
-        let w = one > 1; DispatchQueue.main.async { self.wide = w }
+        let l = Self.lenses(d); DispatchQueue.main.async { self.lenses = l }
+    }
+
+    /// The lenses this iPhone really has, as people say them: .5, 1, 2 on most, with 3, 4 or 5 on a Pro.
+    private static func lenses(_ d: AVCaptureDevice) -> [Double] {
+        let native =
+            [d.minAvailableVideoZoomFactor] + d.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+            + d.activeFormat.secondaryNativeResolutionZoomFactors
+        let said = native.map { (Double($0 * d.displayVideoZoomFactorMultiplier) * 10).rounded() / 10 }
+        return Set(said + [1, 2]).filter { $0 >= 0.5 }.sorted()
     }
 
     func zoom(_ z: Double, smooth: Bool = true) {
-        let z = min(6, max(wide ? 0.5 : 1, z)); zoom = z
+        let z = min(max(6, (lenses.last ?? 2) * 3), max(lenses.first ?? 1, z)); zoom = z
         queue.async { [self] in
             guard let d = (session.inputs.first as? AVCaptureDeviceInput)?.device, (try? d.lockForConfiguration()) != nil else { return }
             let f = min(d.maxAvailableVideoZoomFactor, max(d.minAvailableVideoZoomFactor, z * one))
@@ -237,7 +248,9 @@ struct CameraScreen: View {
                 Spacer(minLength: 0)
             }.frame(width: w, height: screen.size.height).background {
                 // The camera's body has the texture. The picture never does.
-                ZStack { Color(red: 0.07, green: 0.06, blue: 0.055); Paper() }.compositingGroup()
+                ZStack {
+                    Color(red: 0.07, green: 0.06, blue: 0.055); Paper()
+                }.compositingGroup()
             }.physical()
         } glass: {
             VStack(spacing: 0) {
@@ -367,16 +380,17 @@ struct CameraScreen: View {
     }
     private var lenses: some View {
         HStack(spacing: 2) {
-            ForEach(camera.wide || Camera.isTest ? [0.5, 1, 2] : [1, 2], id: \.self) { z in
-                let on =
-                    abs(camera.zoom - z) < 0.05 || (z == 1 && camera.zoom > 1.05 && camera.zoom < 1.95) || (z == 2 && camera.zoom > 2.05)
-                    || (z == 0.5 && camera.zoom < 0.95)
+            let current = camera.lenses.last { $0 <= camera.zoom + 0.05 } ?? camera.lenses.first
+            ForEach(camera.lenses, id: \.self) { z in
+                let on = z == current
                 Button {
                     camera.zoom(z)
                 } label: {
-                    Text(on ? "\(camera.zoom.formatted(.number.precision(.fractionLength(0...1))))x" : z == 0.5 ? ".5" : "\(Int(z))").font(
-                        .fig(15)
-                    ).monospacedDigit().foregroundStyle(on ? Color.envelope : .white).frame(width: 42, height: 38).contentShape(Rectangle())
+                    Text(on ? "\(camera.zoom.formatted(.number.precision(.fractionLength(0...1))))x" : z == 0.5 ? ".5" : z.formatted())
+                        .font(
+                            .fig(15)
+                        ).monospacedDigit().foregroundStyle(on ? Color.envelope : .white).frame(width: 42, height: 38).contentShape(
+                            Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(z.formatted()) times zoom")
             }
         }.padding(.horizontal, 4).glassEffect(.regular, in: .capsule)
