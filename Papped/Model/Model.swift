@@ -95,6 +95,10 @@ struct Letter: Codable, Hashable, Identifiable {
     enum Kind: String, Codable {
         case photo, pap, issue, circle
         case edit, ask, answer, nudge, gone, remark, chat, me
+        /// "I'm on a new phone. Send me your picture again."
+        case wave
+        /// A reaction, new words, or taking a message back.
+        case touch
         /// No longer sent. Kept so older saves still open.
         case reply
     }

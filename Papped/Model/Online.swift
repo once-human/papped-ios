@@ -178,7 +178,7 @@ import UIKit
                     try await s.call(
                         "POST", "/v1/box/\(f.id)/\(l.id.uuidString)", body, headers: ["x-door": door.base64EncodedString()], timeout: 180)
                     st.data.posted = (st.data.posted ?? [:]).merging([l.id.uuidString: .now]) { $1 }
-                    if n.kind == .chat { await copyToMyself(n, f.id) }
+                    if n.kind == .chat || n.kind == .touch { await copyToMyself(n, f.id) }
                 } catch Trouble.refused(let c, _) {
                     if c == 413 { stuck.insert(l.id); continue }
                     // They haven't added you back, aren't online yet, or their box is full. It still goes phone to phone.
@@ -230,6 +230,8 @@ import UIKit
     }
 
     // MARK: Receiving
+    /// While a new phone catches up, things arrive in any order. Changes to messages wait here until the messages are in.
+    private var later: [(note: Note, chat: String, mine: Bool)]?
     private func collect(_ list: [Waiting]) async throws {
         let (s, st, i) = try need()
         func card(_ id: String) -> Data? { id == i.id ? i.card : st.card(of: id) ?? st.data.pending?.first { $0.id == id }?.card }
@@ -240,9 +242,13 @@ import UIKit
             if let p = try? Wire.decode(Parcel.self, d), p.letter == w.letter, let (from, inside) = i.unwrap(p, card: card),
                 var n = try? Wire.decode(Note.self, inside), n.kind.isLetter, !st.isBlocked(from)
             {
-                n.letter = w.letter; if n.kind == .chat { reply["keep"] = true }
-                if from == i.id {
-                    if let m = n.message, let to = n.to { st.recall(m, to: to) }
+                n.letter = w.letter; if n.kind == .chat || n.kind == .touch { reply["keep"] = true }
+                if later != nil, n.kind == .touch {
+                    later?.append((n, from == i.id ? n.to ?? "" : from, from == i.id))
+                } else if from == i.id {
+                    if let to = n.to, st.isFriend(to) {
+                        if n.kind == .touch { st.touched(n, in: to, mine: true) } else { st.hear(n, in: to, mine: true) }
+                    }
                 } else {
                     // Only somebody holding their key could have written this, so they've said yes.
                     if let p = st.data.pending?.first(where: { $0.id == from }), !st.isFriend(from) { st.befriend(p.card, p.name) }
@@ -271,7 +277,9 @@ import UIKit
     private func backUp(now: Bool = false) async throws {
         let (s, st, i) = try need(); guard st.data.joined, now || -savedAt.timeIntervalSinceNow > 60 else { return }
         for x in st.data.shots where x.stage == .printed && x.example != true { _ = try await lend(x.id) }
-        for f in st.own.flatMap(\.files) + [st.data.portrait].compactMap({ $0 }) where st.raw(f) != nil { _ = try await lend(f) }
+        for f in st.own.flatMap(\.files) + ([st.data.portrait] + st.myFaces).compactMap({ $0 }) where st.raw(f) != nil {
+            _ = try await lend(f)
+        }
         var d = st.data; d.chats = nil; d.held = nil; d.taken = nil; d.shots = d.shots.filter { $0.stage == .printed && $0.example != true }
         d.mail = d.mail?.mapValues { $0.filter { $0.kind != .chat && $0.kind != .photo } }
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
@@ -291,12 +299,18 @@ import UIKit
         else { return false }
         v.joined = true; v.seeded = true; v.seen = nil; st.restore(v); doors = ""
         // A month of chats, both sides.
-        var after = ""
+        var after = ""; later = []; defer { later = nil }
         while true {
             let l = try await s.json([Waiting].self, "GET", "/v1/box?all=1" + (after.isEmpty ? "" : "&after=\(after)"), as: i)
             guard let end = l.last else { break }; try await collect(l); after = end.letter.uuidString
         }
-        try await fetchMissing(); return true
+        for t in (later ?? []).sorted(by: { ($0.note.date ?? .distantPast) < ($1.note.date ?? .distantPast) }) {
+            st.touched(t.note, in: t.chat, mine: t.mine)
+        }
+        try await fetchMissing()
+        // Friends' pictures aren't in the backup. Their phones send them again.
+        for f in st.friends where f.card != nil { st.post([Letter(kind: .wave, ref: UUID())], to: f.id) }
+        return true
     }
     /// Photos we know about but don't have, which only happens after moving to a new phone.
     private func fetchMissing() async throws {

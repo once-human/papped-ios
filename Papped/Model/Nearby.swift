@@ -38,7 +38,7 @@ struct Receipt: Codable, Hashable { var letter: UUID; var sig: Data }
 struct Note: Codable {
     enum Kind: String, Codable {
         case photo, pap, issue, circle, got, offer, know, carry, full, parcel, receipts
-        case edit, ask, answer, nudge, gone, remark, chat, me
+        case edit, ask, answer, nudge, gone, remark, chat, me, wave, touch
         /// Things people send each other. The rest is phones talking about how to deliver them.
         var isLetter: Bool { ![.got, .offer, .know, .carry, .full, .parcel, .receipts].contains(self) }
     }

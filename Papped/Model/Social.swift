@@ -13,6 +13,10 @@ struct Message: Codable, Hashable, Identifiable {
     var id = UUID(); var text: String; var date = Date(); var mine = true
     /// The photo it's about, if there is one.
     var pap: UUID?
+    /// A photo, or the sheet of a sticker, kept here under this name.
+    var file: UUID?, flip: Flip?
+    /// The message it answers, what each of you put on it, and whether the words were changed.
+    var reply: UUID?, marks: [String: String]?, edited: Bool?
 }
 /// A photo kept locked on the server: where it is, and the key that opens it.
 struct Blob: Codable, Hashable { var id: String; var key: Data }
@@ -25,6 +29,10 @@ struct Pending: Codable, Hashable, Identifiable {
 /// What friends see at the top of your profile.
 struct Facts: Codable, Hashable {
     var name: String; var username: String?; var papped: Int; var caught: Int; var portrait: Data?; var faced: Date?
+    /// The moving picture, and how it's shown. Pictures are only sent when they change, and `faces` says this is one of those times.
+    var faces: Bool?, sheet: Data?, flip: Flip?
+    /// Whether friends' phones may suggest them in photos. Off unless they turn it on.
+    var find: Bool?
 }
 
 /// How a photo is saved: big enough to look perfect on any phone, small enough to send, and without where it was taken.
@@ -155,14 +163,6 @@ extension Store {
         for f in isMine(p) ? friends.map(\.id) : p.owner.isEmpty ? [] : [p.owner] { post([Letter(kind: .gone, ref: r.id)], to: f) }
     }
     func chat(_ id: String) -> [Message] { data.chats?[id] ?? [] }
-    func say(_ text: String, to id: String, about: UUID? = nil) {
-        let t = String(text.trimmed.prefix(4000)); guard !t.isEmpty, isFriend(id) else { return }
-        let m = Message(text: t, pap: about); var d = data
-        d.chats = (d.chats ?? [:]).merging([id: [m]]) { $0 + $1 }
-        d.mail = (d.mail ?? [:]).merging([id: [Letter(kind: .chat, ref: m.id)]]) { $0 + $1 };
-        d.read = (d.read ?? [:]).merging([id: .now]) { $1 }
-        data = d
-    }
     func unread(_ id: String) -> Int { let r = data.read?[id] ?? .distantPast; return chat(id).filter { !$0.mine && $0.date > r }.count }
     var unreadChats: Int { friends.filter { unread($0.id) > 0 }.count }
     func saw(_ id: String) {
@@ -170,29 +170,34 @@ extension Store {
     }
     func isWaiting(_ m: Message, for id: String) -> Bool { waitingFor(id).contains { $0.ref == m.id } }
     func forgetChat(_ id: String) {
-        let gone = Set(chat(id).map(\.id)); var d = data; d.chats?[id] = nil; d.mail?[id]?.removeAll { gone.contains($0.ref) }; data = d
+        chatFiles(id).forEach(erase); let gone = Set(chat(id).map(\.id)); var d = data; d.chats?[id] = nil;
+        d.mail?[id]?.removeAll { gone.contains($0.ref) }; data = d
     }
 
     func post(_ l: [Letter], to id: String) { data.mail = (data.mail ?? [:]).merging([id: l]) { $0 + $1 } }
     /// Your name, number or face changed, so friends get the new one.
-    func announce() {
+    func announce(faces: Bool = false) {
         var d = data
         for f in friends where f.card != nil {
             let old = (d.mail?[f.id] ?? []).filter { $0.kind != .me || d.posted?[$0.id.uuidString] != nil }
-            d.mail = (d.mail ?? [:]).merging([f.id: old + [Letter(kind: .me, ref: UUID())]]) { $1 }
+            // A picture that hasn't left yet still has to go.
+            let was = (d.mail?[f.id] ?? []).contains { $0.kind == .me && $0.text == "faces" }
+            d.mail = (d.mail ?? [:]).merging([f.id: old + [Letter(kind: .me, ref: UUID(), text: faces || was ? "faces" : "")]]) { $1 }
         }
         data = d
     }
-    var facts: Facts {
-        Facts(
-            name: data.name, username: data.username, papped: pappedBy, caught: caught, portrait: data.portrait.flatMap(raw),
-            faced: data.faced)
+    func facts(faces: Bool) -> Facts {
+        var f = Facts(name: data.name, username: data.username, papped: pappedBy, caught: caught, faced: data.faced, find: data.find);
+        guard faces else { return f }
+        f.faces = true; f.portrait = data.portrait.flatMap(raw)
+        if let m = data.flip, let d = m.file.flatMap(raw) { f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live) }
+        return f
     }
     /// Your live photo, from the face check.
     func setPortrait(_ u: UIImage) {
         guard let (flat, d) = Negative.save(u, side: 900) else { return }
         let id = UUID(); guard write(d, id, flat) else { return }
-        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; announce()
+        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; announce(faces: true)
     }
 
     // MARK: Files
@@ -215,8 +220,11 @@ extension Store {
         case .ask: return Note(kind: .ask, letter: l.id, ref: l.ref, sig: identity.vouch(for: to))
         case .answer, .gone, .nudge: return Note(kind: Note.Kind(rawValue: l.kind.rawValue)!, letter: l.id, ref: l.ref, text: l.text)
         case .remark: return data.remarks?.first { $0.id == l.ref }.map { Note(kind: .remark, letter: l.id, remark: $0) }
-        case .chat: return chat(to).first { $0.id == l.ref }.map { Note(kind: .chat, letter: l.id, message: $0) }
-        case .me: return Note(kind: .me, letter: l.id, facts: facts)
+        case .chat:
+            return chat(to).first { $0.id == l.ref }.map { Note(kind: .chat, letter: l.id, jpeg: $0.file.flatMap(raw), message: $0) }
+        case .touch: return Note(kind: .touch, letter: l.id, date: .now, ref: l.ref, text: l.text)
+        case .me: return Note(kind: .me, letter: l.id, facts: facts(faces: l.text == "faces"))
+        case .wave: return Note(kind: .wave, letter: l.id)
         default: return nil
         }
     }
@@ -274,26 +282,29 @@ extension Store {
             guard let m = data.remarks?.first(where: { $0.id == r }), let p = pap(m.pap), m.byID == id || p.owner == id else { return }
             data.remarks?.removeAll { $0.id == r }
             if isMine(p) { for o in friends where o.id != id { post([Letter(kind: .gone, ref: r)], to: o.id) } }
-        case .chat:
-            guard var m = n.message, !m.text.isEmpty, m.text.count <= 4000, !chat(id).contains(where: { $0.id == m.id }) else { return }
-            m.mine = false; m.date = min(m.date, .now)
-            data.chats = (data.chats ?? [:]).merging([id: [m]]) { ($0 + $1).sorted { $0.date < $1.date } }
+        case .chat: hear(n, in: id, mine: false)
+        case .touch: touched(n, in: id, mine: false)
         case .me:
             guard let x = n.facts, let i = data.friends?.firstIndex(where: { $0.id == id }) else { return }
             var g = f; let name = String(x.name.trimmed.prefix(40)); if !name.isEmpty { g.name = name }
             g.username = x.username.map { String($0.prefix(20)) }; g.papped = max(0, x.papped); g.caught = max(0, x.caught);
-            g.faced = x.faced
+            g.faced = x.faced; g.find = x.find
             if let d = x.portrait, d.count < 1_500_000, let u = UIImage(data: d) {
                 let new = UUID(); if write(d, new, u) { if let o = f.portrait { erase(o) }; g.portrait = new }
             }
+            // Older versions sent the live photo every time and never said so.
+            if x.faces == true {
+                if let d = x.sheet, var m = x.flip, Flip.frames(d, count: m.count, small: true) != nil {
+                    let new = UUID(); m.cut = m.back == .room ? nil : new; m.room = m.back == .room ? new : nil
+                    if write(d, new) { [f.flip?.cut, f.flip?.room].compactMap { $0 }.forEach(erase); g.flip = m }
+                } else if x.flip == nil {
+                    [f.flip?.cut, f.flip?.room].compactMap { $0 }.forEach(erase); g.flip = nil
+                }
+            }
             data.friends?[i] = g
+        case .wave: post([Letter(kind: .me, ref: UUID(), text: "faces")], to: id)
         default: break
         }
     }
     func tidy(_ t: [Named]?) -> [Named]? { t.map { $0.prefix(20).map { Named(id: $0.id, name: String($0.name.prefix(40)), ok: $0.ok) } } }
-    /// A message you sent from another phone, or before you lost this one.
-    func recall(_ m: Message, to id: String) {
-        guard isFriend(id), !chat(id).contains(where: { $0.id == m.id }) else { return }
-        var m = m; m.mine = true; data.chats = (data.chats ?? [:]).merging([id: [m]]) { ($0 + $1).sorted { $0.date < $1.date } }
-    }
 }

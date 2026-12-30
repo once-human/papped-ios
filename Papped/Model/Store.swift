@@ -5,6 +5,12 @@ struct Friend: Codable, Identifiable, Hashable {
     var id: String; var name: String; var since = Date(); var card: Data?
     /// What their own phone last told yours, sealed.
     var username: String?, portrait: UUID?, papped: Int?, caught: Int?, faced: Date?
+    /// Their moving picture.
+    var flip: Flip?
+    /// They said friends' phones may suggest them when they're in a photo.
+    var find: Bool?
+    /// Every picture of them kept here.
+    var faces: [UUID] { [portrait, flip?.cut, flip?.room].compactMap { $0 } }
 }
 
 /// A sealed parcel for someone else, looked after on this phone until you next see them.
@@ -61,7 +67,9 @@ extension Pic {
         /// Carrying: what you hold for others, who holds yours, proof to pass back, and what you've already had.
         var held: [Held]?, taken: [String: [String]]?, receipts: [String: [Receipt]]?, seen: [UUID]?
         /// You: the name people find you by, your live photo and when it was taken, and whether your number is proven.
-        var username: String?, portrait: UUID?, faced: Date?, phoned: Bool?
+        var username: String?, portrait: UUID?, faced: Date?, phoned: Bool?, flip: Flip?, find: Bool?
+        /// Other pictures you've kept, and messages taken back before they got here.
+        var flips: [Flip]?, unsent: [UUID]?
         /// What you've posted, what people said, and your chats.
         var own: [Pap]?, remarks: [Remark]?, chats: [String: [Message]]?, read: [String: Date]?
         /// Names: who's asking, what you claimed first, who may count towards "Papped by", and who wants a post gone.
@@ -202,11 +210,12 @@ extension Pic {
         cache.removeObject(forKey: ("t" + id.uuidString) as NSString); cache.removeObject(forKey: (id.uuidString + ".jpg") as NSString);
         try? FileManager.default.removeItem(at: dir.appending(path: id.uuidString + ".jpg"))
     }
+    /// The files of every picture of yours, the one showing and the ones you kept.
+    var myFaces: [UUID?] { ([data.flip].compactMap { $0 } + (data.flips ?? [])).flatMap { [$0.cut, $0.room] } }
     func startOver() {
         let files = Set(
             data.shots.map(\.id) + issues.flatMap { $0.pics.compactMap(\.file) } + ((data.paps ?? []) + (data.own ?? [])).flatMap(\.files)
-                + friends.compactMap(\.portrait)
-                + [data.portrait].compactMap { $0 })
+                + friends.flatMap(\.faces) + ([data.portrait] + myFaces).compactMap { $0 } + (data.chats ?? [:]).keys.flatMap(chatFiles))
         data = Saved(); files.forEach(erase); try? FileManager.default.removeItem(at: safe)
         if !Camera.isTest { Identity.forget() }; identity = Identity()
     }
@@ -348,7 +357,7 @@ extension Pic {
         } else {
             d.friends = friends + [Friend(id: id, name: name, card: card)]
             let hello =
-                [Letter(kind: .me, ref: UUID())]
+                [Letter(kind: .me, ref: UUID(), text: "faces")]
                 + (own.prefix(6).map(\.id) + ofMe.filter { $0.example != true }.prefix(6).map(\.id)).map { Letter(kind: .pap, ref: $0) }
                 + (mine.first.map { [Letter(kind: .issue, ref: $0.id)] } ?? [])
             if !hello.isEmpty { d.mail = (d.mail ?? [:]).merging([id: hello]) { $0 + $1 } }
@@ -360,7 +369,7 @@ extension Pic {
         (data.held ?? []).filter { $0.to == f.id || $0.from == f.id }.forEach { letGo($0.letter) }
         var d = data; d.friends = friends.filter { $0.id != f.id }; d.mail?[f.id] = nil; d.receipts?[f.id] = nil; d.chats?[f.id] = nil;
         d.asks?.removeAll { $0.from == f.id }
-        if let p = f.portrait { erase(p) }
+        f.faces.forEach(erase); chatFiles(f.id).forEach(erase)
         for i in (d.own ?? []).indices { d.own?[i].tags?.removeAll { $0.id == f.id } }
         data = d
     }
