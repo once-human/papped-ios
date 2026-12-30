@@ -29,7 +29,8 @@ struct PeopleScreen: View {
                                 Button {
                                     nearby.add(p)
                                 } label: {
-                                    Text(nearby.asking.contains(p.id) ? "Asked" : "Add").font(.fig(17)).foregroundStyle(Color.paper)
+                                    Text(nearby.asking.contains(p.id) ? Identity.code(p.id, store.identity.id) : "Add").font(.fig(17))
+                                        .foregroundStyle(Color.paper)
                                         .padding(.horizontal, 22).frame(minHeight: 46).background(Color.ink, in: Capsule())
                                 }.buttonStyle(.plain).disabled(nearby.asking.contains(p.id))
                             }.frame(height: 72).transition(.opacity)
@@ -39,17 +40,23 @@ struct PeopleScreen: View {
                     ).animation(.settle, value: near).floatIn()
                     head("Friends", store.friends.isEmpty ? "Nobody yet. You add each other in person, so every one of them is real." : nil)
                     ForEach(store.friends) { f in
-                        let wait = store.waitingFor(f.id).count, here = nearby.peers.contains { $0.id == f.id },
-                            last = store.theirs.first { $0.ownerID == f.id }
+                        let wait = store.waitingFor(f.id).count, here = nearby.here.contains(f.id), with = store.carriers(for: f.id)
                         Button {
                             router.go(.friend(f.id))
                         } label: {
                             line(
                                 f.name,
                                 wait > 0
-                                    ? (here ? "handing over" : "\(wait) to hand over")
-                                    : here ? "next to you" : last.map { "issue \($0.number) is out" } ?? "", "chevron.right")
+                                    ? (here ? "handing over" : with.first.map { "\($0) is carrying it" } ?? "\(wait) on the way")
+                                    : here ? "next to you" : f.card == nil ? "add again" : "", "chevron.right")
                         }.buttonStyle(.plain).padding(.horizontal, 22)
+                    }
+                    ForEach(store.carrying, id: \.friend.id) { f, n in
+                        Text("You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking.").font(
+                            .pen(32)
+                        ).foregroundStyle(
+                            Color.pencil
+                        ).padding(.horizontal, 22).padding(.top, 22)
                     }
                     if !ranked.isEmpty { most.padding(.top, 54) }
                     head("On the lookout", "Everyone you want to catch. Tap a name to send their poster, or go and get them.")
@@ -124,7 +131,7 @@ struct PeopleScreen: View {
             Rectangle().fill(Color.ink.opacity(0.35)).frame(height: 1)
         }.contentShape(Rectangle())
     }
-    /// Real numbers only: yours, and the ones printed in your friends' latest issues.
+    /// Real numbers only: yours, and the ones printed in your friends' latest articles.
     private var ranked: [(String, Int)] {
         let f = store.friends.compactMap { f in store.theirs.first { $0.ownerID == f.id }.map { (f.name, $0.pappedBy) } }
         return f.isEmpty ? [] : (f + [(store.data.name, store.pappedBy)]).sorted { $0.1 > $1.1 }
@@ -158,12 +165,13 @@ struct FriendScreen: View {
         if let f = store.friends.first(where: { $0.id == id }) {
             let issues = store.theirs.filter { $0.ownerID == id }, shots = store.shots(of: f.name).map(store.print),
                 wait = store.waitingFor(id).count
+            let kept = store.feed.filter { $0.owner == id }.map { $0.pic.print() }
             let theirs = issues.flatMap(\.pics).filter { $0.by == f.name && $0.file != nil }.enumerated().map { $1.print($0) }
             Page {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ProfileCover(
-                            title: f.name, photo: shots.first ?? issues.first?.cover?.print(),
+                            title: f.name, photo: kept.first ?? shots.first ?? issues.first?.cover?.print(),
                             line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
                             sub: "Friends since \(f.since.formatted(.dateTime.day().month(.wide)))", papped: issues.first?.pappedBy,
                             caught: issues.first?.caught
@@ -177,19 +185,22 @@ struct FriendScreen: View {
                             }.buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 112)
                         }
                         if let i = issues.first {
-                            Text("\(f.name)'s magazine").font(.fig(32)).tracking(-0.7).padding(.top, 46).padding(.horizontal, 22).padding(
+                            Text("\(f.name)'s articles").font(.fig(32)).tracking(-0.7).padding(.top, 46).padding(.horizontal, 22).padding(
                                 .bottom, 18)
                             Shelf(issues: issues)
                         } else {
-                            Text("\(f.name)'s magazine turns up here after you've been together.").font(.fig(20)).padding(22).padding(
-                                .top, 20)
+                            Color.clear.frame(height: 20)
                         }
                         if wait > 0 {
-                            Text(wait == 1 ? "One thing to hand over when you meet." : "\(wait) things to hand over when you meet.").font(
+                            Text(
+                                (wait == 1 ? "One thing on its way" : "\(wait) things on their way") + " to \(f.name). "
+                                    + (store.carriers(for: id).first.map { "\($0) is carrying it, sealed." }
+                                        ?? "They'll arrive when you, or a friend you share, next see them.")
+                            ).font(
                                 .fig(18)
                             ).padding(22).frame(maxWidth: .infinity, alignment: .leading).background(Color.envelope).padding(.top, 40)
                         }
-                        Prints(caught: shots, shot: theirs, none: ("You haven't caught them yet.", "Nothing by them yet.")).padding(
+                        Prints(caught: kept + shots, shot: theirs, none: ("You haven't caught them yet.", "Nothing by them yet.")).padding(
                             .top, 50)
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
@@ -216,7 +227,7 @@ struct FriendScreen: View {
                     router.back(); withAnimation(.settle) { store.block(f) }
                 }
             }
-            .confirmationDialog("Remove \(f.name)? Their issues go too.", isPresented: $removing, titleVisibility: .visible) {
+            .confirmationDialog("Remove \(f.name)? Their photos and articles go too.", isPresented: $removing, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     router.back(); withAnimation(.settle) { store.unfriend(f) }
                 }

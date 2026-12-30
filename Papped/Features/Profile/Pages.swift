@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 
 /// Every frame of a roll, with the loupe.
 struct SheetScreen: View {
@@ -132,51 +131,6 @@ struct PhotoScreen: View {
     private func flip() { writing = false; withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.8)) { flipped.toggle() } }
 }
 
-/// The example answer: how a question finds a friend of a friend.
-struct Thread: View {
-    @Environment(\.screen) private var screen
-    @State private var string: CGFloat = 0
-    var body: some View {
-        Page {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
-                    Text("Has anyone switched from engineering to design?").font(.fig(34)).tracking(-0.8).padding(.top, screen.top + 58)
-                        .expose()
-                    HStack(alignment: .top, spacing: 10) {
-                        person("shore", "You", "asked", 0); person("saree", "Aisha", "your friend", 18);
-                        person("hills", "Dev", "Aisha's cousin", 0)
-                    }
-                    .overlay(alignment: .top) {
-                        GeometryReader { g in
-                            Path { p in
-                                let w = g.size.width; p.move(to: .init(x: w * 0.16, y: 10));
-                                p.addQuadCurve(to: .init(x: w * 0.5, y: 28), control: .init(x: w * 0.33, y: 62));
-                                p.addQuadCurve(to: .init(x: w * 0.84, y: 10), control: .init(x: w * 0.67, y: 54))
-                            }
-                            .trim(from: 0, to: string).stroke(Color.flashRed, style: .init(lineWidth: 2.5, lineCap: .round))
-                        }
-                    }.expose(0.15)
-                    Text("\u{201C}I did it at 26. The scary part was the first six months. Call me, I'll tell you what I'd skip.\u{201D}")
-                        .font(.pen(39)).lineSpacing(-3).expose(0.5)
-                    Text("This one is an example. Place your own ad and it goes out with your next issue.").font(.fig(17, .regular))
-                        .foregroundStyle(Color.soft).expose(0.7)
-                }.padding(.horizontal, 22).padding(.bottom, 60).foregroundStyle(Color.ink)
-            }.ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
-        } glass: {
-            EmptyView()
-        }
-        .onAppear { withAnimation(.easeInOut(duration: 1.5).delay(0.7)) { string = 1 } }
-    }
-    private func person(_ a: String, _ n: String, _ r: String, _ y: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Photo(print: Print(id: a, asset: a, focus: .init(x: 0.6, y: 0.6))).frame(height: 122)
-            Text(n).font(.pen(28)).padding(.top, 6);
-            Text(r).font(.fig(13, .regular)).foregroundStyle(Color.soft).lineLimit(1).minimumScaleFactor(0.8)
-        }.padding(7).background(Color.card).shadow(color: .ink.opacity(0.25), radius: 7, y: 5).padding(.top, y).accessibilityElement(
-            children: .combine)
-    }
-}
-
 /// One picture, a name in red. Yours and your friends' look the same.
 struct ProfileCover: View {
     @Environment(\.screen) private var screen
@@ -302,7 +256,7 @@ struct YouScreen: View {
                             }
                         Color.clear.frame(height: 46).id("numbers")
                         if !store.mine.isEmpty {
-                            Text("Your magazine").font(.fig(32)).tracking(-0.7).padding(.horizontal, 22).padding(.bottom, 18)
+                            Text("Articles").font(.fig(32)).tracking(-0.7).padding(.horizontal, 22).padding(.bottom, 18)
                             Shelf(issues: store.mine).padding(.bottom, 50)
                         }
                         Prints(
@@ -367,13 +321,10 @@ struct SettingsScreen: View {
     @Environment(Router.self) private var router
     @State private var name = ""
     @State private var asking = false
-    @State private var blocked = false
     @State private var size = ""
-    private var day: Int { store.data.pressDay ?? 1 }
-    private var hour: Int { store.data.pressHour ?? 18 }
     var body: some View {
         Form {
-            you; camera; press; people; rest
+            you; camera; people; rest
         }
         .font(.fig(17)).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).navigationTitle("Settings").tint(
             .flashRed
@@ -382,20 +333,15 @@ struct SettingsScreen: View {
             name = store.data.name; size = store.size
         }.onDisappear(perform: rename)
         .confirmationDialog(
-            "This deletes every photo, issue and friend from this iPhone. It can't be undone.", isPresented: $asking,
+            "This deletes every photo, article and friend from this iPhone, and the secret key that proves you're you. It can't be undone.",
+            isPresented: $asking,
             titleVisibility: .visible
         ) {
             Button("Delete everything", role: .destructive) {
-                UNUserNotificationCenter.current().removeAllPendingNotificationRequests();
                 withAnimation(.easeInOut(duration: 0.6)) {
                     router.paths = [:]; router.tab = .issue; store.startOver()
                 }
             }
-        }
-        .alert("Notifications are off", isPresented: $blocked) {
-            Button("OK") {}
-        } message: {
-            Text("Turn them on for Papped in the Settings app.")
         }
     }
     @ViewBuilder private var you: some View {
@@ -413,7 +359,7 @@ struct SettingsScreen: View {
                 ).onSubmit(rename)
             }.padding(.vertical, 4)
         } footer: {
-            Text("This is your magazine's name on every profile and issue.")
+            Text("This is the name your friends see.")
         }
     }
     @ViewBuilder private var camera: some View {
@@ -424,47 +370,18 @@ struct SettingsScreen: View {
             Toggle("Flash", isOn: Binding(get: { store.data.flash ?? true }, set: { store.data.flash = $0 }))
         }
     }
-    @ViewBuilder private var press: some View {
-        Section {
-            Toggle("Remind me", isOn: Binding(get: { store.data.sunday ?? false }, set: { remind($0) }))
-            SwiftUI.Picker(
-                "Comes out on",
-                selection: Binding(
-                    get: { day },
-                    set: {
-                        store.data.pressDay = $0; if store.data.sunday == true { remind(true) }
-                    })
-            ) { ForEach(1...7, id: \.self) { Text(Calendar.current.weekdaySymbols[$0 - 1]).tag($0) } }
-            SwiftUI.Picker(
-                "At",
-                selection: Binding(
-                    get: { hour },
-                    set: {
-                        store.data.pressHour = $0; if store.data.sunday == true { remind(true) }
-                    })
-            ) {
-                ForEach(6...23, id: \.self) { h in
-                    Text(
-                        Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date())!.formatted(
-                            date: .omitted, time: .shortened)
-                    ).tag(h)
-                }
-            }
-        } header: {
-            Text("Your issue")
-        } footer: {
-            Text("One nudge a week, and only if you turn it on.")
-        }
-    }
     @ViewBuilder private var people: some View {
         Section {
             Toggle("Friends nearby can find me", isOn: Binding(get: { store.data.hidden != true }, set: { store.data.hidden = !$0 }))
+            Toggle("Carry things for friends", isOn: Binding(get: { store.carries }, set: { store.data.carries = $0 }))
             Button("How we keep it real") { router.go(.real) }
             NavigationLink("Privacy") { PrivacyScreen() }
         } header: {
             Text("People and privacy")
         } footer: {
-            Text("Turn this off and nobody can add you or hand you photos.")
+            Text(
+                "If nobody can find you, nobody can add you or hand you photos. Carrying takes a sealed photo to somebody you both know. You can't open it."
+            )
         }
     }
     @ViewBuilder private var rest: some View {
@@ -480,7 +397,7 @@ struct SettingsScreen: View {
         Section("Storage") {
             LabeledContent("On this iPhone", value: size)
             LabeledContent("Photos", value: "\(store.data.shots.count)")
-            if store.examples { Button("Remove the example issue") { withAnimation { store.dropExamples() } } }
+            if store.examples { Button("Remove the examples") { withAnimation { store.dropExamples() } } }
         }
         Section {
             Button("Delete account and everything", role: .destructive) { asking = true }
@@ -494,33 +411,19 @@ struct SettingsScreen: View {
     private func rename() {
         if store.data.joined, !name.trimmed.isEmpty, name.trimmed != store.data.name { store.data.name = name.trimmed }
     }
-    private func remind(_ on: Bool) {
-        let c = UNUserNotificationCenter.current()
-        guard on else { store.data.sunday = false; c.removePendingNotificationRequests(withIdentifiers: ["sunday"]); return }
-        Task { @MainActor in
-            guard (try? await c.requestAuthorization(options: [.alert, .sound])) == true else {
-                store.data.sunday = false; blocked = true; return
-            }
-            let n = UNMutableNotificationContent(); n.title = "It's \(Calendar.current.weekdaySymbols[day - 1]).";
-            n.body = "Your issue comes out today."; n.sound = .default
-            try? await c.add(
-                UNNotificationRequest(
-                    identifier: "sunday", content: n,
-                    trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: hour, weekday: day), repeats: true)))
-            store.data.sunday = true
-        }
-    }
 }
 
 struct PrivacyScreen: View {
     var body: some View {
         Form {
             Section("What's kept") {
-                Text("Your name, your photos, your issues and the friends you've added. All of it is on this iPhone.")
+                Text(
+                    "Your name, your photos, your articles, the friends you've added, and a secret key made on this phone. The key is never copied anywhere. All of it is on this iPhone."
+                )
             }
             Section("What leaves this iPhone") {
                 Text(
-                    "Photos and issues go straight to a friend's phone when you're next to each other, and wherever you choose when you tap share. Papped has no server, no ads and no tracking."
+                    "Photos and articles go to your friends' phones, locked so only they can open them. If you haven't met for a while, a friend you both know can carry them, and can't look inside. Nothing else leaves unless you tap share. No ads and no tracking."
                 )
             }
             Section("Reports") {
