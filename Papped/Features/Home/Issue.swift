@@ -47,7 +47,7 @@ struct IssueCover: View {
         }.frame(width: s.width, height: s.height).clipped()
     }
     private var topInk: Color {
-        issue.layout == .high && issue.lightText ? .card : issue.isExample || !issue.lightText || issue.cover == nil ? .ink : .card
+        issue.layout == .high && issue.lightText ? .card : !issue.lightText || issue.cover == nil ? .ink : .card
     }
     private func head(_ c: Color) -> some View {
         VStack(alignment: issue.layout == .centre ? .center : .leading, spacing: 12) {
