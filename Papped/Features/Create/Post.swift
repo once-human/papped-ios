@@ -15,9 +15,11 @@ struct PostScreen: View {
     @Environment(\.screen) private var screen
     @State private var items: [PhotosPickerItem] = []
     @State private var mine: [UUID] = []
+    @State private var gallery = Gallery()
+    @State private var chosen: [String] = []
     @State private var loading = false
     @State private var refused = false
-    private var count: Int { items.count + mine.count }
+    private var count: Int { items.count + mine.count + chosen.count }
     var body: some View {
         // Photos taken in Papped, newest first. Undeveloped film stays a surprise.
         let film = store.data.shots.filter { $0.stage != .roll && !$0.ofMe && $0.example != true }.reversed().prefix(30)
@@ -48,13 +50,38 @@ struct PostScreen: View {
                         }.padding(.horizontal, 20).padding(.vertical, 14)
                     }.scrollIndicators(.hidden)
                 }
-                PhotosPicker(
-                    selection: $items, maxSelectionCount: max(1, Negative.most - mine.count), selectionBehavior: .continuousAndOrdered,
-                    matching: .all(of: [.images, .not(.screenshots)]), preferredItemEncoding: .current
-                ) { EmptyView() }
-                .photosPickerStyle(.inline).photosPickerDisabledCapabilities([.selectionActions, .collectionNavigation])
-                .photosPickerAccessoryVisibility(.hidden, edges: .all)
-                .padding(.top, film.isEmpty ? 14 : 0).ignoresSafeArea(edges: .bottom)
+                if gallery.open {
+                    GalleryGrid(gallery: gallery, chosen: $chosen, room: Negative.most - mine.count - items.count).ignoresSafeArea(
+                        edges: .bottom)
+                } else {
+                    if gallery.status == .notDetermined || gallery.status == .denied {
+                        Button {
+                            if gallery.status == .denied, let u = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(u)
+                            } else {
+                                Task {
+                                    await gallery.ask(); if gallery.open { items = [] }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Show my whole gallery here").font(.fig(18))
+                                    Text("With albums. Nothing leaves your phone until you post it.").font(.fig(14, .regular))
+                                        .foregroundStyle(Color.soft)
+                                }
+                                Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
+                            }.padding(.horizontal, 20).padding(.vertical, 12).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    PhotosPicker(
+                        selection: $items, maxSelectionCount: max(1, Negative.most - mine.count), selectionBehavior: .continuousAndOrdered,
+                        matching: .all(of: [.images, .not(.screenshots)]), preferredItemEncoding: .current
+                    ) { EmptyView() }
+                    .photosPickerStyle(.inline).photosPickerDisabledCapabilities([.selectionActions, .collectionNavigation])
+                    .photosPickerAccessoryVisibility(.hidden, edges: .all)
+                    .padding(.top, film.isEmpty ? 14 : 0).ignoresSafeArea(edges: .bottom)
+                }
             }
             if count > 0 {
                 Button {
@@ -75,8 +102,9 @@ struct PostScreen: View {
                 Text("The photo says so itself, in its details. Papped is for things that happened.")
             }
             .onChange(of: router.composed) { _, _ in
-                items = []; mine = []
+                items = []; mine = []; chosen = []
             }
+            .onAppear { gallery.load() }
     }
     private func way(_ t: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
@@ -96,6 +124,12 @@ struct PostScreen: View {
                 // Shrunk once, here, so a dozen huge photos don't fill the phone's memory.
                 if let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value {
                     out.append(Pick(id: "\(n)-\(i.itemIdentifier ?? "")", image: u, taken: false))
+                }
+            }
+            for id in chosen {
+                guard let d = await Gallery.data(id) else { continue }; if Self.isMade(d) { made = true; continue }
+                if let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value {
+                    out.append(Pick(id: id, image: u, taken: false))
                 }
             }
             for k in out.indices { let u = out[k].image; out[k].faces = await Task.detached { Self.faces(u) }.value }
@@ -121,6 +155,8 @@ struct ComposeScreen: View {
     @State private var with: [Friend] = []
     @State private var tapped: Spot?
     @State private var named: [String: Friend] = [:]
+    /// Friends it might be. Only a guess until you say so.
+    @State private var guesses: [String: Friend] = [:]
     @State private var sent = false
     @FocusState private var writing: Bool
     private struct Spot: Identifiable { let id: String }
@@ -134,7 +170,9 @@ struct ComposeScreen: View {
                             .vertical, 14)
                     }.scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden).scrollDisabled(picks.count < 2)
                     if !store.friends.isEmpty, picks.contains(where: { !$0.faces.isEmpty }) {
-                        Text("tap a face to say who it is").font(.pen(29)).foregroundStyle(Color.pencil).padding(.horizontal, 24)
+                        Text(guesses.isEmpty ? "tap a face to say who it is" : "is that right? tap to say").font(.pen(29)).foregroundStyle(
+                            Color.pencil
+                        ).padding(.horizontal, 24)
                     }
                     TextField(
                         "", text: $text, prompt: Text("say something, or don't").foregroundStyle(Color.soft.opacity(0.8)), axis: .vertical
@@ -158,12 +196,16 @@ struct ComposeScreen: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .toolbar(.hidden, for: .tabBar).sensoryFeedback(.success, trigger: sent)
+        .task(id: picks) {
+            let g = await store.guesses(picks); withAnimation(.settle) { guesses = g }
+        }
         .confirmationDialog(
             "Who's this?", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } }), titleVisibility: .visible,
             presenting: tapped
         ) { s in
-            ForEach(store.friends.prefix(12)) { f in
-                Button(f.name) {
+            let guess = named[s.id] == nil ? guesses[s.id] : nil
+            ForEach([guess].compactMap { $0 } + store.friends.filter { $0 != guess }.prefix(12)) { f in
+                Button(f == guess ? "Yes, it's \(f.name)" : f.name) {
                     withAnimation {
                         named[s.id] = f; if !with.contains(f) { with.append(f) }
                     }
@@ -186,20 +228,21 @@ struct ComposeScreen: View {
                 // Only when the whole photo is showing do the faces land in the right place.
                 if abs(k - p.image.size.height / p.image.size.width) < 0.01, !store.friends.isEmpty {
                     ForEach(Array(p.faces.enumerated()), id: \.offset) { i, r in
-                        let id = "\(p.id)-\(i)", f = named[id]
+                        let id = "\(p.id)-\(i)", f = named[id], maybe = guesses[id]
                         Button {
                             writing = false; tapped = Spot(id: id)
                         } label: {
                             Ring().stroke(Color.card.opacity(f == nil ? 0.9 : 0), style: .init(lineWidth: 2, dash: [5, 5])).overlay {
                                 GreaseRing(on: f != nil, width: 4)
                             }.overlay(alignment: .bottom) {
-                                if let f {
-                                    Text(f.name).font(.pen(28)).foregroundStyle(Color.card).fixedSize().shadow(color: .black, radius: 3)
+                                if let n = f?.name ?? maybe.map({ $0.name + "?" }) {
+                                    Text(n).font(.pen(28)).foregroundStyle(Color.card).fixedSize().shadow(color: .black, radius: 3)
                                         .offset(y: 30)
                                 }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain).frame(width: max(44, r.width * (w - 20) * 1.35), height: max(44, r.height * h * 1.35))
-                            .position(x: r.midX * (w - 20), y: r.midY * h).accessibilityLabel(f?.name ?? "Somebody. Tap to say who.")
+                            .position(x: r.midX * (w - 20), y: r.midY * h).accessibilityLabel(
+                                f?.name ?? maybe.map { "Is this \($0.name)?" } ?? "Somebody. Tap to say who.")
                     }
                 }
             }
