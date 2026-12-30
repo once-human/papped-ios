@@ -1,21 +1,21 @@
 # Product rules
 
-Instagram asks you to post yourself, and that's what feels try-hard. On Papped your friends post you.
+Papped is meant to replace Instagram, not sit beside it. People should be easy to add and impossible to fake.
 
-For people who love photos and care how they look, and would rather not be the one holding the phone up.
+## The rules
 
-## The loop
-
-1. A friend takes your photo.
-2. You get "Aisha papped you", and develop it.
-3. Keep it, and it's posted to your friends.
-4. They circle it. You want to catch one of them back.
+- One phone number and one live face for each account.
+- The photo strangers see is taken during the face check. They also see your name and "Papped by". Nothing else.
+- Post your own photos, or let friends post you.
+- Your name goes on nothing without your yes.
+- We never guess who a stranger is from a photo, and keep no map of anyone's face.
+- "Papped by" counts different people whose photo of you you agreed to. It sits on your profile and never nudges.
 
 ## What brings people back
 
-1. Somebody caught you, and you haven't seen the photo.
+1. Somebody caught you, or wants to put your name on a photo.
 2. A new photo of a friend, on Home and on the Home Screen widget.
-3. Somebody circled yours.
+3. A message, a comment or a circle.
 
 Each one comes from a real person doing something real.
 
@@ -34,7 +34,7 @@ Each one comes from a real person doing something real.
 
 ## Never
 
-- Uploads from the photo library
+- Photos made by AI. Labelled ones are refused now. Unlabelled ones need reports and a person.
 - Strangers in the friends feed. You find people at a night, through what they shot.
 - Buying reach or numbers
 - Infinite scroll. You reach the end and it says so.

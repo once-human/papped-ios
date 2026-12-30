@@ -2,20 +2,32 @@
 
 ## Unreleased
 
+- Sign up by sending one text from your own number. One number, one account.
+- A live face check, and the photo it takes is the one strangers see.
+- Usernames, invite links and codes to scan. Nobody is added without saying yes.
+- Post up to eight photos from your gallery or the camera. Photos labelled as made by AI are refused.
+- "Taken in Papped" on photos from the camera.
+- Put a friend's name on a photo, and they're asked first.
+- Comments and chat, locked so only the people in them can read them.
+- The camera turns round, and keeps bigger photos.
+- A new iPhone brings your account back, with a key from your own iCloud Keychain.
+- If your number is used on another phone, you have a week to take the account back.
+- Settings for your username, face check and number, and a plain privacy page.
+- Gone: the matching six digits and "Most papped".
 - Home is a feed of friends, caught by friends. The newest photo is the front page.
 - Keep a photo of yourself and it's posted to your friends.
 - Circle a photo to say you like it. Only the person in it sees who.
 - Articles replace weekly issues. No numbers, no schedule, no reminders.
 - Gone: assignments, the cover vote and classifieds.
 - A Home Screen widget with the latest photos of friends.
-- Every phone has its own secret key. Adding a friend shows the same six digits on both phones.
+- Every phone has its own secret key.
 - A friend you share can carry a photo to somebody you haven't seen, sealed so they can't look.
 - Tap a photographer at a night to see what else they shot, and put them on your lookout.
 - What's on: a few events on Home, shown as tickets.
 - An event is a timeline of one night. Drag the strip to move through it.
 - Add up to ten of your own photos, taken there with Papped's camera, then or later.
 - "That's me, remove it" on every event photo that isn't yours.
-- No server and no phone number. Make a press pass and start. The events are examples for now.
+- The events are examples for now.
 - The live camera is clear again. The paper is drawn as see-through ridges.
 - The camera shows the lenses the iPhone really has.
 - The example issue and events use our own photos.
