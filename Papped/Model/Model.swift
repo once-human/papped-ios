@@ -96,8 +96,8 @@ extension Article {
         func p(_ a: String, _ c: String, _ by: String, _ x: Double, _ y: Double) -> Pic { Pic(asset: a, caption: c, by: by, x: x, y: y) }
         var i = Article(); i.id = UUID(uuidString: "00000000-0000-0000-0000-000000000014")!
         i.date = .distantPast; i.owner = "Example"; i.isExample = true
-        i.headline = "No photos,\nplease."; i.line = "Four tries,\none elbow."
-        i.cover = p("saree", "Aisha, mostly elbow", "Meera", 0.55, 0.6)
+        i.headline = "Kabir loses\nthe bet."; i.line = "We have\nthe pictures."
+        i.cover = p("trees", "Hands up, by Aisha", "Aisha", 0.5, 0.75)
         let ate = [
             p("thali", "Lunch, by Kabir", "Kabir", 0.5, 0.5), p("drinks", "One each, by Meera", "Meera", 0.5, 0.4),
             p("tea", "Working, by Dev", "Dev", 0.5, 0.7), p("pizza", "Gone, by Riya", "Riya", 0.5, 0.6),
@@ -116,7 +116,7 @@ extension Article {
             Story(
                 kind: .prints, title: "Caught",
                 pics: [
-                    p("trees", "Hands up, by Aisha", "Aisha", 0.5, 0.75), p("hills", "Dev, waiting for rain", "Meera", 0.85, 0.7),
+                    p("saree", "Mostly elbow, by Meera", "Meera", 0.55, 0.6), p("hills", "Dev, waiting for rain", "Meera", 0.85, 0.7),
                     p("shore", "Leaving already", "Kabir", 0.55, 0.7),
                 ]),
         ]

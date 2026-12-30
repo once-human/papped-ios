@@ -45,7 +45,9 @@ struct ArticleCover: View {
                 ).foregroundStyle(issue.ink.color).frame(maxWidth: .infinity).frame(height: 108)
                 HStack {
                     Text(note ?? issue.byline); Spacer();
-                    if issue.shooters > 0 { Text(issue.shooters == 1 ? "Shot by one person" : "Shot by \(issue.shooters) people") }
+                    if note == nil, issue.shooters > 0 {
+                        Text(issue.shooters == 1 ? "Shot by one person" : "Shot by \(issue.shooters) people")
+                    }
                 }.font(.fig(15)).foregroundStyle(topInk)
                 word(\.line, prompts ? "A line under the title" : "", .fig(21)).foregroundStyle(topInk).padding(.top, 28).frame(
                     maxWidth: s.width * 0.72, alignment: .leading)
@@ -64,7 +66,7 @@ struct ArticleCover: View {
         VStack(alignment: issue.layout == .centre ? .center : .leading, spacing: 12) {
             word(\.headline, prompts ? "Your headline" : "", .fig(56)).tracking(-2).lineSpacing(-8).multilineTextAlignment(
                 issue.layout == .centre ? .center : .leading)
-            if let by = issue.cover?.by, !by.isEmpty { Text("Cover by \(by)").font(.fig(17)) }
+            if note == nil, let by = issue.cover?.by, !by.isEmpty { Text("Cover by \(by)").font(.fig(17)) }
         }.foregroundStyle(issue.cover == nil ? .ink : c)
     }
     @ViewBuilder private func word(_ k: WritableKeyPath<Article, String>, _ prompt: String, _ f: Font) -> some View {

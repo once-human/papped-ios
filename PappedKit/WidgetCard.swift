@@ -54,7 +54,7 @@ struct WidgetCard: View {
 struct WidgetPaper: View {
     var body: some View {
         Color.flashRed.overlay {
-            if let u = UIImage(named: "sheet.jpg") { Image(uiImage: u).resizable().scaledToFill().blendMode(.multiply).opacity(0.7) }
+            if let u = UIImage(named: "sheet.jpg") { Image(uiImage: u).resizable().scaledToFill().blendMode(.hardLight).opacity(0.6) }
         }.clipped()
     }
 }
