@@ -1,0 +1,331 @@
+import SwiftUI
+
+/// Your friends, posted by their friends. The newest photo is always the front page.
+struct HomeScreen: View {
+    /// A photo or an article. Both arrive in the order they happened.
+    private enum Item: Identifiable {
+        case pap(Pap, Int), article(Article)
+        var id: String {
+            switch self {
+            case .pap(let p, _): p.id.uuidString;
+            case .article(let i): i.id.uuidString
+            }
+        }
+        var date: Date {
+            switch self {
+            case .pap(let p, _): p.date;
+            case .article(let i): i.date
+            }
+        }
+    }
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    @State private var bar = false
+
+    /// The example article sits after the third photo, wherever that is.
+    private func items(_ feed: [Pap]) -> [Item] {
+        var out = (feed.dropFirst().enumerated().map { Item.pap($1, $0) } + store.issues.map(Item.article)).sorted { $0.date > $1.date }
+        if store.examples { out.insert(.article(.example), at: min(3, out.count)) }
+        return out
+    }
+    var body: some View {
+        let feed = store.feed
+        ScrollViewReader { proxy in
+            Page {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if let p = feed.first { front(p).id("cover") } else { empty.id("cover") }
+                        press.id("press")
+                        if !store.events.isEmpty { WhatsOn().id("events") }
+                        ForEach(items(feed)) { i in
+                            switch i {
+                            case .pap(let p, let n): PapCard(pap: p, n: n)
+                            case .article(let a): ArticleCard(article: a)
+                            }
+                        }
+                        if !feed.isEmpty { end.id("end") }
+                    }.background(Color.paper)
+                }
+                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                .onScrollGeometryChange(for: CGFloat.self) {
+                    $0.contentOffset.y
+                } action: { old, y in
+                    let show = y > 380 && (y < old - 2 || (bar && y < old + 2))
+                    if show != bar { withAnimation(.settle) { bar = show } }
+                }
+                .task {
+                    guard Camera.isTest, let g = Camera.testScreen, g.hasPrefix("at-") || g.hasPrefix("ex-") else { return }
+                    try? await Task.sleep(for: .milliseconds(600)); let k = String(g.dropFirst(3))
+                    let list = items(store.feed); proxy.scrollTo(Int(k).flatMap { list[safe: $0]?.id } ?? k, anchor: .top)
+                }
+            } glass: {
+                Button {
+                    withAnimation(.settle) { proxy.scrollTo("cover", anchor: .top) }
+                } label: {
+                    Text("Papped").font(.fig(25, .semibold)).tracking(-1.2).foregroundStyle(Color.flashRed).padding(.horizontal, 6).frame(
+                        minHeight: 34)
+                }.buttonStyle(.glass).accessibilityLabel("Papped, back to the top").padding(.top, 4).offset(y: bar ? 0 : -150).opacity(
+                    bar ? 1 : 0
+                ).frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+
+    /// The front page writes itself, so it's new every time somebody is caught.
+    private func front(_ p: Pap) -> some View {
+        var i = Article(); i.cover = p.pic; i.date = p.date; i.headline = "\(store.isMine(p) ? "You" : p.who),\ncaught by \(p.by)."
+        return Button {
+            router.go(.pap(p))
+        } label: {
+            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst)
+        }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
+    }
+    private var empty: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.envelope
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Papped").font(.fig(112, .semibold)).tracking(-8).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Color.flashRed)
+                Spacer()
+                Text("Nobody's been caught yet.").font(.fig(50)).tracking(-1.8).lineSpacing(-6)
+                Text("Pap a friend, or let one pap you.").font(.fig(20))
+                Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton())
+            }.foregroundStyle(Color.ink).padding(.horizontal, 20).padding(.top, screen.top + 6).padding(.bottom, 128)
+        }.frame(width: screen.size.width, height: screen.size.height)
+    }
+    /// Only here when somebody has actually caught you.
+    @ViewBuilder private var press: some View {
+        if let s = store.waiting.first {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Stop press").font(.fig(27)).floatIn()
+                Envelope(shot: s, more: store.waiting.count - 1) { router.open(.darkroom([s])) }.padding(.top, 26)
+            }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 56)
+        }
+    }
+    private var end: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("You're all\ncaught up.").font(.fig(64)).tracking(-2.8).lineSpacing(-10).floatIn()
+            Text("That's everyone. Go and catch somebody.").font(.fig(19, .regular)).foregroundStyle(Color.soft).floatIn(0.1)
+            Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton()).floatIn(0.2)
+        }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
+    }
+}
+
+/// The grease-pencil mark that means you like it.
+struct CircleButton: View {
+    @Environment(Store.self) private var store
+    let pap: Pap
+    var ink = Color.ink
+    var body: some View {
+        let on = store.isCircled(pap)
+        Button {
+            store.circle(pap)
+        } label: {
+            Ring().stroke(ink.opacity(on ? 0 : 0.6), style: .init(lineWidth: 2, lineCap: .round)).overlay { GreaseRing(on: on, width: 4.5) }
+                .frame(width: 30, height: 27).frame(width: 52, height: 48).contentShape(Rectangle())
+        }.buttonStyle(.plain).sensoryFeedback(.impact(weight: .light), trigger: on).accessibilityLabel("Circle this photo")
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// One photo in the feed. Three layouts in turn, so it reads like pages and not a list.
+struct PapCard: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    let pap: Pap
+    let n: Int
+    var body: some View {
+        let w = screen.size.width, k = n % 3, tone: Tone = k == 2 ? [.red, .yellow, .black][(n / 3) % 3] : .paper
+        VStack(alignment: .leading, spacing: 0) {
+            switch k {
+            case 0:
+                photo(w, w * 1.25).burnIn(); words(.ink).padding(.horizontal, 20)
+            case 1:
+                VStack(alignment: .leading, spacing: 0) {
+                    photo(w * 0.8 - 22, w * 0.95).padding([.horizontal, .top], 11); words(.ink).padding(.leading, 13).padding(.bottom, 6)
+                }.frame(width: w * 0.8).background(Color.card).shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(
+                    color: .ink.opacity(0.22), radius: 12, y: 8
+                )
+                .rotationEffect(.degrees(n % 2 == 0 ? -1.4 : 1.5)).floatIn(x: n % 2 == 0 ? -30 : 30, y: 44, turn: 2)
+                .frame(maxWidth: .infinity, alignment: n % 2 == 0 ? .leading : .trailing).padding(.horizontal, 22).padding(.vertical, 18)
+            default:
+                photo(w * 0.74, w * 0.92).frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 54).burnIn()
+                words(tone.text).padding(.horizontal, 20).padding(.bottom, 26)
+            }
+        }.padding(.bottom, k == 2 ? 0 : 34).padding(.top, k == 2 ? 20 : 0).background(tone.color.padding(.top, k == 2 ? 20 : 0)).padding(
+            .bottom, k == 2 ? 44 : 0)
+    }
+    private func photo(_ w: CGFloat, _ h: CGFloat) -> some View {
+        Button {
+            router.go(.pap(pap))
+        } label: {
+            Photo(print: pap.pic.print()).frame(width: w, height: h).overlay { GreaseRing(on: store.isCircled(pap), width: 7).padding(24) }
+        }.buttonStyle(.plain).zoomFrom("pap-" + pap.id.uuidString)
+            .accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), caught by \(pap.by)")
+    }
+    private func words(_ ink: Color) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+                Text("caught by \(pap.by), \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+            }.padding(.top, 8)
+            Spacer(minLength: 8)
+            if !store.isMine(pap) { CircleButton(pap: pap, ink: ink) }
+        }.foregroundStyle(ink)
+    }
+}
+
+struct ArticleCard: View {
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    let article: Article
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Button {
+                router.go(.read(article.id))
+            } label: {
+                MiniCover(issue: article, width: screen.size.width - 60).shadow(color: .black.opacity(0.35), radius: 16, y: 10)
+            }.buttonStyle(.plain).zoomFrom(article.id.uuidString)
+            HStack {
+                Text(article.byline).font(.fig(17)); Spacer()
+                Text(article.pics.count == 1 ? "1 photo" : "\(article.pics.count) photos").font(.pen(29))
+            }
+        }.foregroundStyle(Color.card).padding(.horizontal, 30).padding(.vertical, 48).background(Color.film).padding(.bottom, 44)
+    }
+}
+
+/// One photo from the feed, on its own.
+struct PapScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.screen) private var screen
+    let pap: Pap
+    @State private var reporting = false
+    @State private var removing = false
+    var body: some View {
+        let mine = store.isMine(pap), by = store.circledBy(pap.id), friend = store.friends.first { $0.id == pap.owner }
+        Page {
+            VStack(alignment: .leading, spacing: 0) {
+                Photo(print: pap.pic.print()).frame(width: screen.size.width, height: screen.size.width * 1.2725).overlay {
+                    GreaseRing(on: store.isCircled(pap), width: 8).padding(26)
+                }.onTapGesture(count: 2) { if !mine { store.circle(pap) } }.padding(.top, screen.top + 54)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(mine ? "You" : pap.who).font(.fig(50)).tracking(-2.2).lineLimit(1).minimumScaleFactor(0.6)
+                        Text("caught by \(pap.by), \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    Spacer(minLength: 6)
+                    if !mine { CircleButton(pap: pap) }
+                }.padding(.horizontal, 20).padding(.top, 14)
+                if mine {
+                    Text(by.isEmpty ? "Nobody has circled this yet." : "Circled by \(by.formatted(.list(type: .and))).").font(
+                        .fig(17, .regular)
+                    )
+                    .foregroundStyle(Color.soft).padding(.horizontal, 20).padding(.top, 8)
+                }
+                Spacer(minLength: 0)
+            }.foregroundStyle(Color.ink).frame(width: screen.size.width, height: screen.size.height, alignment: .top).background(
+                Color.paper
+            )
+            .physical()
+        } glass: {
+            EmptyView()
+        }
+        .toolbar {
+            if let friend {
+                ToolbarItem(placement: .topBarTrailing) { Button("Profile") { router.go(.friend(friend.id)) } }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Report", systemImage: "flag") { reporting = true }
+                        Button("Hide this photo", systemImage: "eye.slash") { removing = true }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }.accessibilityLabel("More")
+                }
+            }
+        }
+        .confirmationDialog("Hide this photo? \(pap.who) isn't told.", isPresented: $removing, titleVisibility: .visible) {
+            Button("Hide it", role: .destructive) { gone() }
+        }
+        .modifier(Reporting(on: $reporting, friend: friend, about: pap.who, ref: pap.id.uuidString) { gone() })
+    }
+    private func gone() { router.back(); withAnimation(.settle) { store.hidePap(pap) } }
+}
+
+/// "Aisha papped you, last night, 11.40." The print is already half out of its envelope.
+struct Envelope: View {
+    @Environment(\.screen) private var screen
+    @Environment(\.accessibilityReduceMotion) private var calm
+    let shot: Shot
+    let more: Int
+    var open: () -> Void
+    @State private var up = false
+    @State private var sweep: CGFloat = -0.6
+    @State private var flood = false
+    var body: some View {
+        let w = screen.size.width - 44
+        ZStack(alignment: .bottom) {
+            // Undeveloped, so there is nothing to see yet.
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [Color(red: 0.2, green: 0.13, blue: 0.09), Color(red: 0.1, green: 0.06, blue: 0.045)], startPoint: .topLeading,
+                    endPoint: .bottomTrailing)
+            }
+            .padding([.horizontal, .top], 11).background(Color.card).frame(width: w * 0.6, height: 210).shadow(
+                color: .black.opacity(0.25), radius: 6, y: 3
+            )
+            .rotationEffect(.degrees(up ? 3.5 : 0)).offset(y: up ? -172 : -40)
+            VStack(spacing: 6) {
+                Text("\(shot.by) papped you").font(.pen(56)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(shot.date.spoken).font(.pen(34))
+                Button {
+                    withAnimation(.easeIn(duration: 0.42)) { flood = true };
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { open() };
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { flood = false }
+                } label: {
+                    Text("Develop it").font(.fig(18)).foregroundStyle(Color.paper).padding(.horizontal, 28).frame(minHeight: 52).background(
+                        Color.ink, in: Capsule())
+                }.buttonStyle(.plain).padding(.top, 10)
+                if shot.example == true || shot.via != nil || more > 0 {
+                    Text(
+                        more > 0
+                            ? "and \(more) more in the tray" : shot.via.map { "carried here by \($0)" } ?? "an example, to try the darkroom"
+                    ).font(.fig(14, .regular))
+                        .foregroundStyle(Color.soft).padding(.top, 4)
+                }
+            }.foregroundStyle(Color.ink).frame(width: w, height: 252)
+                .background {
+                    ZStack {
+                        Color(red: 0.925, green: 0.898, blue: 0.839)
+                        Canvas { c, s in
+                            c.rotate(by: .degrees(-26))
+                            for r in 0..<12 {
+                                for k in 0..<8 {
+                                    c.draw(
+                                        Text("papped").font(.fig(19)).foregroundStyle(Color.ink.opacity(0.11)),
+                                        at: CGPoint(x: CGFloat(k) * 104 - 190 + CGFloat(r % 2) * 52, y: CGFloat(r) * 44))
+                                }
+                            }
+                        }
+                        LinearGradient(
+                            colors: [.clear, .white.opacity(0.7), .clear], startPoint: .init(x: sweep, y: 0),
+                            endPoint: .init(x: sweep + 0.5, y: 0.6))
+                    }
+                }.shadow(color: .black.opacity(0.28), radius: 12, y: 8)
+            Circle().fill(Color(red: 0.72, green: 0.09, blue: 0.04)).frame(width: 60, height: 60).scaleEffect(flood ? 34 : 0.01).opacity(
+                flood ? 1 : 0
+            ).offset(y: -70).allowsHitTesting(false)
+        }
+        .frame(width: w, height: 390, alignment: .bottom).rotationEffect(.degrees(-1.4)).floatIn(y: 46, turn: -1.5).zIndex(5)
+        .onScrollVisibilityChange(threshold: 0.45) { v in
+            guard v, !up else { return }
+            withAnimation(calm ? nil : .timingCurve(0.16, 0.7, 0.1, 1, duration: 1.7).delay(0.45)) { up = true }
+            if !calm { withAnimation(.easeInOut(duration: 1.5).delay(1)) { sweep = 1.4 } }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: up)
+    }
+}
