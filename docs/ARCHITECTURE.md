@@ -18,9 +18,9 @@ SwiftUI, iOS 26, no third-party code.
 
 Received data is checked before it's saved: size limits, image dimensions, counts, and whether the sender is a friend and not blocked.
 
-## Adding a server
+## No server
 
-`Accounts` in `Features/SignUp/SignUp.swift` is where sign-in plugs in. `Letter` is already a delivery queue, so a server is a second way to empty it. Keep the phone-to-phone path: it proves two people met.
+Papped doesn't run one and doesn't need one. The app holds everything it needs, and phones pass things straight to each other. `Letter` is a delivery queue, so any other way of carrying things, such as a person's own iCloud, would be a second way to empty it. Keep the phone-to-phone path: it proves two people met.
 
 ## Memory
 

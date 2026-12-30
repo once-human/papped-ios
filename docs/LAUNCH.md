@@ -36,9 +36,8 @@ No ads, and no paying for reach.
 
 - [ ] Search "Papped" in India's trademark registry. A web search found no App Store app with the name, which isn't proof.
 - [ ] Apple Developer Program membership
-- [ ] Account server: phone codes, Google and Apple sign-in, delivery to friends far away
+- [ ] Delivery to friends far away, without running a server
 - [ ] Somewhere for reports to go, and a person who reads them every day
-- [ ] Account deletion on the server too. Apple requires it wherever accounts can be created. The app already deletes everything on the phone.
 - [ ] Publish the privacy and support pages from `papped-web`
 - [ ] Get permission from anyone recognisable in the example photos, or replace them
 - [ ] Check with a lawyer about India's data protection rules. Under-18s need verifiable parental consent, which is why sign-up asks for 18 or older. Most duties apply from May 2027.

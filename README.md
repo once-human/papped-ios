@@ -29,7 +29,7 @@ There are no packages to install and no keys to add.
 | --- | --- |
 | `App` | Entry point, router and tabs |
 | `Model` | What's saved, phone-to-phone delivery and the weekly assignments |
-| `Features/SignUp` | Welcome, number, code and press pass |
+| `Features/SignUp` | Welcome and press pass |
 | `Features/Home` | Feed, covers, reader and PDF export |
 | `Features/Create` | Cover and story editors |
 | `Features/Camera` | Shooting and developing |
@@ -40,11 +40,9 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRODUCT.md](docs/PRO
 
 ## Not built yet
 
-- **Accounts.** The sign-up screens are finished, but no server checks them. `Accounts.live` is `false`.
 - **Friends far away.** Photos and issues move only when two phones are near each other.
 - **Moderation.** Reports are stored on the phone. They need somewhere to go before launch.
 
 ## Not in git
 
 - `Papped/Resources/Mine.xcassets`: the example photos. They show real people, so a fresh clone shows blank frames.
-- `Papped/Resources/server.txt`: one line, the server's address, such as `http://my-mac.local:4870`. Without it the app works phone to phone only.

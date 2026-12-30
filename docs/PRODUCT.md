@@ -39,4 +39,4 @@ Events, not topics. A topic never ends, so it fills with spam. An event has a pl
 - You can add yours later, but only photos taken there.
 - Anyone can take down a photo of themselves without giving a reason.
 
-Needs the server: real events, checking the place, a check that the phone is real, review of a new account's first photos, and photos reaching other people.
+Not built yet: real events, checking the place, a check that the phone is real, review of a new account's first photos, and photos reaching other people.
