@@ -22,7 +22,7 @@ struct WidgetCard: View {
                         Text("Papped").font(.fig(17, .semibold)).tracking(-0.7)
                         Spacer(minLength: 0)
                         Text(item.who).font(.fig(34)).tracking(-1.4).lineLimit(1).minimumScaleFactor(0.5)
-                        Text("caught by \(item.by)").font(.pen(25)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(item.by.isEmpty ? "posted this" : "caught by \(item.by)").font(.pen(25)).lineLimit(1).minimumScaleFactor(0.6)
                     }.foregroundStyle(Color.card).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             case .large:
@@ -30,7 +30,7 @@ struct WidgetCard: View {
                     photo(image, item)
                     HStack(alignment: .firstTextBaseline) {
                         Text(item.who).font(.pen(42)); Spacer(minLength: 8)
-                        Text("caught by \(item.by)").font(.fig(14, .regular)).opacity(0.75)
+                        Text(item.by.isEmpty ? "posted this" : "caught by \(item.by)").font(.fig(14, .regular)).opacity(0.75)
                     }.lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).padding(.horizontal, 6).frame(height: 56)
                 }.padding([.horizontal, .top], 11).background(Color.card).padding(16)
             }
