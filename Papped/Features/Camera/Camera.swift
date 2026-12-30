@@ -7,6 +7,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     enum Status { case idle, ready, denied, unavailable }
     @Published var status = Status.idle
     @Published var flash = true
+    @Published private(set) var front = false
     @Published var mono = false
     /// As people say it: 0.5, 1, 2.
     @Published var zoom = 1.0
@@ -45,19 +46,28 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
     }
     func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
 
-    /// Back camera only. There is no way to turn it on yourself.
+    /// Turns it round, for photos with you in them.
+    func turn(_ to: Bool) {
+        guard to != front else { return }; front = to; zoom = 1
+        queue.async { [self] in
+            guard configured else { return }
+            session.beginConfiguration(); session.inputs.forEach(session.removeInput); plug(to); session.commitConfiguration()
+        }
+    }
     private func configure() {
+        session.beginConfiguration(); session.sessionPreset = .photo
+        if session.canAddOutput(output) { session.addOutput(output) }
+        plug(front); session.commitConfiguration(); configured = !session.inputs.isEmpty && !session.outputs.isEmpty
+    }
+    private func plug(_ front: Bool) {
         guard
             let d = AVCaptureDevice.DiscoverySession(
                 deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera], mediaType: .video,
-                position: .back
+                position: front ? .front : .back
             ).devices.first, let i = try? AVCaptureDeviceInput(device: d)
         else { return }
-        session.beginConfiguration(); session.sessionPreset = .photo
         if session.canAddInput(i) { session.addInput(i) }
-        if session.canAddOutput(output) { session.addOutput(output) }
         if let c = output.connection(with: .video), c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
-        session.commitConfiguration(); configured = !session.inputs.isEmpty && !session.outputs.isEmpty
         one = 1 / d.displayVideoZoomFactorMultiplier
         if (try? d.lockForConfiguration()) != nil { d.videoZoomFactor = one; d.unlockForConfiguration() }
         let l = Self.lenses(d); DispatchQueue.main.async { self.lenses = l }
@@ -126,7 +136,7 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
 
     /// Crop to the frame, then a restrained film curve.
     static func print(_ src: UIImage, mono: Bool) -> UIImage? {
-        let size = CGSize(width: 1200, height: 1527), k = max(size.width / src.size.width, size.height / src.size.height)
+        let size = CGSize(width: 1800, height: 2290), k = max(size.width / src.size.width, size.height / src.size.height)
         let f = UIGraphicsImageRendererFormat(); f.scale = 1
         let flat = UIGraphicsImageRenderer(size: size, format: f).image { _ in
             let w = src.size.width * k, h = src.size.height * k
@@ -215,7 +225,9 @@ struct CameraScreen: View {
     @State private var failed = false
     @Namespace private var lit
 
-    private var subject: String { catcher == nil ? who ?? names.first ?? "Someone" : store.data.name }
+    private var subject: String {
+        camera.front && catcher == nil ? store.data.name : catcher == nil ? who ?? names.first ?? "Someone" : store.data.name
+    }
     private var names: [String] { (event == nil ? [] : [Event.night]) + store.names }
     private var roll: [Shot] { event == nil ? store.roll : store.roll.filter { $0.event == event?.id } }
     private var canShoot: Bool { !busy && camera.status == .ready }
@@ -266,6 +278,14 @@ struct CameraScreen: View {
                                 Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").contentTransition(.symbolEffect(.replace))
                                     .frame(minWidth: 28, minHeight: 28)
                             }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
+                            if catcher == nil {
+                                Button {
+                                    camera.turn(!camera.front)
+                                } label: {
+                                    Image(systemName: "arrow.triangle.2.circlepath").rotationEffect(.degrees(camera.front ? 180 : 0)).frame(
+                                        minWidth: 28, minHeight: 28)
+                                }.accessibilityLabel(camera.front ? "Use the back camera" : "Use the front camera")
+                            }
                         }.buttonStyle(.glass(.clear))
                     }
                 }.font(.fig(15)).padding(.horizontal, 16).padding(.top, screen.top + 36)
@@ -285,7 +305,7 @@ struct CameraScreen: View {
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
         .onChange(of: camera.mono) { _, v in store.data.mono = v }.onChange(of: camera.flash) { _, v in store.data.flash = v }
         .onAppear {
-            camera.mono = store.data.mono ?? false; camera.flash = store.data.flash ?? true;
+            camera.turn(false); camera.mono = store.data.mono ?? false; camera.flash = store.data.flash ?? true;
             if who == nil { who = event != nil ? Event.night : store.lookouts.last(where: store.names.contains) ?? store.names.first }
         }
         .onChange(of: camera.status, initial: true) { _, s in
@@ -396,6 +416,8 @@ struct CameraScreen: View {
             if let catcher {
                 Text("\(catcher), catch \(store.data.name).").font(.fig(26)).multilineTextAlignment(.center).padding(.horizontal, 24).frame(
                     minHeight: 44)
+            } else if camera.front {
+                Text("You're in this one.").font(.pen(34)).frame(minHeight: 44)
             } else if names.isEmpty {
                 Button {
                     adding = true
@@ -418,7 +440,9 @@ struct CameraScreen: View {
                         Color.clear
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Button("Pap \(subject)", action: shoot).buttonStyle(Shutter()).opacity(canShoot || busy ? 1 : 0.45).disabled(!canShoot)
+                Button(camera.front ? "Take it" : "Pap \(subject)", action: shoot).buttonStyle(Shutter()).opacity(
+                    canShoot || busy ? 1 : 0.45
+                ).disabled(!canShoot)
                 Group {
                     if catcher == nil, !roll.isEmpty {
                         Button {
