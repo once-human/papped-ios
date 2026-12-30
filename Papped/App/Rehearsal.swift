@@ -131,6 +131,84 @@
             }
             check("a tilted photo is flat, and a nose isn't", FaceCheck.flatness(flat) < 0.002 && FaceCheck.flatness(nose) > 0.006)
 
+            check("a year of made-up people pass, and cheats don't", quizzes())
+            check("the lamp shows on a face, not on a picture of one", lamps())
+            // Moving pictures.
+            if let p = UIImage(named: "saree"), let f = PostScreen.faces(p).first {
+                let r = CGRect(
+                    x: f.minX * p.size.width, y: f.minY * p.size.height, width: f.width * p.size.width, height: f.height * p.size.height)
+                let c = Scissors.crop(p, around: r)!, s = Scissors.cut(Array(repeating: c, count: Flip.most))
+                check(
+                    "somebody is cut out, and it's small enough to send (\((s?.cut.count ?? 0) / 1000) and \((s?.room.count ?? 0) / 1000) KB)",
+                    (s?.cut.count ?? .max) < 2_400_000 && (s?.room.count ?? .max) < 2_400_000)
+                let clear = s.flatMap { Flip.frames($0.cut, count: Flip.most, small: true)?.first }.map { corner($0) }
+                check(
+                    "the background is gone (\(clear ?? -1)), and it comes back (\(s.flatMap { Flip.frames($0.room, count: Flip.most, small: true)?.first }.map { corner($0) } ?? -1))",
+                    clear == 0 && s.flatMap { Flip.frames($0.room, count: Flip.most, small: true)?.first }.map { corner($0) } == 255)
+                if let s {
+                    riya.setFlip(s, count: Flip.most, live: true); riya.back(.room); riya.announce(faces: true)
+                    for _ in 0..<2 { hand(riya, aisha) }
+                    let g = aisha.friends.first { $0.id == R }?.flip
+                    check(
+                        "a friend gets the picture you chose, not both",
+                        g?.back == .room && g?.cut == nil && g?.file.flatMap(aisha.raw) == s.room)
+                    riya.announce(); hand(riya, aisha)
+                    check("news without a picture keeps the picture", aisha.friends.first { $0.id == R }?.flip == g)
+                    aisha.post([Letter(kind: .wave, ref: UUID())], to: R); hand(aisha, riya);
+                    let sent = riya.data.mail?.values.flatMap { $0 }.contains { $0.text == "faces" }
+                    check("a friend on a new phone gets your picture again", sent == true)
+                    check(
+                        "a sheet of the wrong size is refused",
+                        Flip.frames(s.cut, count: 3, small: true) == nil && Flip.frames(Data([1, 2, 3]), count: 16, small: true) == nil)
+                }
+            }
+            // The same person on two days, and somebody else.
+            if let a = UIImage(named: "seaside")?.cgImage, let b = UIImage(named: "redcup")?.cgImage,
+                let c = UIImage(named: "saree")?.cgImage
+            {
+                let x = FaceMatch.numbers(a), y = FaceMatch.numbers(b), z = FaceMatch.numbers(c)
+                let one = x.flatMap { x in y.map { FaceMatch.score(x, $0) } } ?? -9,
+                    two = x.flatMap { x in z.map { FaceMatch.score(x, $0) } } ?? 9
+                check(
+                    "two photos of one person match (\(Int(one * 100))), and a stranger doesn't (\(Int(two * 100)))",
+                    one > FaceMatch.same && two < FaceMatch.same)
+            }
+            check("nobody is compared unless they turned it on", aisha.findable.isEmpty)
+            riya.data.find = true; riya.announce(); hand(riya, aisha)
+            check("turning it on reaches friends", aisha.friends.first { $0.id == R }?.find == true)
+            riya.data.find = nil; riya.announce(); hand(riya, aisha)
+            check("turning it off reaches them too", aisha.findable.isEmpty)
+            // Chat that does more than words.
+            riya.say("hello", to: A); hand(riya, aisha); var line = riya.chat(A).last!
+            riya.mark(line, "🔥", in: A); hand(riya, aisha); aisha.mark(aisha.chat(R).last!, "😂", in: R); hand(aisha, riya)
+            check(
+                "both can react",
+                aisha.chat(R).last?.marks == ["them": "🔥", "me": "😂"] && riya.chat(A).last?.marks == ["me": "🔥", "them": "😂"])
+            riya.mark(riya.chat(A).last!, "🔥", in: A); hand(riya, aisha)
+            check("the same one twice takes it off", aisha.chat(R).last?.marks == ["me": "😂"])
+            riya.reword(line, "hello you", in: A); hand(riya, aisha)
+            check("changed words get there, and say so", aisha.chat(R).last?.text == "hello you" && aisha.chat(R).last?.edited == true)
+            aisha.touched(Note(kind: .touch, ref: line.id, text: "unsend"), in: R, mine: true)
+            check("you can't unsend somebody else's", aisha.chat(R).last?.id == line.id)
+            if let u = UIImage(named: "saree") {
+                riya.send(u, to: A, reply: line.id); hand(riya, aisha); let got = aisha.chat(R).last
+                check(
+                    "a photo arrives, as an answer",
+                    got?.reply == line.id && got?.file.flatMap(aisha.raw) == riya.chat(A).last?.file.flatMap(riya.raw))
+                let f = got?.file; riya.unsend(riya.chat(A).last!, in: A); hand(riya, aisha)
+                check(
+                    "unsending takes it off both phones, photo and all",
+                    aisha.chat(R).last?.id == line.id && f.flatMap(aisha.raw) == nil && riya.chat(A).last?.id == line.id)
+            }
+            if let f = riya.data.flip {
+                riya.send(f, to: A); hand(riya, aisha);
+                check("your face goes as a sticker", aisha.chat(R).last?.flip?.count == f.count && aisha.chat(R).last?.flip?.file != nil)
+            }
+            riya.say("oops", to: A); line = riya.chat(A).last!; riya.unsend(line, in: A)
+            check("unsent before it left, so it never leaves", riya.waitingFor(A).allSatisfy { $0.ref != line.id })
+            let late = Message(text: "late"); aisha.touched(Note(kind: .touch, ref: late.id, text: "unsend"), in: R, mine: false);
+            aisha.hear(Note(kind: .chat, message: late), in: R, mine: false)
+            check("a message that arrives after it was unsent stays away", aisha.chat(R).allSatisfy { $0.id != late.id })
             // Limits, strangers and leaving.
             let stranger = person("Nobody");
             aisha.receive(Note(kind: .photo, jpeg: u.jpegData(compressionQuality: 0.5)), from: stranger.identity.id, by: nil)
@@ -159,6 +237,92 @@
                     && shelf.items.first.flatMap(shelf.image) != nil && shelf.put([]) { _ in nil } && shelf.image(item) == nil)
             check("the app can reach the widget's folder", WidgetShelf() != nil)
             return (out + [bad == 0 ? "ALL \(out.count) PASS" : "\(bad) FAILED"]).joined(separator: "\n")
+        }
+    }
+#endif
+
+#if DEBUG
+    extension Rehearsal {
+        /// How see-through the top corner is.
+        static func corner(_ g: CGImage) -> Int {
+            var p = [UInt8](repeating: 0, count: 4)
+            let c = CGContext(
+                data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(g, in: CGRect(x: -3, y: -CGFloat(g.height) + 4, width: CGFloat(g.width), height: CGFloat(g.height))); return Int(p[3])
+        }
+        /// Acts out a movement: rest, ease into it, hold, ease back.
+        private static func act(_ q: inout FaceQuiz, _ t: inout Double, _ base: Look, _ moves: [FaceQuiz.Move]) -> FaceQuiz.Event {
+            var last = FaceQuiz.Event.wait
+            for i in 0..<66 {
+                let k = i < 26 ? 0 : i < 38 ? Double(i - 26) / 12 : i < 48 ? 1 : max(0, 1 - Double(i - 48) / 12); var l = base
+                for m in moves {
+                    switch m {
+                    case .left: l.yaw += 0.6 * k;
+                    case .right: l.yaw -= 0.6 * k;
+                    case .up: l.pitch += 0.4 * k;
+                    case .down: l.pitch -= 0.4 * k;
+                    case .tilt: l.roll += 0.4 * k;
+                    case .smile: l.smile += 0.6 * k;
+                    case .blink: l.shut += 0.8 * k;
+                    case .brows: l.brows += 0.6 * k;
+                    case .open: l.open += 0.7 * k;
+                    case .tongue: l.tongue += 0.9 * k
+                    }
+                }
+                t += 1.0 / 60; let e = q.see(l, t); if e != .wait { last = e }; if [.jumped, .wrong, .slow].contains(e) { return e }
+            }
+            return last
+        }
+        private static func people(_ s: FaceQuiz.Step) -> [FaceQuiz.Move] {
+            switch s {
+            case .one(let m): [m];
+            case .both(let a, let b): [a, b];
+            case .light: []
+            }
+        }
+        static func quizzes() -> Bool {
+            var ok = true
+            for n in 0..<365 {
+                let base = Look(
+                    yaw: .random(in: -0.1...0.1), pitch: .random(in: -0.3...0.2), roll: .random(in: -0.12...0.12),
+                    smile: .random(in: 0...0.2), shut: .random(in: 0...0.2), brows: .random(in: 0...0.15))
+                // Somebody real, doing what they're asked.
+                var q = FaceQuiz(quick: n % 5 == 0), t = 0.0, end = FaceQuiz.Event.wait
+                for _ in 0..<12 where end != .finished {
+                    if q.step == .light { q.lit(n % 3 != 0, t); continue }; end = act(&q, &t, base, q.step.map(people) ?? [])
+                }
+                ok = ok && end == .finished
+                // A recording of somebody else's check, played to this one.
+                var r = FaceQuiz(), tape = FaceQuiz(); t = 0; end = .wait
+                while tape.at < 1, let s = tape.step { if s == .light { break }; _ = act(&tape, &t, base, people(s)) }
+                let film = (0..<8).map { _ in FaceQuiz().steps.flatMap(people) }.flatMap { $0 }; t = 0
+                for m in film.prefix(7) where end != .finished {
+                    if r.step == .light { r.lit(false, t); continue }; end = act(&r, &t, base, [m])
+                }
+                if end == .finished { lucky += 1 }
+                // A frozen face, and one that jumps.
+                var z = FaceQuiz(); t = 0; var froze = FaceQuiz.Event.wait
+                for _ in 0..<2400 where froze == .wait || froze == .swapped {
+                    t += 1.0 / 60; froze = z.see(base, t); if z.step == .light { z.lit(false, t) }
+                }
+                ok = ok && froze == .slow
+                var j = FaceQuiz(); t = 0; for _ in 0..<30 { t += 1.0 / 60; _ = j.see(base, t) }; var far = base; far.yaw += 0.9;
+                ok = ok && j.see(far, t + 1.0 / 60) == .jumped
+            }
+            // Seven random movements shouldn't get anyone through more than very rarely.
+            return ok && lucky <= 7
+        }
+        private static var lucky = 0
+        static func lamps() -> Bool {
+            var real = 0, flat = 0
+            for _ in 0..<200 {
+                let shown = Lamp().order.map { Lamp.colours[$0] }, skin = SIMD3(150.0, 105, 85)
+                func noise() -> SIMD3<Double> { .init(.random(in: -0.8...0.8), .random(in: -0.8...0.8), .random(in: -0.8...0.8)) }
+                if Lamp.match(shown, shown.map { skin + skin * $0 * 0.06 + noise() }) { real += 1 }
+                if Lamp.match(shown, shown.map { _ in skin + noise() }) { flat += 1 }
+            }
+            return real >= 190 && flat <= 20
         }
     }
 #endif
