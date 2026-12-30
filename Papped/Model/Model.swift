@@ -61,7 +61,19 @@ struct Pap: Codable, Hashable, Identifiable {
     var on: Bool?
     var x: Double?
     var y: Double?
-    var pic: Pic { Pic(asset: asset, file: file, caption: "\(who), by \(by)", by: by, x: x ?? 0.5, y: y ?? 0.4) }
+    /// Set on photos people post themselves, where `by` is empty.
+    var more: [UUID]?, text: String?, tags: [Named]?
+    /// Every photo in it came straight from the camera in this app.
+    var taken: Bool?
+    /// Where the locked copies are, while this travels through the server.
+    var blobs: [String: Blob]?
+    /// They posted it, rather than being caught by a friend.
+    var posted: Bool { by.isEmpty }
+    var files: [UUID] { (file.map { [$0] } ?? []) + (more ?? []) }
+    var pic: Pic { Pic(asset: asset, file: file, caption: posted ? who : "\(who), by \(by)", by: by, x: x ?? 0.5, y: y ?? 0.4) }
+    var pics: [Pic] { [pic] + (more ?? []).map { Pic(file: $0, caption: who) } }
+    /// "caught by Meera", or "posted by Riya" when it's their own.
+    var how: String { posted ? "posted" : "caught by \(by)" }
 
     /// Six example photos, so the first look isn't an empty page.
     static func examples(_ now: Date) -> [Pap] {
@@ -82,6 +94,7 @@ struct Pap: Codable, Hashable, Identifiable {
 struct Letter: Codable, Hashable, Identifiable {
     enum Kind: String, Codable {
         case photo, pap, issue, circle
+        case edit, ask, answer, nudge, gone, remark, chat, me
         /// No longer sent. Kept so older saves still open.
         case reply
     }
