@@ -127,7 +127,18 @@ extension Store {
                     $0 + $1
                 }
         }
-        data = d; return p
+        data = d; for f in with { ask(f.id, on: p.id) }; return p
+    }
+    /// Remembers who was asked, for good.
+    private func ask(_ id: String, on p: UUID) {
+        let old = data.asked?[p.uuidString] ?? []; guard !old.contains(id) else { return }
+        data.asked = (data.asked ?? [:]).merging([p.uuidString: old + [id]]) { $1 }
+    }
+    /// Somebody in it wants it gone. It leaves every friend's phone, and only you keep it, with the photos you took.
+    private func pull(_ p: Pap, for f: Friend) {
+        let files = p.files; var d = data
+        d.shots += files.map { Shot(id: $0, who: Self.nobody, by: data.name, date: p.date, stage: .printed) }; data = d
+        takeDown(p.id, keeping: true); data.asked?[p.id.uuidString] = nil; tell(.pulled, f, p.text ?? "")
     }
     /// It's on its way or with somebody already, so changing it here isn't enough any more.
     func hasLeft(_ l: Letter) -> Bool {
@@ -155,14 +166,14 @@ extension Store {
         else { return }
         // Read first, then change. Doing both at once stops the app.
         let tags = (data.own?[i].tags ?? []) + [Named(id: f.id, name: f.name)]; data.own?[i].tags = tags;
-        post([Letter(kind: .ask, ref: p.id)], to: f.id)
+        post([Letter(kind: .ask, ref: p.id)], to: f.id); ask(f.id, on: p.id)
     }
     func unname(_ n: Named, on p: Pap) {
         guard let i = data.own?.firstIndex(where: { $0.id == p.id }) else { return }
         data.own?[i].tags?.removeAll { $0.id == n.id }; if n.ok { reissue(p.id) }
     }
     /// Takes one of your posts back, from here and from every friend's phone.
-    func takeDown(_ id: UUID) {
+    func takeDown(_ id: UUID, keeping: Bool = false) {
         let p = data.own?.first { $0.id == id }; clear { $0.pap == id }; var d = data
         d.own?.removeAll { $0.id == id };
         d.pleas?[id.uuidString] = nil
@@ -171,7 +182,7 @@ extension Store {
                 a.filter { $0.ref != id || $0.kind == .gone } + b
             }
         }
-        data = d; p?.files.forEach(scrap)
+        data = d; if !keeping { p?.files.forEach(scrap) }
     }
     /// Deletes a file and, later, its locked copy on the server.
     func scrap(_ file: UUID) {
@@ -389,9 +400,11 @@ extension Store {
         case .answer:
             guard let r = n.ref, let i = data.own?.firstIndex(where: { $0.id == r }), let a = Answer(rawValue: n.text ?? "") else { return }
             let was = data.own?[i].tags?.first { $0.id == id }; var tags = (data.own?[i].tags ?? []).filter { $0.id != id }
+            // Anybody you put a name on can take it down themselves. A friend's guess can only ask you to.
+            if a == .down, was != nil || data.asked?[r.uuidString]?.contains(id) == true, let p = data.own?[i] { pull(p, for: f); return }
             switch a {
             case .yes:
-                tags.append(Named(id: id, name: f.name, ok: true)); data.own?[i].tags = tags; reissue(r)
+                tags.append(Named(id: id, name: f.name, ok: true)); data.own?[i].tags = tags; reissue(r); tell(.named, f, on: r)
                 if was == nil { post([Letter(kind: .ask, ref: r)], to: id) }
             case .no, .down:
                 data.own?[i].tags = tags; if was?.ok == true { reissue(r) }
@@ -421,7 +434,8 @@ extension Store {
             }
             if isMine(p) {
                 guard r.byID == id, let c = f.card, Identity.signer(c)?.isValidSignature(r.sig, for: r.signed) == true else { return }
-                r.by = f.name; put(r); pass(r, on: p, except: id)
+                let new = data.remarks?.contains { $0.id == r.id } != true
+                r.by = f.name; put(r); pass(r, on: p, except: id); if new { heard(of: r, from: f) }
             } else if p.owner == id, r.byID != identity.id {
                 // The owner passes on what others said, but can't put words in the mouth of anyone you know.
                 if let c = card(of: r.byID), Identity.signer(c)?.isValidSignature(r.sig, for: r.signed) != true { return }
@@ -431,7 +445,8 @@ extension Store {
                 } else if card(of: r.byID) == nil, friends.contains(where: { $0.name == r.by }) {
                     r.by = "\(r.by), \(f.name)'s friend"
                 }
-                put(r)
+                let new = data.remarks?.contains { $0.id == r.id } != true; put(r)
+                if new, let w = friends.first(where: { $0.id == r.byID }) { heard(of: r, from: w) }
             }
         case .gone:
             guard let r = n.ref else { return }
@@ -477,6 +492,14 @@ extension Store {
             data.friends?[i] = g
         case .wave: post([Letter(kind: .me, ref: UUID(), text: "faces")], to: id)
         default: break
+        }
+    }
+    /// Somebody said something on yours, or under your own words.
+    func heard(of r: Remark, from f: Friend) {
+        if let k = r.re, data.remarks?.first(where: { $0.id == k })?.byID == identity.id {
+            tell(r.text.isEmoji ? .stuck : .answered, f, on: r.pap, r.text)
+        } else if let p = pap(r.pap), isMine(p) {
+            tell(r.text.isEmoji ? .stuck : .said, f, on: r.pap, r.text)
         }
     }
     func isWithdrawn(_ r: UUID, by: [String]) -> Bool {

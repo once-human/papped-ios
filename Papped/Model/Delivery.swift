@@ -25,7 +25,10 @@ extension Store: Desk {
         var post = data.mail ?? [:]
         for f in friends {
             let sent = Set((post[f.id] ?? []).filter { $0.kind == .photo }.map(\.ref))
-            let s = data.shots.filter { ids.contains($0.id) && !$0.ofMe && isOf($0, f) && !sent.contains($0.id) }.map {
+            // Named before they were here means it could be somebody else with that name, so you're asked first.
+            let s = data.shots.filter {
+                ids.contains($0.id) && !$0.ofMe && isOf($0, f) && !sent.contains($0.id) && ($0.whoID != nil || $0.date >= f.since)
+            }.map {
                 Letter(kind: .photo, ref: $0.id)
             }
             if !s.isEmpty { post[f.id, default: []] += s }
@@ -43,7 +46,7 @@ extension Store: Desk {
             guard let shot, let d = jpeg() else { return nil }
             return Note(
                 kind: .pap, letter: l.id, jpeg: d,
-                pap: Pap(id: shot.id, who: data.name, by: shot.by, date: shot.date, file: shot.id, taken: true))
+                pap: Pap(id: shot.id, who: data.name, by: shot.by, byID: shot.from, date: shot.date, file: shot.id, taken: true))
         case .circle: return nil
         case .issue:
             guard let i = issue(l.ref) else { return nil }
@@ -68,7 +71,7 @@ extension Store: Desk {
         guard !full else { return false }
         data.seen = Array(((data.seen ?? []) + [n.letter]).suffix(2000)); return flush()
     }
-    private func take(_ n: Note, from id: String, by carrier: String?) {
+    func take(_ n: Note, from id: String, by carrier: String?) {
         guard let f = friends.first(where: { $0.id == id }) else { return }
         func good(_ d: Data) -> UIImage? { UIImage(data: d).flatMap { $0.size.width <= 4000 && $0.size.height <= 4000 ? $0 : nil } }
         func keep(_ d: Data) -> UUID? {
@@ -103,6 +106,7 @@ extension Store: Desk {
             p.text = p.text.map { String($0.prefix(600)) }; p.tags = tidy(p.tags)
             let all = ((data.paps ?? []) + [p]).sorted { $0.date > $1.date }
             data.paps = Array(all.prefix(300)); all.dropFirst(300).flatMap(\.files).forEach(scrap)
+            if p.byID == identity.id { tell(.kept, f, on: p.id) }
         case .issue:
             guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }),
                 !isWithdrawn(i.id, by: [id])
