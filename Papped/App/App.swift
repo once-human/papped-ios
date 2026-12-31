@@ -54,7 +54,6 @@ enum Route: Hashable {
             }
         }; tab = t
     }
-    func stopPosting() { withAnimation(.settle) { posting = false }; paths[.make] = [] }
 }
 
 /// Wires the camera, nearby friends and saved data together, and decides between sign-up and the tabs.
@@ -66,6 +65,10 @@ struct Root: View {
     @StateObject private var camera = Camera()
     @StateObject private var nearby = Nearby()
     @State private var eye = Eye()
+    @State private var pull = Pull()
+    /// The photo drawer is there whenever the camera is just the camera.
+    private var drawer: Bool { router.capture == .camera(nil) && router.event == nil }
+    static func peek(_ s: Screen) -> CGFloat { 84 + s.bottom * 0.7 }
     @State private var screen = Screen()
     @State private var step = 0
 
@@ -99,15 +102,15 @@ struct Root: View {
                     if !Camera.isTest { store.identity.save() }
                 }.transition(.opacity)
             }
-            if let c = router.capture { capture(c).transition(.opacity).zIndex(2) }
-            if router.posting {
-                Stack(tab: .make, nearby: nearby) { PostScreen() }.background(Color.paper.ignoresSafeArea()).transition(
+            if let c = router.capture { capture(c).modifier(Behind()).transition(.opacity).zIndex(2) }
+            if router.posting || drawer {
+                Drawer(peek: drawer ? Self.peek(screen) : 0) { Stack(tab: .make, nearby: nearby) { PostScreen() } }.transition(
                     .move(edge: .bottom)
                 ).zIndex(2.5)
             }
             if let i = router.out { Out(issue: i).transition(.opacity).zIndex(3) }
         }.id(step)
-            .environment(\.screen, screen).environment(eye).statusBarHidden()
+            .environment(\.screen, screen).environment(eye).environment(pull).statusBarHidden()
             .onAppear {
                 #if DEBUG
                     openForTest()
@@ -115,7 +118,7 @@ struct Root: View {
                     // The real camera, not the stand-in photos.
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
-                nearby.desk = store; store.dropOld(); online.attach(store)
+                Feel.warm(); Store.sweep(); nearby.desk = store; store.dropOld(); online.attach(store)
                 store.tell = { id, t in if store.data.shy != true { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
             }
             .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight(); store.freshenCast() } }
@@ -194,48 +197,41 @@ struct Root: View {
     }
     private var wantsCamera: Bool { if phase == .active, !router.posting, case .camera = router.capture { return true }; return false }
 
-    private func icon(_ t: String, _ i: UIImage) -> some View {
-        Label {
-            Text(t)
-        } icon: {
-            Image(uiImage: i)
-        }
-    }
     private var tabs: some View {
         TabView(
             selection: Binding(
                 get: { router.tab },
                 set: { t in
-                    if t == .camera { router.open(.camera(nil)) } else if t == router.tab { router.paths[t] = [] } else { router.tab = t }
+                    if t == .camera {
+                        Feel.play(.focus); router.open(.camera(nil))
+                    } else if t == router.tab {
+                        router.paths[t] = []
+                    } else {
+                        router.tab = t
+                    }
                 })
         ) {
-            Tab(value: Router.Tab.issue) {
+            Tab("Home", image: router.tab == .issue ? "tab-home-on" : "tab-home", value: Router.Tab.issue) {
                 Stack(tab: .issue, nearby: nearby) { HomeScreen() }
-            } label: {
-                icon("Home", MenuIcon.home(store, router.tab == .issue))
             }
-            Tab(value: Router.Tab.people) {
+            Tab("Friends", image: router.tab == .people ? "tab-friends-on" : "tab-friends", value: Router.Tab.people) {
                 Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
-            } label: {
-                icon("Friends", MenuIcon.friends(store, router.tab == .people))
             }.badge(store.unreadChats + online.asks.count)
-            Tab(value: Router.Tab.nights) {
+            Tab("Nights", image: router.tab == .nights ? "tab-nights-on" : "tab-nights", value: Router.Tab.nights) {
                 Stack(tab: .nights, nearby: nearby) { NightsScreen() }
-            } label: {
-                icon("Nights", MenuIcon.nights(router.tab == .nights))
             }
             Tab(value: Router.Tab.you) {
                 Stack(tab: .you, nearby: nearby) { YouScreen() }
             } label: {
-                icon("You", MenuIcon.you(store, router.tab == .you))
+                Label {
+                    Text("You")
+                } icon: {
+                    Image(uiImage: MenuIcon.you(store, router.tab == .you))
+                }
             }.badge(store.waiting.count)
-            Tab(value: Router.Tab.camera, role: .search) {
-                Color.film.ignoresSafeArea()
-            } label: {
-                icon("Camera and post", MenuIcon.camera())
-            }
+            Tab("Camera", image: "tab-camera", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
         }
-        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown)
+        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown).feel(.tick, router.tab)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
@@ -246,7 +242,7 @@ struct Root: View {
                 cancel: { router.open(nil) },
                 openLast: { s in
                     router.home(.you); router.go(.photo(store.print(s))); router.open(nil)
-                }, photos: { router.home(.make) })
+                })
         case .darkroom(let shots):
             Darkroom(
                 shots: shots, finish: { router.open(nil) },
@@ -273,10 +269,12 @@ struct Root: View {
                 for (n, g) in list.enumerated() {
                     store.startOver(); router.paths = [:]; router.tab = .issue; router.posting = false; router.capture = nil;
                     router.out = nil; router.adder = nil;
-                    router.picks = []
+                    router.picks = []; pull.by = 0
                     Camera.testScreen = g; openForTest(); step = n + 1
                     try? await Task.sleep(
-                        for: .milliseconds(["published", "maker", "icons", "cast3", "cast4", "cast6"].contains(g) ? 4600 : 2900))
+                        for: .milliseconds(
+                            ["published", "maker", "icons", "cast3", "cast4", "cast6"].contains(g)
+                                ? 4600 : g == "eye" ? 26000 : g == "join2" ? 5100 : 2900))
                     guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
                         continue
                     }
@@ -480,7 +478,20 @@ struct Root: View {
             case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
             case "make", "make0", "cover", "picker": router.home(.make); router.go(.make)
             case "post": router.home(.make)
+            case "mast0", "mast60", "mast110", "mast190": social("cast"); Camera.testScreen = go
+            case "pull", "pulled":
+                router.capture = .camera(nil); if go == "pull" { pull.by = -330 } else { router.home(.make) }
+            case "join2": store.data.joined = false
             case "icons", "flat-write", "flat-read", "flat-react", "flat-send", "flat-tag": social("cast"); Camera.testScreen = go
+            case "eye":
+                // Only numbers are written down: how long it took and how many it chose. Never the photos.
+                social("cast"); Camera.testScreen = "eye-now"
+                Task { @MainActor in
+                    let t = Date(); await eye.look(); let n = eye.nights
+                    let s =
+                        "seconds \(Int(-t.timeIntervalSinceNow * 10)) tenths, nights \(n.count), photos \(n.map(\.count)), chosen \(n.map(\.picks.count)), a year ago \(eye.then?.picks.count ?? 0)"
+                    try? s.write(to: URL.documentsDirectory.appending(path: "tour/eye.txt"), atomically: true, encoding: .utf8)
+                }
             case "nights", "find", "react", "said", "at-write", "at-note", "maker", "cast9", "compose", "alone", "alone2", "cast", "cast1",
                 "cast2", "cast3", "cast4", "cast5", "cast6", "cast7", "cast8", "around",
                 "chat", "chat2", "hold", "friends", "asked", "talk", "add", "invite", "you3", "you4", "friend2", "set2",

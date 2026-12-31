@@ -18,7 +18,7 @@ import Vision
 
     func look() async {
         guard !busy else { return }; let s = PHPhotoLibrary.authorizationStatus(for: .readWrite);
-        guard s == .authorized || s == .limited, !Camera.isTest else { return }
+        guard s == .authorized || s == .limited, !Camera.isTest || Camera.testScreen == "eye-now" else { return }
         busy = true; defer { busy = false }
         let out = Judge.outings(Self.fetch(from: .now.addingTimeInterval(-24 * 86400), to: .now)).filter { $0.count >= 5 }.prefix(4)
         var made: [Night] = []
