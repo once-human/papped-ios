@@ -58,19 +58,40 @@ private struct Weave: UIViewRepresentable {
     @ObservationIgnored var live = false
 }
 /// Opens the menu as soon as you start going back up. iOS on its own waits until you're nearly at the top.
-@MainActor @Observable final class MenuBar {
+///
+/// The bar is Apple's own, and so is the way it opens. All this does is touch the small one, the way a thumb would.
+/// If a later iOS builds its bar differently there's nothing to touch, and it simply opens at the top.
+@MainActor final class MenuBar {
     static let shared = MenuBar()
     private(set) var open = false
+    /// It's being touched by us, not by a thumb, so it doesn't mean "take me back to the start".
+    private(set) var helping = false
     /// How far it's gone in one direction. A few points, so a resting thumb doesn't make it flicker.
-    @ObservationIgnored private var run: CGFloat = 0
+    private var run: CGFloat = 0
+    private weak var bar: UITabBar?
     func moved(_ d: CGFloat) {
         run = (d < 0) == (run < 0) ? run + d : d
-        if run < -8, !open { open = true } else if run > 8, open { open = false }
+        if run < -8, !open { open = true; unfold() } else if run > 8, open { open = false }
     }
-    func reset() { run = 0; if open { open = false } }
-}
-struct Shrinks: ViewModifier {
-    func body(content: Content) -> some View { content.tabBarMinimizeBehavior(MenuBar.shared.open ? .never : .onScrollDown) }
+    func reset() { run = 0; open = false }
+    private func unfold() {
+        if bar?.window == nil { bar = Self.find() }; guard let bar else { return }
+        // Small, it shows one button. Open, it shows all five.
+        var seen: [UIControl] = []
+        func look(_ v: UIView) {
+            guard !v.isHidden, v.alpha > 0.1 else { return }
+            if let c = v as? UIControl, c.bounds.width > 20 { seen.append(c) } else { v.subviews.forEach(look) }
+        }
+        look(bar); guard seen.count == 1 else { return }
+        helping = true; seen[0].sendActions(for: .touchUpInside); DispatchQueue.main.async { self.helping = false }
+    }
+    private static func find() -> UITabBar? {
+        func look(_ c: UIViewController?) -> UITabBar? {
+            guard let c else { return nil }; if let t = c as? UITabBarController { return t.tabBar }
+            for x in c.children { if let b = look(x) { return b } }; return nil
+        }
+        return look(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first)
+    }
 }
 /// Puts a page on paper, and the paper goes up with the page.
 struct OnPaper: ViewModifier {
