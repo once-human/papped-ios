@@ -56,7 +56,7 @@ enum Route: Hashable {
         for t in paths.keys { paths[t]?.removeAll { $0 == .friend(id) || $0 == .chat(id) } }
     }
     func back() { _ = paths[at]?.popLast() }
-    func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
+    func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeOut(duration: c == nil ? 0.3 : 0.2)) { capture = c } }
     func home(_ t: Tab) {
         paths[t] = []; if t == .make { withAnimation(.settle) { posting = true }; return }
         // Posting is over, so the camera under it is too.
@@ -65,6 +65,20 @@ enum Route: Hashable {
                 posting = false; capture = nil
             }
         }; tab = t
+    }
+}
+
+/// Strangers nearby can read your name while "Add a friend" is open, or always, if you said so in Settings.
+private struct Showing: ViewModifier {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    let nearby: Nearby
+    func body(content: Content) -> some View {
+        content.onChange(of: [router.adder != nil, store.data.hidden == false]) { _, v in
+            store.adding = v[0]; nearby.rename()
+        }
+        // A real friend, not one of the made-up ones.
+        .onChange(of: store.friends.filter { !$0.isExample }.count) { a, b in if b > a, store.data.joined { Feel.play(.meet) } }
     }
 }
 
@@ -139,7 +153,7 @@ struct Root: View {
                 #endif
                 Feel.warm(); Store.sweep(); store.sendHeld(); nearby.desk = store; store.dropOld(); online.attach(store)
                 online.still = { [store] in MenuFace.still(store) }
-                store.tell = { id, t in if store.data.shy != true { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
+                store.tell = { id, t in if store.data.shy == false { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
             }
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active { if store.keyless { store.settleKey() }; store.setNight(); store.freshenCast() } else { store.flush() }
@@ -147,7 +161,7 @@ struct Root: View {
             .alert("Your iPhone is full", isPresented: Binding(get: { store.noRoom }, set: { store.noRoom = $0 })) {
                 Button("OK") {}
             } message: {
-                Text("Papped couldn't save the last thing. Make some room, or it won't be here when you come back.")
+                Text("Papped couldn’t save the last thing. Make some room, or it won’t be here when you come back.")
             }
             .task(id: store.data.joined) {
                 guard store.data.joined, !Camera.isTest else { return }
@@ -155,7 +169,7 @@ struct Root: View {
                 if store.data.cast != true { withAnimation { store.bringCast() } }
                 await store.recut(); await store.dressCast(); await store.chins()
             }
-            .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
+            .modifier(Showing(nearby: nearby)).onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
             .onChange(of: wantsOnline, initial: true) { _, on in on ? online.start() : online.stop() }
             .onChange(of: store.data.mail) { _, _ in
                 nearby.flush(); online.kick(); if !Camera.isTest { store.playCast() }
@@ -180,7 +194,7 @@ struct Root: View {
             ) { a in
                 Button("Add them") { a.answer(true) }; Button("Not now", role: .cancel) { a.answer(false) }
             } message: { a in
-                Text("You'll see each other's posts, and you can chat.")
+                Text("You’ll see each other’s posts, and you can chat.")
             }
             .sheet(item: Binding(get: { router.adder }, set: { router.adder = $0 })) { a in
                 AddFriendSheet(invite: a.invite).environment(store).environment(online).environment(router).environment(\.screen, screen)
@@ -221,7 +235,7 @@ struct Root: View {
     }
     /// Looks for people once you've opened People, or once you have friends to find.
     private var wantsNearby: Bool {
-        phase == .active && store.data.joined && !Camera.isTest && store.data.hidden != true
+        phase == .active && store.data.joined && !Camera.isTest
             && (router.tab == .people || !store.friends.isEmpty || store.data.pending?.isEmpty == false)
     }
     private var wantsCamera: Bool { if phase == .active, !router.posting, case .camera = router.capture { return true }; return false }
@@ -395,13 +409,13 @@ struct Root: View {
             store.data.chats = [
                 t.id: [
                     Message(text: "are you still at the beach", date: .now.addingTimeInterval(-700), mine: false),
-                    Message(text: "yes and I'm not leaving", date: .now.addingTimeInterval(-640), mine: true, pap: p.id),
+                    Message(text: "yes and I’m not leaving", date: .now.addingTimeInterval(-640), mine: true, pap: p.id),
                     Message(text: "save me a chair", date: .now.addingTimeInterval(-60), mine: false),
                 ], m.id: lively(), k.id: [Message(text: "Sunday?", date: .now.addingTimeInterval(-7200), mine: true)],
             ]
             store.data.remarks = [
                 Remark(
-                    pap: p.id, byID: m.id, by: "Meera", text: "I have sand in places I didn't know I had",
+                    pap: p.id, byID: m.id, by: "Meera", text: "I have sand in places I didn’t know I had",
                     date: .now.addingTimeInterval(-300)),
                 Remark(pap: p.id, byID: store.identity.id, by: "Riya", text: "worth it", date: .now.addingTimeInterval(-200)),
                 Remark(pap: p.id, byID: k.id, by: "Kabir", text: "🔥", date: .now.addingTimeInterval(-190)),

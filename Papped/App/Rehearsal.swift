@@ -47,18 +47,18 @@
             // Riya only sees Aisha. Aisha carries it.
             check("Aisha is asked about Kabir", riya.wanting(besides: A) == [K])
             guard let p = riya.parcel(to: K, by: A) else { return "FAIL no parcel" }
-            check("Aisha can't open it", aisha.identity.unwrap(p, card: aisha.card) == nil)
+            check("Aisha can’t open it", aisha.identity.unwrap(p, card: aisha.card) == nil)
             check("Aisha takes it", aisha.carry(p, from: R)); riya.took(p.letter, carrier: A)
-            check("she isn't offered it twice", riya.wanting(besides: A).isEmpty && riya.parcel(to: K, by: A) == nil)
+            check("she isn’t offered it twice", riya.wanting(besides: A).isEmpty && riya.parcel(to: K, by: A) == nil)
             check("Riya sees who has it", riya.carriers(for: K) == ["Aisha"])
-            check("Aisha sees she's carrying one", aisha.carrying.first?.count == 1)
+            check("Aisha sees she’s carrying one", aisha.carrying.first?.count == 1)
             guard let q = aisha.carried(for: K).first, let (from, d) = kabir.identity.unwrap(q, card: kabir.card),
                 var n = try? Wire.decode(Note.self, d)
-            else { return (out + ["FAIL Kabir couldn't open it"]).joined(separator: "\n") }
+            else { return (out + ["FAIL Kabir couldn’t open it"]).joined(separator: "\n") }
             n.letter = q.letter; kabir.receive(n, from: from, by: A)
             check("Kabir has it, from Riya, via Aisha", kabir.waiting.last.map { $0.by == "Riya" && $0.via == "Aisha" } == true)
             aisha.handedOver(q.letter, receipt: kabir.identity.receipt(q.letter))
-            check("nothing left on Aisha's phone", aisha.carried(for: K).isEmpty && aisha.carrying.isEmpty)
+            check("nothing left on Aisha’s phone", aisha.carried(for: K).isEmpty && aisha.carrying.isEmpty)
             riya.confirmed([Receipt(letter: p.letter, sig: aisha.identity.receipt(p.letter) ?? Data())])
             check("a receipt signed by the wrong person is ignored", riya.letters(for: K).count == 1)
             riya.confirmed(aisha.receipts(for: R)); aisha.passedOn(aisha.receipts(for: R))
@@ -71,8 +71,8 @@
             guard let k = kabir.waiting.last else { return (out + ["FAIL nothing waiting"]).joined(separator: "\n") }
             kabir.set([k.id], .printed); hand(kabir, aisha); hand(kabir, riya)
             guard let post = aisha.data.paps?.first else { return (out + ["FAIL no post"]).joined(separator: "\n") }
-            check("Aisha's feed has Kabir, caught by Riya", post.who == "Kabir" && post.by == "Riya" && post.owner == K)
-            check("it's in her feed and on her widget", aisha.feed.contains(post) && aisha.tray.map(\.id) == [post.id])
+            check("Aisha’s feed has Kabir, caught by Riya", post.who == "Kabir" && post.by == "Riya" && post.owner == K)
+            check("it’s in her feed and on her widget", aisha.feed.contains(post) && aisha.tray.map(\.id) == [post.id])
             aisha.stick("❤️", on: post); hand(aisha, kabir)
             check("Kabir sees that she likes it", kabir.pap(k.id).map { kabir.stuck(on: $0).map(\.by) } == ["Aisha"])
             aisha.stick("❤️", on: post); hand(aisha, kabir); check("and sees it go", kabir.data.remarks?.isEmpty != false)
@@ -84,10 +84,10 @@
             if let r = aisha.mine(on: post) { aisha.move(r, on: post, to: .init(0.6, 0.1)) }; hand(aisha, kabir)
             check("dragging it moves it, and leaves one", kabir.pap(k.id).map { kabir.stuck(on: $0).map(\.spot) } == [.init(0.6, 0.1)])
             aisha.stick("🔥", on: post, spot: .init(0.5, 0.5)); hand(aisha, kabir)
-            check("putting the same one somewhere else isn't taking it back", kabir.pap(k.id).map { kabir.stuck(on: $0).count } == 1)
+            check("putting the same one somewhere else isn’t taking it back", kabir.pap(k.id).map { kabir.stuck(on: $0).count } == 1)
             if let r = aisha.mine(on: post) { aisha.unsay(r) }; hand(aisha, kabir)
             check("touching your own takes it off, on both phones", aisha.mine(on: post) == nil && kabir.data.remarks?.isEmpty != false)
-            var off = Remark.Spot(0.5, 0.5); off.x = 4000; check("a place outside the photo isn't one", !off.ok)
+            var off = Remark.Spot(0.5, 0.5); off.x = 4000; check("a place outside the photo isn’t one", !off.ok)
 
             // The menu opens on the way up, wherever you are.
             let bar = MenuBar(); (0..<9).forEach { _ in bar.moved(40) }; let down = bar.open
@@ -101,7 +101,7 @@
                 return p.contains(CGPoint(x: x, y: y))
             }
             let leaning = [0.02, 0.7], middle = [0.2, 0.8]
-            check("a head that leans over the side isn't cut", seen(leaning, 5, 62))
+            check("a head that leans over the side isn’t cut", seen(leaning, 5, 62))
             let arms = [seen(leaning, 5, 80), seen(leaning, 95, 80), seen(middle, 5, 62), seen(middle, 95, 62)]
             check("a shoulder or an arm never comes out", !arms.contains(true))
             check("hair over the top is never cut", seen(middle, 5, 40) && seen(middle, 95, 40))
@@ -127,7 +127,7 @@
             }
             let whole = film { _ in true }, blink = film { $0 < 1 || $0 > 2 }, gone = film { $0 < 0.5 }, hidden = film { $0 < 3.6 }
             check("three, two, one, and it films to the end", whole.1 == [3, 2, 1] && whole.0.worked == true && !whole.2)
-            check("losing your face for a second doesn't start it again", blink.0.worked == true && !blink.2)
+            check("losing your face for a second doesn’t start it again", blink.0.worked == true && !blink.2)
             check("walking off does", gone.2)
             check("hiding behind your hand while it films is fine", hidden.0.worked == true)
 
@@ -144,7 +144,7 @@
                 }
                 all(); check("a post arrives with its words", kabir.pap(g.id)?.text == "hello" && kabir.pap(g.id)?.files.isEmpty == false)
                 check(
-                    "only Aisha is asked, and Kabir isn't told",
+                    "only Aisha is asked, and Kabir isn’t told",
                     aisha.asks.count == 1 && kabir.asks.isEmpty && kabir.pap(g.id)?.tags?.isEmpty != false)
                 aisha.answer(aisha.asks[0], .yes); all();
                 check("her yes reaches everyone, and counts once", kabir.pap(g.id)?.tags?.first?.name == "Aisha" && aisha.pappedBy == 1)
@@ -161,7 +161,7 @@
                     aisha.threads(on: g).first?.answers.map(\.text) == ["thank you", "anytime"])
                 aisha.stick("🔥", on: aisha.pap(g.id)!, re: nice.id); all()
                 check(
-                    "a reaction to a comment gets round, and isn't one to the photo",
+                    "a reaction to a comment gets round, and isn’t one to the photo",
                     kabir.stuck(to: nice, on: g).map(\.by) == ["Aisha"] && kabir.stuck(on: g).isEmpty)
                 if let r = kabir.remarks(on: g).first(where: { $0.id == nice.id }) { kabir.reword(r, "very nice"); all() }
                 check(
@@ -191,19 +191,19 @@
                     "naming somebody later asks them first",
                     kabir.asks.contains { $0.pap == g.id } && aisha.pap(g.id)?.tags?.contains { $0.id == K && $0.ok } != true)
                 // Notes for a day.
-                riya.setNow("who's up", photo: UIImage(named: "tea")); all()
+                riya.setNow("who’s up", photo: UIImage(named: "tea")); all()
                 check(
                     "a note gets there, with its photo",
-                    kabir.nows.first.map { $0.now.text == "who's up" && $0.new && $0.now.file.flatMap(kabir.raw) != nil } == true)
-                if let n = kabir.nows.first?.now { kabir.heard(n) }; check("and isn't new once it's read", kabir.nows.first?.new == false)
-                riya.dropNow(); all(); check("and goes when it's taken back", kabir.nows.isEmpty)
-                check("a day later it's gone anyway", !Now(text: "old", date: .now.addingTimeInterval(-86500)).isOn)
+                    kabir.nows.first.map { $0.now.text == "who’s up" && $0.new && $0.now.file.flatMap(kabir.raw) != nil } == true)
+                if let n = kabir.nows.first?.now { kabir.heard(n) }; check("and isn’t new once it’s read", kabir.nows.first?.new == false)
+                riya.dropNow(); all(); check("and goes when it’s taken back", kabir.nows.isEmpty)
+                check("a day later it’s gone anyway", !Now(text: "old", date: .now.addingTimeInterval(-86500)).isOn)
                 riya.setCover(UIImage(named: "hills")); all()
                 check("a cover photo reaches your friends", kabir.friends.first { $0.id == R }?.cover.flatMap(kabir.raw) != nil)
                 // What the phone works out.
                 for i in 0..<6 { riya.say("a\(i)", to: K) }; all(); for i in 0..<6 { kabir.say("b\(i)", to: R) }; all()
                 for i in 0..<12 { aisha.say("spam\(i)", to: R) }; all()
-                check("talking both ways makes you close, being messaged doesn't", riya.closest.first?.id == K)
+                check("talking both ways makes you close, being messaged doesn’t", riya.closest.first?.id == K)
                 check("and it fades", (riya.closeness(now: .now.addingTimeInterval(28 * 86400))[K] ?? 9) < (riya.closeness()[K] ?? 0) * 0.3)
                 riya.takeDown(g.id); all();
                 check(
@@ -239,9 +239,9 @@
                 let x = Double(n % 16), y = Double(n / 16), z = 0.4 + x * 0.004, r = (x - 8) * (x - 8) + (y - 8) * (y - 8)
                 flat.append((x, y, z)); nose.append((x, y, z - 0.05 * exp(-r / 18)))
             }
-            check("a tilted photo is flat, and a nose isn't", FaceCheck.flatness(flat) < 0.002 && FaceCheck.flatness(nose) > 0.006)
+            check("a tilted photo is flat, and a nose isn’t", FaceCheck.flatness(flat) < 0.002 && FaceCheck.flatness(nose) > 0.006)
 
-            check("a year of made-up people pass, and cheats don't", quizzes())
+            check("a year of made-up people pass, and cheats don’t", quizzes())
             check("the lamp shows on a face, not on a picture of one", lamps())
             // Moving pictures.
             let walk = Flip.path(from: 2, to: 37), jumps = zip(walk, walk.dropFirst() + [walk[0]]).map { abs($0 - $1) }
@@ -257,7 +257,7 @@
             }
             let all = Flip.fit(lean, in: CGSize(width: 560, height: 700))
             check(
-                "leaning in doesn't cut off anybody's hair",
+                "leaning in doesn’t cut off anybody’s hair",
                 all.map { r, _ in
                     abs(r.height - r.width * 1.25) < 1 && r.minX >= 0 && r.maxX <= 560.5 && r.maxY <= 700.5
                         && lean.allSatisfy {
@@ -266,14 +266,14 @@
                         }
                 } == true)
             check(
-                "a shaky hand is taken out, a real move isn't",
+                "a shaky hand is taken out, a real move isn’t",
                 zip(held, held.dropFirst()).allSatisfy { $1 - $0 > -0.5 && $1 - $0 < 6 } && held[39] - held[0] > 120)
             if let p = UIImage(named: "saree"), let f = PostScreen.faces(p).first {
                 let r = CGRect(
                     x: f.minX * p.size.width, y: f.minY * p.size.height, width: f.width * p.size.width, height: f.height * p.size.height)
                 let c = Scissors.crop(p, around: r)!, s = Scissors.cut(Array(repeating: c, count: Flip.most))
                 check(
-                    "somebody is cut out, and it's small enough to send (\((s?.cut.count ?? 0) / 1000) and \((s?.room.count ?? 0) / 1000) KB)",
+                    "somebody is cut out, and it’s small enough to send (\((s?.cut.count ?? 0) / 1000) and \((s?.room.count ?? 0) / 1000) KB)",
                     (s?.cut.count ?? .max) < 2_400_000 && (s?.room.count ?? .max) < 2_400_000)
                 let clear = s.flatMap { Flip.frames($0.cut, count: Flip.most, small: true)?.first }.map { corner($0) }
                 check(
@@ -304,7 +304,7 @@
                 let one = x.flatMap { x in y.map { FaceMatch.score(x, $0) } } ?? -9,
                     two = x.flatMap { x in z.map { FaceMatch.score(x, $0) } } ?? 9
                 check(
-                    "two photos of one person match (\(Int(one * 100))), and a stranger doesn't (\(Int(two * 100)))",
+                    "two photos of one person match (\(Int(one * 100))), and a stranger doesn’t (\(Int(two * 100)))",
                     one > FaceMatch.same && two < FaceMatch.same)
             }
             check("nobody is compared unless they turned it on", aisha.findable.isEmpty)
@@ -317,7 +317,7 @@
             check(
                 "everyone arrives, with photos and chats",
                 crew.friends.count == Cast.people.count && crew.feed.count == Cast.posts.count + 1 && crew.unreadChats == 1)
-            check("asks if it's you", crew.asks.count == 1); if let a = crew.asks.first { crew.answer(a, .yes) }
+            check("asks if it’s you", crew.asks.count == 1); if let a = crew.asks.first { crew.answer(a, .yes) }
             _ = crew.cues(); check("saying yes puts your name on it", crew.withMe.count == 1)
             let A1 = Cast.id("Aisha"); crew.say("are you there?", to: A1)
             check("a message is on its way", crew.isWaiting(crew.chat(A1).last!, for: A1))
@@ -341,9 +341,9 @@
             // The front page.
             let front = person("Front"); front.bringCast(); let fronts = (0..<5).compactMap { _ in front.nextFront() }
             check("five openings, five different photos", Set(fronts).count == 5)
-            check("nobody's photo is lost by the order", Set(front.ranked.map(\.id)) == Set(front.feed.map(\.id)))
+            check("nobody’s photo is lost by the order", Set(front.ranked.map(\.id)) == Set(front.feed.map(\.id)))
             check(
-                "people you might know aren't people you know",
+                "people you might know aren’t people you know",
                 !front.known.isEmpty && front.known.allSatisfy { !front.isFriend($0.id) && !$0.through.isEmpty })
             check(
                 "searching for a name finds them", !front.search("aisha", labels: [:]).isEmpty && front.search("qwxz", labels: [:]).isEmpty)
@@ -377,7 +377,7 @@
                 FaceCheck.ready(still: 15, solid: 3, flat: 0, waited: 0.3, quick: true) == .no
                     && FaceCheck.ready(still: 30, solid: 7, flat: 0, waited: 0.8, quick: true) == .yes)
             check(
-                "a flat face still doesn't pass",
+                "a flat face still doesn’t pass",
                 FaceCheck.ready(still: 99, solid: 0, flat: 20, waited: 9, quick: true) == .far
                     && FaceCheck.ready(still: 99, solid: 0, flat: 0, waited: 9, quick: false) == .far)
             // Faces on photos.
@@ -388,7 +388,7 @@
             check(
                 "emoji are emoji", "🔥".isEmoji && "👨‍👩‍👧".isEmoji && "🇮🇳".isEmoji && !"7".isEmoji && !"a".isEmoji && !"🔥🔥".isEmoji && !"".isEmoji
             )
-            aisha.arrived(R, typing: true); check("a friend can be here, a stranger can't", aisha.isHere(R)?.typing == true);
+            aisha.arrived(R, typing: true); check("a friend can be here, a stranger can’t", aisha.isHere(R)?.typing == true);
             aisha.arrived("nobody", typing: true); check("not even for a moment", aisha.present.count == 1)
             // Chat that does more than words.
             riya.say("hello", to: A); hand(riya, aisha); var line = riya.chat(A).last!
@@ -407,7 +407,7 @@
             riya.reword(line, "hello you", in: A); hand(riya, aisha)
             check("changed words get there, and say so", aisha.chat(R).last?.text == "hello you" && aisha.chat(R).last?.edited == true)
             aisha.touched(Note(kind: .touch, ref: line.id, text: "unsend"), in: R, mine: true)
-            check("you can't unsend somebody else's", aisha.chat(R).last?.id == line.id)
+            check("you can’t unsend somebody else’s", aisha.chat(R).last?.id == line.id)
             if let u = UIImage(named: "saree") {
                 riya.send(u, to: A, reply: line.id); hand(riya, aisha); let got = aisha.chat(R).last
                 check(
@@ -430,7 +430,7 @@
             // Limits, strangers and leaving.
             let stranger = person("Nobody");
             aisha.receive(Note(kind: .photo, jpeg: u.jpegData(compressionQuality: 0.5)), from: stranger.identity.id, by: nil)
-            check("strangers can't send anything", aisha.waiting.filter { $0.example != true }.isEmpty)
+            check("strangers can’t send anything", aisha.waiting.filter { $0.example != true }.isEmpty)
             aisha.data.carries = false; check("carrying can be turned off", !aisha.carry(p, from: R)); aisha.data.carries = true
             _ = aisha.carry(p, from: R); aisha.data.held?[0].date = .now.addingTimeInterval(-30 * 86400); aisha.dropOld()
             check("old parcels are thrown away", aisha.data.held?.isEmpty == true && aisha.carried(for: K).isEmpty)
@@ -453,7 +453,7 @@
                 "widget shelf saves, repeats quietly, and clears",
                 shelf.put([item]) { _ in u } && !shelf.put([item]) { _ in u }
                     && shelf.items.first.flatMap(shelf.image) != nil && shelf.put([]) { _ in nil } && shelf.image(item) == nil)
-            check("the app can reach the widget's folder", WidgetShelf() != nil)
+            check("the app can reach the widget’s folder", WidgetShelf() != nil)
             return (out + [bad == 0 ? "ALL \(out.count) PASS" : "\(bad) FAILED"]).joined(separator: "\n")
         }
     }
