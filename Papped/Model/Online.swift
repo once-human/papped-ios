@@ -220,7 +220,7 @@ import UIKit
         for b in st.data.trash ?? [] {
             if (try? await s.call("DELETE", "/v1/blob/\(b)", as: i)) != nil { st.data.trash?.removeAll { $0 == b } }
         }
-        await sendReports()
+        await sendReports(); await sendBlocks(); await dropTaken()
     }
     /// So a new phone can show both sides of a chat. Sealed to your own key.
     private func copyToMyself(_ n: Note, _ to: String) async {
@@ -407,12 +407,35 @@ import UIKit
             {
                 b["photo"] = j.base64EncodedString()
             }
+            if let k = r.kind { b["kind"] = k }; if let x = r.blob { b["blob"] = x.id; b["key"] = x.key.base64EncodedString() }
             guard (try? await s.call("POST", "/v1/reports", try? JSONSerialization.data(withJSONObject: b), as: i)) != nil else { continue }
             if let k = st.data.reports?.firstIndex(where: { $0.id == r.id }) {
                 st.data.reports?[k].sent = true; st.data.reports?[k].photo = nil
             }
             if let p = r.photo { st.erase(p) }
         }
+    }
+    /// The server has to know who you've blocked. Otherwise they could still look you up and ask.
+    private func sendBlocks() async {
+        guard let (s, st, i) = try? need() else { return }
+        let want = Set(st.blocked.map(\.id).filter { $0.count == 32 }), has = Set(st.data.blockedThere ?? [])
+        for id in want.subtracting(has) where (try? await s.call("PUT", "/v1/blocks/\(id)", as: i)) != nil {
+            st.data.blockedThere = (st.data.blockedThere ?? []) + [id]
+        }
+        for id in has.subtracting(want) where (try? await s.call("DELETE", "/v1/blocks/\(id)", as: i)) != nil {
+            st.data.blockedThere?.removeAll { $0 == id }
+        }
+    }
+    private struct Taken: Decodable { var taken: [String], back: [String], now: Double }
+    @ObservationIgnored private var lookedAt = Date.distantPast
+    /// Photos that were reported, with proof, come off every phone and not only the one that reported them.
+    private func dropTaken() async {
+        guard -lookedAt.timeIntervalSinceNow > 300, let (s, st, i) = try? need() else { return }; lookedAt = .now
+        let since = st.data.takenAt.map { "?since=\(Int($0))" } ?? ""
+        guard let t = try? await s.json(Taken.self, "GET", "/v1/taken" + since, as: i) else { return }
+        let gone = Set(t.taken), files = Set((st.data.blobs ?? [:]).filter { gone.contains($0.value.id) }.keys)
+        for p in st.data.paps ?? [] where p.files.contains(where: { files.contains($0.uuidString) }) { st.hidePap(p) }
+        st.data.takenAt = t.now
     }
     /// Deletes the account, its photos, chats and backup from the server.
     func leave() async throws {

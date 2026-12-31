@@ -3,10 +3,12 @@ import SwiftUI
 /// Something a person flagged. Kept on this phone.
 struct Report: Codable, Hashable, Identifiable {
     enum Reason: String, Codable, CaseIterable {
-        case fake, consent, sexual, hate, minor
+        case fake, pretend, consent, sexual, hate, threat, minor
         var name: String {
             switch self {
             case .fake: "It's AI, or not a real photo";
+            case .pretend: "They're pretending to be somebody";
+            case .threat: "It's a threat, or I don't feel safe";
             case .consent: "I didn't agree to this";
             case .sexual: "Nudity or sexual content";
             case .hate: "Bullying or hate";
@@ -17,6 +19,8 @@ struct Report: Codable, Hashable, Identifiable {
     var id = UUID(); var date = Date(); var reason: Reason; var about: String; var ref: String
     /// Who it's about, what they wrote, and a copy of the photo until it has been sent.
     var whom: String?, words: String?, photo: UUID?, sent: Bool?
+    /// What sort of thing it is, and where the locked original is, so it can be checked and hidden for everybody.
+    var kind: String?, blob: Blob?
 }
 
 /// Report first, then decide about the person. The thing itself disappears straight away.
@@ -27,30 +31,42 @@ struct Reporting: ViewModifier {
     let about: String
     let ref: String
     var words: String?
+    var kind = "account"
+    /// The id of whoever wrote it, when they aren't a friend.
+    var whom: String?
+    var photo: UUID?
     var remove: () -> Void
+    var cancel: () -> Void = {}
     @State private var after = false
     func body(content: Content) -> some View {
         content
             .confirmationDialog("What's wrong with it?", isPresented: $on, titleVisibility: .visible) {
                 ForEach(Report.Reason.allCases, id: \.self) { r in
                     Button(r.name) {
-                        store.file(Report(reason: r, about: about, ref: ref, whom: friend?.id, words: words)); after = true
+                        store.file(
+                            Report(reason: r, about: about, ref: ref, whom: friend?.id ?? whom, words: words, kind: kind), photo: photo);
+                        after = true
                     }
                 }
             } message: {
-                Text("It disappears from your iPhone, and a person at Papped looks at it. \(about) isn't told.")
+                Text(
+                    friend?.id ?? whom == nil
+                        ? "It disappears from your iPhone. \(about) isn't told."
+                        : "It disappears from your iPhone, and a person at Papped looks at it. \(about) isn't told.")
             }
+            .onChange(of: on) { _, o in if !o, !after { cancel() } }.feel(after, on: .done)
             .alert("Reported", isPresented: $after) {
                 if let friend {
                     Button("Block \(friend.name) too", role: .destructive) {
                         remove(); store.block(friend)
                     }
                 }
-                Button("Done") { remove() }
+                Button("Done", role: .cancel) { remove() }
             } message: {
                 Text(
                     friend == nil
-                        ? "It's gone from this iPhone." : "Blocking also removes everything they've sent and stops them finding you.")
+                        ? "It's gone from this iPhone." : "Blocking also removes everything they've sent. They can't find you or reach you."
+                )
             }
     }
 }
@@ -62,10 +78,16 @@ struct RealScreen: View {
         ("One person, one account.", "You text us from your own number, so nobody can open a second account on it or use somebody else's."),
         (
             "A real face.",
-            "The face check asks for movements in an order nobody can guess and looks for depth, so a photo or a screen won't pass."
+            "The face check asks for movements in an order nobody can guess and looks for depth, so holding up a photo or a screen is very hard to get away with."
         ),
-        ("Nobody can borrow yours.", "The photo strangers see is taken live, during the check. Nobody can put somebody else's face there."),
-        ("Your name needs your yes.", "If someone puts your name on a photo, nobody else sees it until you agree."),
+        (
+            "Nobody can borrow yours.",
+            "Your picture is compared with your own face, on your iPhone. The photo from the face check is never shown to anyone."
+        ),
+        (
+            "Your name needs your yes.",
+            "If someone puts your name on a photo, nobody else sees it until you agree. You can also take the photo down yourself."
+        ),
         (
             "Numbers that mean something.",
             "\u{201C}Papped by\u{201D} counts different people who photographed someone, once each, and only when both agreed. There's nothing to buy."
