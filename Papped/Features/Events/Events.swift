@@ -1,12 +1,5 @@
 import SwiftUI
 
-extension Date {
-    /// "21.40"
-    var clock: String { Self.wall.string(from: self) }
-    private static let wall: DateFormatter = {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "HH.mm"; return f
-    }()
-}
 extension Event {
     var when: String {
         switch state {
@@ -377,22 +370,18 @@ struct PersonScreen: View {
     let name: String
     var body: some View {
         let shot = store.events.map { e in (e, e.frames.filter { $0.by == name && $0.shot == nil }) }.filter { !$0.1.isEmpty }
-        let on = store.lookouts.contains(name)
         Page {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).font(.fig(96, .semibold)).tracking(-5.6).lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Color.flashRed)
-                    Text("You haven't met. This is what they saw.").font(.fig(20)).padding(.top, 4)
-                    Button(on ? "On your lookout" : "I want to catch them") { withAnimation(.settle) { store.look(name, !on) } }
-                        .buttonStyle(
-                            InkButton()
-                        ).padding(.top, 24)
-                    Text(
-                        on
-                            ? "They're in Friends, under On the lookout."
-                            : "Nobody is added without saying yes."
-                    )
-                    .font(.fig(16, .regular)).foregroundStyle(Color.soft).padding(.top, 10)
+                    Text(shot.isEmpty ? "You're not friends yet." : "You haven't met. This is what they saw.").font(.fig(20)).padding(
+                        .top, 4)
+                    if shot.isEmpty {
+                        Text("Nothing of theirs here yet. When a friend of yours posts with them, you'll see it on Home.").font(
+                            .fig(18, .regular)
+                        )
+                        .foregroundStyle(Color.soft).padding(.top, 14)
+                    }
                     ForEach(shot, id: \.0.id) { e, frames in
                         Button {
                             router.go(.event(e.id))

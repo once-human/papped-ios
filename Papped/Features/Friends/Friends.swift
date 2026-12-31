@@ -7,14 +7,10 @@ struct FriendsScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     @ObservedObject var nearby: Nearby
-    @State private var naming = false
-    @State private var text = ""
-    @State private var wanted: Wanting?
     @State private var trouble: String?
-    /// Chats, everyone, or the ones you want to catch.
+    /// Chats, or everyone.
     @State private var part = 0
     @State private var find = ""
-    private struct Wanting: Identifiable { let id: String }
     /// The ones you kept at the top, then whoever spoke last. When you're looking for somebody it's everyone.
     private var talking: [Friend] {
         let pins = store.data.pins ?? []
@@ -32,12 +28,13 @@ struct FriendsScreen: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     Text("Friends").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
                     requests
+                    ForEach(store.owing.prefix(1), id: \.friend.id) { OwedCard(friend: $0.friend, shots: $0.shots).padding(.top, 14) }
                     if store.friends.isEmpty {
-                        empty; near; lookout
+                        empty; near; away
                     } else {
                         VStack(spacing: 12) {
                             FindBox(text: $find)
-                            Picking(options: ["Chats", "Everyone \(store.friends.count)", "Lookout"], on: $part)
+                            Picking(options: ["Chats", "Everyone \(store.friends.count)"], on: $part)
                         }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
                         // Rebuilt for each part. Otherwise a row from one list stays put in the next.
                         LazyVStack(alignment: .leading, spacing: 0) {
@@ -52,8 +49,7 @@ struct FriendsScreen: View {
                                         .pen(32)
                                     ).foregroundStyle(Color.pencil).padding(.horizontal, 22).padding(.top, 22)
                                 }
-                            case 1: near; everyone
-                            default: lookout
+                            default: near; everyone; away
                             }
                         }.id(part)
                     }
@@ -73,26 +69,8 @@ struct FriendsScreen: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .sheet(item: $wanted) { w in
-            WantedSheet(name: w.id) {
-                store.look(w.id, true); router.open(.camera(nil))
-            }.environment(\.screen, screen)
-        }
         .task {
             if Camera.isTest, Camera.testScreen == "everyone" { part = 1 }
-            if Camera.isTest, Camera.testScreen == "wanted" {
-                try? await Task.sleep(for: .milliseconds(500)); wanted = Wanting(id: "Kabir")
-            }
-        }
-        .alert("Who are you after?", isPresented: $naming) {
-            TextField("Their name", text: $text)
-            Button("Add") {
-                let n = text.trimmed; text = ""; guard !n.isEmpty else { return }
-                withAnimation(.settle) {
-                    if !store.names.contains(n) { store.data.crew.append(n) }; store.look(n, true)
-                }
-            }
-            Button("Cancel", role: .cancel) { text = "" }
         }
         .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) { Button("OK") {} }
     }
@@ -112,7 +90,7 @@ struct FriendsScreen: View {
     private var empty: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("It's quiet\nin here.").font(.fig(50)).tracking(-2).lineSpacing(-7)
-            Text("Papped is only as good as your friends. Send three of them your link and it starts tonight.").font(.fig(19, .regular))
+            Text("Send a friend your link. Their photos show up here once you've both said yes.").font(.fig(19, .regular))
                 .foregroundStyle(Color.soft)
             ShareLink(
                 item: Invite.link(store), message: Text(store.data.username.map { "Add me on Papped. I'm @\($0)." } ?? "Add me on Papped.")
@@ -121,7 +99,7 @@ struct FriendsScreen: View {
     }
     @ViewBuilder private var list: some View {
         ForEach(talking) { row($0) }
-        if talking.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
+        if talking.isEmpty, !find.trimmed.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
     }
     /// The face goes to their profile. The rest goes to your chat.
     private func row(_ f: Friend) -> some View {
@@ -160,9 +138,7 @@ struct FriendsScreen: View {
                 withAnimation(.settle) { store.data.pins = (store.data.pins ?? []).filter { $0 != f.id } + (pin ? [] : [f.id]) }
             }
             Button("See profile", systemImage: "person.crop.square") { router.go(.friend(f.id)) }
-            Button("Pap \(f.name)", systemImage: "camera") {
-                store.look(f.name, true); router.open(.camera(nil))
-            }
+            Button("Pap \(f.name)", systemImage: "camera") { router.pap(f) }
         }
     }
     /// All of them by name, with letters to find your way when there are a lot.
@@ -189,7 +165,7 @@ struct FriendsScreen: View {
                 }.buttonStyle(.plain)
             }
         }
-        if all.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
+        if all.isEmpty, !find.trimmed.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
     }
     private func status(_ f: Friend) -> String {
         !f.reachable ? "Add each other again to connect" : store.chat(f.id).isEmpty ? "Say something" : ""
@@ -224,54 +200,46 @@ struct FriendsScreen: View {
                 }
         }
     }
-    private var lookout: some View {
-        let names = (store.lookouts + store.names.filter { !store.lookouts.contains($0) }).filter {
-            find.trimmed.isEmpty || $0.localizedCaseInsensitiveContains(find.trimmed)
-        }
-        return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("On the lookout").font(.fig(34)).tracking(-0.9)
-                Text("Everyone you want to catch. Tap a name to send their poster.").font(.fig(18, .regular)).foregroundStyle(Color.soft)
-            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 6)
-            ForEach(names, id: \.self) { n in
-                let t = store.times(n)
-                Button {
-                    wanted = Wanting(id: n)
-                } label: {
-                    line(n, t == 0 ? "still at large" : t == 1 ? "caught once" : "caught \(t) times", struck: t > 0)
-                }.buttonStyle(.plain).padding(.horizontal, 22)
-                    .contextMenu {
-                        if store.data.crew.contains(n) {
-                            Button("Take off the list", role: .destructive) {
-                                withAnimation(.settle) {
-                                    store.data.crew.removeAll { $0 == n }; store.look(n, false)
-                                }
+    /// The ones you've photographed who aren't on Papped. What you took is waiting for them.
+    @ViewBuilder private var away: some View {
+        let all = store.absent.filter { find.trimmed.isEmpty || $0.name.localizedCaseInsensitiveContains(find.trimmed) }
+        if !all.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Not here yet").font(.fig(34)).tracking(-0.9).padding(.bottom, 8)
+                ForEach(all, id: \.name) { n, shots in
+                    HStack(spacing: 14) {
+                        ZStack {
+                            if let s = shots.first {
+                                Photo(print: store.print(s)).frame(width: 46, height: 56).padding(4).padding(.bottom, 6).background {
+                                    Stock(.card)
+                                }.shadow(color: .ink.opacity(0.25), radius: 3, y: 2).rotationEffect(.degrees(-3))
+                            } else {
+                                FaceStamp(.letter(n), size: 52)
                             }
+                        }.frame(width: 58)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(n).font(.fig(20)).lineLimit(1)
+                            Text(
+                                shots.isEmpty
+                                    ? "No photos of them yet" : shots.count == 1 ? "1 photo waiting" : "\(shots.count) photos waiting"
+                            ).font(.fig(15, .regular)).foregroundStyle(Color.soft)
+                        }
+                        Spacer(minLength: 6)
+                        ShareLink(
+                            item: Invite.link(store),
+                            message: Text(
+                                shots.isEmpty
+                                    ? "Add me on Papped."
+                                    : "I have \(shots.count == 1 ? "a photo" : "\(shots.count) photos") of you, waiting on Papped.")
+                        ) { Text("Tell \(n)").font(.fig(15)).lineLimit(1) }.buttonStyle(.glass)
+                    }.padding(.vertical, 8).contentShape(Rectangle()).contextMenu {
+                        Button("Take \(n) off this list", systemImage: "xmark", role: .destructive) {
+                            withAnimation(.settle) { store.data.crew.removeAll { $0 == n } }
                         }
                     }
-            }
-            Button {
-                naming = true
-            } label: {
-                HStack {
-                    Image(systemName: "plus"); Text("Add a name")
-                }.font(.fig(18)).frame(maxWidth: .infinity, minHeight: 58).overlay(Capsule().stroke(Color.ink, lineWidth: 1.5))
-                    .contentShape(Capsule())
-            }.buttonStyle(.plain).padding(22)
-        }
-    }
-    private func line(_ n: String, _ note: String, struck: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                FaceStamp(store.friend(named: n).map(FaceStamp.Who.friend) ?? .name(n), size: 42).padding(.trailing, 6)
-                Text(n).font(.pen(46)).lineLimit(1).overlay {
-                    Rectangle().fill(Color.pencil).frame(height: 3).rotationEffect(.degrees(-3)).scaleEffect(x: struck ? 1.08 : 0)
                 }
-                Spacer(); Text(note).font(.fig(16, .regular)).foregroundStyle(Color.soft);
-                Image(systemName: "chevron.right").foregroundStyle(Color.soft)
-            }.frame(height: 70)
-            Rectangle().fill(Color.ink.opacity(0.35)).frame(height: 1)
-        }.contentShape(Rectangle())
+            }.padding(.horizontal, 22).padding(.top, 36)
+        }
     }
 }
 
@@ -288,7 +256,7 @@ struct FriendScreen: View {
     @State private var blocking = false
     var body: some View {
         if let f = store.friends.first(where: { $0.id == id }) {
-            let issues = store.theirs.filter { $0.ownerID == id }, shots = store.shots(of: f.name).map(store.print),
+            let issues = store.theirs.filter { $0.ownerID == id }, shots = store.shots(of: f).map(store.print),
                 wait = store.waitingFor(id).count
             let paps = store.feed.filter { $0.owner == id }, posts = paps.filter(\.posted),
                 kept = paps.filter { !$0.posted }.map { $0.pic.print() }
@@ -300,7 +268,7 @@ struct FriendScreen: View {
                             title: f.name,
                             photo: f.cover.map { Print(id: $0.uuidString, file: $0) } ?? kept.first ?? posts.first?.pic.print() ?? shots
                                 .first ?? issues.first?.cover?.print(),
-                            line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
+                            line: shots.isEmpty ? "Not caught\nyet." : "Caught,\nby you.",
                             sub: (f.username.map { "@\($0), " } ?? "")
                                 + (f.isExample ? "an example" : "friends since \(f.since.formatted(.dateTime.day().month(.wide)))"),
                             faced: f.faced,
@@ -310,7 +278,7 @@ struct FriendScreen: View {
                         )
                         .overlay(alignment: .bottom) {
                             Button {
-                                store.look(f.name, true); router.open(.camera(nil))
+                                router.pap(f)
                             } label: {
                                 Text("Pap \(f.name)").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 54)
                                     .background(Color.card, in: Capsule())
@@ -344,7 +312,10 @@ struct FriendScreen: View {
                         }
                         Together(friend: f)
                         if !posts.isEmpty { PostGrid(posts: posts).padding(.top, 50) }
-                        Prints(caught: kept + shots, shot: theirs, none: ("You haven't caught them yet.", "Nothing by them yet.")).padding(
+                        Prints(
+                            caught: kept + shots, shot: theirs, names: ("Of \(f.name)", "By \(f.name)"),
+                            none: ("You haven't caught them yet.", "Nothing by them yet.")
+                        ).padding(
                             .top, 50)
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
@@ -365,15 +336,16 @@ struct FriendScreen: View {
             }
             .modifier(Reporting(on: $reporting, friend: f, about: f.name, ref: f.id, words: "the account") {})
             .confirmationDialog(
-                "Block \(f.name)? Everything they sent goes, and they can't find you.", isPresented: $blocking, titleVisibility: .visible
+                "Block \(f.name)? Everything they sent goes, and they can't find you or reach you.", isPresented: $blocking,
+                titleVisibility: .visible
             ) {
                 Button("Block", role: .destructive) {
-                    router.back(); withAnimation(.settle) { store.block(f) }
+                    router.leave(f.id); withAnimation(.settle) { store.block(f) }
                 }
             }
             .confirmationDialog("Remove \(f.name)? Their photos and articles go too.", isPresented: $removing, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
-                    router.back(); withAnimation(.settle) { store.unfriend(f) }
+                    router.leave(f.id); withAnimation(.settle) { store.unfriend(f) }
                 }
             }
         }
@@ -381,10 +353,10 @@ struct FriendScreen: View {
 }
 
 extension Date {
-    /// The shortest way to say when, for lists: 9:41 PM, Tue, 3 Dec.
+    /// The shortest way to say when, for lists: 9.41 pm, Tue, 3 Dec.
     var brief: String {
         Calendar.current.isDateInToday(self)
-            ? formatted(date: .omitted, time: .shortened)
+            ? clock
             : self > .now.addingTimeInterval(-6 * 86400)
                 ? formatted(.dateTime.weekday(.abbreviated)) : formatted(.dateTime.day().month(.abbreviated))
     }
