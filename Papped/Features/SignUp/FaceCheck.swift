@@ -190,10 +190,11 @@ private struct Diary {
     }
 }
 
-/// Makes sure there's a real person in front of the phone, then takes their live photo and films their moving picture.
+/// Makes sure there's a real person in front of the phone, then takes their live photo.
+/// It also films moving pictures, which is a separate thing with its own page and its own button.
 ///
 /// It asks for movements in an order nobody can guess, shines coloured light and looks for it on the face, and checks with the depth
-/// camera that the face isn't flat. The pictures come from the same unbroken look, so they can't be of somebody else.
+/// camera that the face isn't flat.
 final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     enum State: Equatable { case looking, asking(FaceQuiz.Step), hold, film, done, denied, missing }
     @Published private(set) var state = State.looking
@@ -234,10 +235,13 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     /// Any break starts it again, with a new order, so nobody can swap faces halfway.
     private func restart(_ why: String?) {
         quiz = FaceQuiz(quick: quick); light = Lamp(); litAt = nil; lamp = nil; face = nil; solid = 0; flat = 0; still = 0; frames = [];
+        places = []; middle = .zero;
         filmed = 0; count = 0;
         passed = 0; portrait = nil; hint = why; state = .looking
         holding = nil; crowd = nil; near = 0; astray = false; diary.add("again: \(why ?? "start"), quick \(quick)")
     }
+    /// Where the face was in each frame.
+    private var places: [CGRect] = [], middle = CGRect.zero
     private var diary = Diary()
     var asks: Int { quiz.steps.count }
     func session(_ s: ARSession, didFailWithError e: Error) { state = (e as? ARError)?.code == .cameraUnauthorized ? .denied : .missing }
@@ -245,6 +249,7 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
 
     func session(_ s: ARSession, didUpdate f: ARFrame) {
         guard ![.done, .denied, .missing].contains(state) else { return }
+        if filming, state != .film { frameUp(f); return }
         let seen = f.anchors.compactMap { $0 as? ARFaceAnchor }.filter(\.isTracked), t = f.timestamp
         // A face on a poster behind you shouldn't stop anything. Somebody standing there should.
         if seen.count > 1 { crowd = crowd ?? t; if t - (crowd ?? t) > 1 { restart("Just you, please."); return } } else { crowd = nil }
@@ -284,8 +289,7 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
             case .far: if hint != Self.further { hint = Self.further; diary.add("far, solid \(solid), flat \(flat)") }; return
             }
             guard let u = Self.photo(f, a) else { return }
-            hint = nil; diary.add("filming"); portrait = u; window = Self.frame(f, a); shot = t + 3; count = 3; seenFilming = 0;
-            state = .film
+            hint = nil; diary.add("done"); portrait = u; state = .done; session.pause()
         default: break
         }
     }
@@ -297,6 +301,20 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         guard still > 14 else { return .no }
         if solid >= (quick ? 6 : 25) || quick && solid + flat == 0 && waited > 3 { return .yes }
         return waited > 4 ? .far : .no
+    }
+    /// Only filming, not checking: it waits for the button, however long that takes.
+    var filming = false
+    private var rolling = false
+    func roll() { rolling = true }
+    private func frameUp(_ f: ARFrame) {
+        let t = f.timestamp
+        guard let a = f.anchors.compactMap({ $0 as? ARFaceAnchor }).first(where: \.isTracked) else {
+            if state == .hold, t - lastSeen > 0.7 { state = .looking }; return
+        }
+        lastSeen = t; if state == .looking { state = .hold }
+        guard rolling, let u = Self.photo(f, a) else { return }
+        rolling = false; hint = nil; diary.add("filming"); portrait = u; window = Self.frame(f, a, 3.3); shot = t + 3; count = 3;
+        seenFilming = 0; frames = []; places = []; filmed = 0; state = .film
     }
     private func shine(_ f: ARFrame, _ a: ARFaceAnchor, _ t: Double) {
         guard let began = litAt else { litAt = t; lamp = light.order[0]; return }
@@ -312,13 +330,14 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
             if t - lastSeen > 0.6 { restart("Keep your face in the frame."); return }
             let n = Int((shot - t).rounded(.up)); if n != count { count = n }; return
         }
-        if count > 0 { count = 0; if let a, case let r = Self.frame(f, a), r.width > 0 { window = r } }
-        guard t >= shot else { return }; shot = max(shot + 1 / 12, t)
+        if count > 0 { count = 0; if let a, case let r = Self.frame(f, a, 3.3), r.width > 0 { window = r } }
+        guard t >= shot else { return }; shot = max(shot + 1 / 20, t - 0.02)
         if a != nil { seenFilming += 1 }
-        if let g = Self.still(f, window) { frames.append(g); filmed = frames.count }
+        if let a { middle = Self.place(f, a, window) ?? middle }
+        if let g = Self.still(f, window) { frames.append(g); places.append(middle); filmed = frames.count }
         guard frames.count >= Flip.most else { return }
-        guard seenFilming * 3 >= Flip.most else { restart("We lost you while filming. Let's go again."); return }
-        diary.add("done"); state = .done; session.pause()
+        guard seenFilming * 3 >= Flip.most else { restart("We lost you there. Go again."); return }
+        frames = Self.framed(frames, places); diary.add("done"); state = .done; session.pause()
     }
 
     static func look(_ f: ARFrame, _ a: ARFaceAnchor) -> Look {
@@ -389,13 +408,33 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         let r = frame(f, a, 2.3); guard r.width > 0 else { return nil }
         return ctx.createCGImage(CIImage(cvPixelBuffer: f.capturedImage).oriented(.right), from: r).map { UIImage(cgImage: $0) }
     }
+    /// How big each frame is while filming. It's filmed much wider than it's shown, because people lean in, and hair goes everywhere.
+    private static let wide = CGSize(width: 560, height: 700)
+    /// Where the face is in the picture, from the top left, in the picture's own dots.
+    private static func place(_ f: ARFrame, _ a: ARFaceAnchor, _ r: CGRect) -> CGRect? {
+        let s = CGSize(width: CVPixelBufferGetHeight(f.capturedImage), height: CVPixelBufferGetWidth(f.capturedImage)),
+            b = box(f, a, s, .portrait)
+        guard b.width > 40, r.width > 0 else { return nil }; let k = wide.width / r.width
+        return CGRect(x: (b.minX - r.minX) * k, y: (b.minY - (s.height - r.maxY)) * k, width: b.width * k, height: b.height * k)
+    }
+    /// Takes the shake out, then frames it so that nothing gets cut off at any moment of the film.
+    private static func framed(_ f: [CGImage], _ p: [CGRect]) -> [CGImage] {
+        guard f.count == p.count, let (r, move) = Flip.fit(p, in: wide) else { return f }; let c = Flip.cell, k = c.width / r.width
+        let o = UIGraphicsImageRendererFormat(); o.scale = 1; o.opaque = true
+        return zip(f, move).compactMap { g, d in
+            let x = max(0, min(wide.width - r.width, r.minX + d.width)), y = max(0, min(wide.height - r.height, r.minY + d.height))
+            return UIGraphicsImageRenderer(size: c, format: o).image { i in
+                i.cgContext.interpolationQuality = .high
+                UIImage(cgImage: g).draw(in: CGRect(x: -x * k, y: -y * k, width: wide.width * k, height: wide.height * k))
+            }.cgImage
+        }
+    }
     private static func still(_ f: ARFrame, _ r: CGRect) -> CGImage? {
-        guard r.width > 0 else { return nil }; let k = Flip.cell.width / r.width
-        let i = CIImage(cvPixelBuffer: f.capturedImage).oriented(.right).cropped(to: r).transformed(
+        guard r.width > 0 else { return nil }; let k = wide.width / r.width
+        let i = CIImage(cvPixelBuffer: f.capturedImage).oriented(.right).clampedToExtent().cropped(to: r).transformed(
             by: .init(translationX: -r.minX, y: -r.minY)
-        )
-        .transformed(by: .init(scaleX: k, y: k))
-        return ctx.createCGImage(i, from: CGRect(origin: .zero, size: Flip.cell))
+        ).transformed(by: .init(scaleX: k, y: k))
+        return ctx.createCGImage(i, from: CGRect(origin: .zero, size: wide))
     }
     /// The average colour of the middle of the face.
     private static func colour(_ f: ARFrame, _ a: ARFaceAnchor) -> SIMD3<Double>? {
@@ -410,8 +449,8 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     }
 }
 
-/// What the camera sees while it checks.
-private struct Mirror: UIViewRepresentable {
+/// What the front camera sees.
+struct LiveFace: UIViewRepresentable {
     let session: ARSession
     func makeUIView(context: Context) -> ARSCNView {
         let v = ARSCNView(); v.session = session; v.automaticallyUpdatesLighting = false; v.rendersContinuously = true;
@@ -426,7 +465,7 @@ struct FaceCheckScreen: View {
     @StateObject private var check = FaceCheck()
     @State private var was: CGFloat?
     var quick = false
-    var done: (UIImage, [CGImage]) -> Void
+    var done: (UIImage) -> Void
     var body: some View {
         let w = min(screen.size.width - 96, (screen.size.height - 420) / 1.25)
         VStack(spacing: 0) {
@@ -440,7 +479,7 @@ struct FaceCheckScreen: View {
                 } else if Camera.isTest {
                     LinearGradient(colors: [Color(white: 0.32), Color(white: 0.1)], startPoint: .top, endPoint: .bottom)
                 } else if check.state != .denied, check.state != .missing {
-                    Mirror(session: check.session)
+                    LiveFace(session: check.session)
                 }
                 if check.count > 0 {
                     Text("\(check.count)").font(.fig(190)).tracking(-8).foregroundStyle(.white).shadow(
@@ -473,9 +512,9 @@ struct FaceCheckScreen: View {
             .sensoryFeedback(.impact(weight: .medium), trigger: check.passed).sensoryFeedback(.success, trigger: check.state == .done)
             .sensoryFeedback(.impact, trigger: check.count)
             .onChange(of: check.state) { _, s in
-                guard s == .done, let p = check.portrait else { return }; let f = check.frames
+                guard s == .done, let p = check.portrait else { return }
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(900)); done(p, f)
+                    try? await Task.sleep(for: .milliseconds(900)); done(p)
                 }
             }
     }
@@ -487,14 +526,7 @@ struct FaceCheckScreen: View {
     }
     /// One ring for each thing asked, then a strip that fills while it films.
     @ViewBuilder private var marks: some View {
-        if check.state == .film {
-            HStack(spacing: 3) {
-                ForEach(0..<Flip.most, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1.5).fill(i < check.filmed ? Color.flashRed : Color.ink.opacity(0.16)).frame(
-                        width: 5, height: 13)
-                }
-            }
-        } else if !quick {
+        if !quick {
             HStack(spacing: 13) {
                 ForEach(0..<max(check.asks, 1), id: \.self) { i in
                     Ring().stroke(Color.ink.opacity(0.25), lineWidth: 1.5).overlay {
