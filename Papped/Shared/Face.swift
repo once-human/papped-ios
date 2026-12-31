@@ -90,7 +90,9 @@ struct FaceStamp: View {
                 [.horizontal, .top], edge
             ).padding(.bottom, rim).background(Color.card).frame(width: w, height: h).shadow(color: .ink.opacity(0.28), radius: 2, y: 1)
             FlipView(flip: f, width: size).frame(width: size * 1.02, height: size * 1.275).clipShape(
-                PopOut(card: w - edge * 2, chin: f.chin ?? 0.52, hands: f.hands ?? 0)
+                PopOut(
+                    card: w - edge * 2, chin: f.chin ?? 0.52, hands: f.hands ?? 0, sides: f.sides ?? [1, 0],
+                    top: 1 - (h - rim) / (size * 1.275))
             )
             .padding(.bottom, rim)
             Color.card.frame(width: w, height: rim)
@@ -98,26 +100,38 @@ struct FaceStamp: View {
     }
 }
 
-/// Somebody in front of a postcard: their head is over its top and its sides, and their shoulders go in behind its edges.
-private struct PopOut: Shape {
+/// Somebody in front of a postcard. Over its top there's room for all their hair. Down its sides only their head may lean out, and by the
+/// chin everything is back inside, so no shoulder or arm ever hangs over the edge.
+struct PopOut: Shape {
     let card: CGFloat
-    /// How far down their chin is, from 0 to 1. Nothing above it is ever cut.
+    /// How far down their chin is, from 0 to 1.
     let chin: Double
-    /// A side with a hand up on it stays inside the card all the way, because only a head may come out.
+    /// A side with a hand up on it gets only the head's width above the card too.
     let hands: Int
+    /// How far left and right the head goes.
+    let sides: [Double]
+    /// How far down the card starts.
+    let top: Double
     func path(in r: CGRect) -> Path {
-        let l = r.midX - card / 2, e = r.midX + card / 2, y = r.minY + r.height * min(0.8, max(0.42, chin)),
-            z = min(r.maxY, y + r.height * 0.17), t = r.width * 0.24
-        let a = hands & 1 != 0 ? l : r.minX, b = hands & 2 != 0 ? e : r.maxX
+        let l = r.midX - card / 2, e = r.midX + card / 2, t = r.width * 0.24
+        let hl = sides.count == 2 ? min(l, max(r.minX, r.minX + r.width * sides[0])) : l
+        let hr = sides.count == 2 ? max(e, min(r.maxX, r.minX + r.width * sides[1])) : e
+        let a = hands & 1 != 0 ? hl : r.minX, b = hands & 2 != 0 ? hr : r.maxX, y = r.height * min(0.8, max(0.42, chin))
+        let one = r.minY + r.height * (top - 0.04), two = r.minY + r.height * (top + 0.01)
+        let three = max(two, r.minY + y - r.height * 0.06), four = max(three, r.minY + y)
         return Path { p in
+            func bend(_ x: CGFloat, _ from: CGFloat, _ to: CGFloat, _ was: CGFloat, up: Bool = false) {
+                let m = (from + to) / 2
+                p.addCurve(to: CGPoint(x: x, y: up ? from : to), control1: CGPoint(x: was, y: m), control2: CGPoint(x: x, y: m))
+            }
             p.move(to: CGPoint(x: a, y: r.minY + t))
             p.addQuadCurve(to: CGPoint(x: a + t, y: r.minY), control: CGPoint(x: a, y: r.minY))
             p.addLine(to: CGPoint(x: b - t, y: r.minY))
             p.addQuadCurve(to: CGPoint(x: b, y: r.minY + t), control: CGPoint(x: b, y: r.minY))
-            p.addLine(to: CGPoint(x: b, y: y))
-            p.addCurve(to: CGPoint(x: e, y: z), control1: CGPoint(x: b, y: (y + z) / 2), control2: CGPoint(x: e, y: (y + z) / 2))
-            p.addLine(to: CGPoint(x: e, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: z))
-            p.addCurve(to: CGPoint(x: a, y: y), control1: CGPoint(x: l, y: (y + z) / 2), control2: CGPoint(x: a, y: (y + z) / 2))
+            p.addLine(to: CGPoint(x: b, y: one)); bend(hr, one, two, b)
+            p.addLine(to: CGPoint(x: hr, y: three)); bend(e, three, four, hr)
+            p.addLine(to: CGPoint(x: e, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: four))
+            bend(hl, three, four, l, up: true); p.addLine(to: CGPoint(x: hl, y: two)); bend(a, one, two, hl, up: true)
             p.closeSubpath()
         }
     }

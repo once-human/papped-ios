@@ -260,7 +260,7 @@ extension Store {
         guard faces else { return f }
         f.faces = true; f.cover = data.cover.flatMap(raw)
         if let m = data.flip, let d = m.file.flatMap(raw) {
-            f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live, chin: m.chin, hands: m.hands)
+            f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live, chin: m.chin, hands: m.hands, sides: m.sides)
         }
         return f
     }

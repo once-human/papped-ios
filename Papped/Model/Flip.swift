@@ -26,6 +26,8 @@ struct Flip: Codable, Hashable {
     var chin: Double?
     /// The sides they're holding a hand up on: 1 for the left, 2 for the right, 3 for both.
     var hands: Int?
+    /// How far left and right their head goes, hair and ears and all, from 0 to 1. Only this much may lean out of the sides.
+    var sides: [Double]?
     var file: UUID? { back == .room ? room : cut }
 
     /// The first version had sixteen frames, four to a row. The second had thirty, five to a row.
@@ -178,20 +180,20 @@ enum Scissors {
         return Double(on) / Double(max(1, n))
     }
     /// The lowest the chin gets, looking at a few moments of the film.
-    static func chin(_ d: Data, _ n: Int) -> (chin: Double, hands: Int)? {
-        guard let f = Flip.frames(d, count: n, small: true) else { return nil }; var low: Double?, side = 0
+    static func chin(_ d: Data, _ n: Int) -> (chin: Double, hands: Int, sides: [Double])? {
+        guard let f = Flip.frames(d, count: n, small: true) else { return nil }; var low: Double?, side = 0, left = 1.0, right = 0.0
         for i in stride(from: 0, to: n, by: max(1, n / 5)) {
             let look = VNDetectFaceRectanglesRequest(), hand = VNDetectHumanHandPoseRequest(), h = VNImageRequestHandler(cgImage: f[i])
             try? h.perform([look]); try? h.perform([hand])
             guard let b = look.results?.map(\.boundingBox).max(by: { $0.width < $1.width }) else { continue };
-            low = max(low ?? 0, 1 - b.minY)
+            low = max(low ?? 0, 1 - b.minY); left = min(left, b.minX - b.width * 0.24); right = max(right, b.maxX + b.width * 0.24)
             for o in hand.results ?? [] {
                 let x = ((try? o.recognizedPoints(.all))?.values.filter { $0.confidence > 0.3 }.map(\.location.x) ?? []).sorted()
                 if x.count > 4 { let m = x[x.count / 2]; if m < b.minX { side |= 1 } else if m > b.maxX { side |= 2 } }
             }
         }
         // The box stops at the lips on some faces, so a little more.
-        return low.map { (min(1, $0 + 0.03), side) }
+        return low.map { (min(1, $0 + 0.03), side, [max(0, left), min(1, right)]) }
     }
     static func pack(_ i: CGImage, _ q: CGFloat) -> Data? {
         let d = NSMutableData(); guard let to = CGImageDestinationCreateWithData(d, "public.heic" as CFString, 1, nil) else { return nil }
@@ -243,13 +245,15 @@ extension Store {
     }
     /// Finds the chin in every picture that doesn't say where it is.
     func chins() async {
-        for f in [data.flip].compactMap({ $0 }) + (data.flips ?? []) + friends.compactMap(\.flip) where f.chin == nil {
+        for f in [data.flip].compactMap({ $0 }) + (data.flips ?? []) + friends.compactMap(\.flip) where f.chin == nil || f.sides == nil {
             guard let id = f.file, let d = raw(id) else { continue }; let n = f.count
-            let c = await Task.detached(priority: .utility) { Scissors.chin(d, n) ?? (0.52, 0) }.value
-            if data.flip?.file == id { data.flip?.chin = c.chin; data.flip?.hands = c.hands }
-            if let i = data.flips?.firstIndex(where: { $0.file == id }) { data.flips?[i].chin = c.chin; data.flips?[i].hands = c.hands }
+            let c = await Task.detached(priority: .utility) { Scissors.chin(d, n) ?? (0.52, 0, [1, 0]) }.value
+            if data.flip?.file == id { data.flip?.chin = c.chin; data.flip?.hands = c.hands; data.flip?.sides = c.sides }
+            if let i = data.flips?.firstIndex(where: { $0.file == id }) {
+                data.flips?[i].chin = c.chin; data.flips?[i].hands = c.hands; data.flips?[i].sides = c.sides
+            }
             if let i = data.friends?.firstIndex(where: { $0.flip?.file == id }) {
-                data.friends?[i].flip?.chin = c.chin; data.friends?[i].flip?.hands = c.hands
+                data.friends?[i].flip?.chin = c.chin; data.friends?[i].flip?.hands = c.hands; data.friends?[i].flip?.sides = c.sides
             }
         }
     }
