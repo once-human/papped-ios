@@ -212,8 +212,8 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     let session = ARSession()
     var quick = false
     private var quiz = FaceQuiz(), light = Lamp(), litAt: Double?
-    private var face: UUID?, lastSeen = 0.0, stepped = 0.0, solid = 0, flat = 0, still = 0, window = CGRect.zero, shot = 0.0,
-        seenFilming = 0, holding: Double?, crowd: Double?
+    private var face: UUID?, lastSeen = 0.0, stepped = 0.0, solid = 0, flat = 0, still = 0, window = CGRect.zero, holding: Double?,
+        crowd: Double?
     static var works: Bool { ARFaceTrackingConfiguration.isSupported }
 
     func start() {
@@ -249,13 +249,22 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
 
     func session(_ s: ARSession, didUpdate f: ARFrame) {
         guard ![.done, .denied, .missing].contains(state) else { return }
-        if filming, state != .film { frameUp(f); return }
+        // Filming isn't a check. Friends may be in it, and nobody is asked who they are.
+        if filming {
+            if state == .film {
+                film(
+                    f, f.timestamp,
+                    f.anchors.compactMap { $0 as? ARFaceAnchor }.filter(\.isTracked).max {
+                        $0.transform.columns.3.z < $1.transform.columns.3.z
+                    })
+            } else {
+                frameUp(f)
+            }
+            return
+        }
         let seen = f.anchors.compactMap { $0 as? ARFaceAnchor }.filter(\.isTracked), t = f.timestamp
         // A face on a poster behind you shouldn't stop anything. Somebody standing there should.
         if seen.count > 1 { crowd = crowd ?? t; if t - (crowd ?? t) > 1 { restart("Just you, please."); return } } else { crowd = nil }
-        let mine = seen.first.flatMap { $0.identifier == face ? $0 : nil }
-        // Hiding behind your hand is fine while it films. It's the most Papped thing you can do.
-        if state == .film { film(f, t, mine); return }
         guard let a = seen.first(where: { $0.identifier == face }) ?? seen.first else {
             if state != .looking, t - lastSeen > 1 { restart("Keep your face in the frame.") }; return
         }
@@ -304,7 +313,7 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     }
     /// Only filming, not checking: it waits for the button, however long that takes.
     var filming = false
-    private var rolling = false
+    private var rolling = false, clock = FilmClock(0, most: 1)
     func roll() { rolling = true }
     private func frameUp(_ f: ARFrame) {
         let t = f.timestamp
@@ -313,8 +322,9 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         }
         lastSeen = t; if state == .looking { state = .hold }
         guard rolling, let u = Self.photo(f, a) else { return }
-        rolling = false; hint = nil; diary.add("filming"); portrait = u; window = Self.frame(f, a, 3.3); shot = t + 3; count = 3;
-        seenFilming = 0; frames = []; places = []; filmed = 0; state = .film
+        rolling = false; hint = nil; diary.add("filming"); portrait = u; window = Self.frame(f, a, 3.3);
+        clock = FilmClock(t, most: Flip.most); count = 3;
+        frames = []; places = []; filmed = 0; state = .film
     }
     private func shine(_ f: ARFrame, _ a: ARFaceAnchor, _ t: Double) {
         guard let began = litAt else { litAt = t; lamp = light.order[0]; return }
@@ -325,27 +335,26 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
         if into > 0.25, let c = Self.colour(f, a) { light.see(c, at: n) }
     }
     private func film(_ f: ARFrame, _ t: Double, _ a: ARFaceAnchor?) {
-        if a != nil { lastSeen = t }
-        if t < shot, count > 0 {
-            if t - lastSeen > 0.6 { restart("Keep your face in the frame."); return }
-            let n = Int((shot - t).rounded(.up)); if n != count { count = n }; return
+        switch clock.see(t, face: a != nil) {
+        case .lost: restart("Keep your face in the frame."); return
+        case .wait: return
+        case .count(let n): if n != count { count = n }; return
+        case .grab: break
         }
         if count > 0 { count = 0; if let a, case let r = Self.frame(f, a, 3.3), r.width > 0 { window = r } }
-        guard t >= shot else { return }; shot = max(shot + 1 / 20, t - 0.02)
-        if a != nil { seenFilming += 1 }
         if let a { middle = Self.place(f, a, window) ?? middle }
-        if let g = Self.still(f, window) { frames.append(g); places.append(middle); filmed = frames.count }
-        guard frames.count >= Flip.most else { return }
-        guard seenFilming * 3 >= Flip.most else { restart("We lost you there. Go again."); return }
+        guard let g = Self.still(f, window) else { return }
+        frames.append(g); places.append(middle); filmed = frames.count; clock.took(t, face: a != nil)
+        guard let ok = clock.worked else { return }; guard ok else { restart("We lost you there. Go again."); return }
         frames = Self.framed(frames, places); diary.add("done"); state = .done; session.pause()
     }
 
     static func look(_ f: ARFrame, _ a: ARFaceAnchor) -> Look {
         let m = f.camera.viewMatrix(for: .portrait) * a.transform, x = m.columns.0, z = m.columns.2, b = a.blendShapes
         func v(_ k: ARFaceAnchor.BlendShapeLocation) -> Double { b[k]?.doubleValue ?? 0 }
-        // Turning is seen from the camera. Positive is the person's own left.
+        // Measured on a real phone: turning to your own left comes out negative, so it's turned round. Positive is the person's own left.
         return Look(
-            yaw: Double(atan2(z.x, z.z)), pitch: Double(atan2(z.y, (z.x * z.x + z.z * z.z).squareRoot())), roll: Double(atan2(x.y, x.x)),
+            yaw: -Double(atan2(z.x, z.z)), pitch: Double(atan2(z.y, (z.x * z.x + z.z * z.z).squareRoot())), roll: Double(atan2(x.y, x.x)),
             smile: (v(.mouthSmileLeft) + v(.mouthSmileRight)) / 2, shut: min(v(.eyeBlinkLeft), v(.eyeBlinkRight)),
             brows: max(v(.browInnerUp), (v(.browOuterUpLeft) + v(.browOuterUpRight)) / 2), open: v(.jawOpen), tongue: v(.tongueOut))
     }
@@ -487,7 +496,7 @@ struct FaceCheckScreen: View {
                     )
                     .contentTransition(.numericText(countsDown: true)).animation(.snappy, value: check.count)
                 }
-            }.frame(width: w, height: w * 1.25).clipped().padding([.horizontal, .top], 10).padding(.bottom, 52).background(Color.card)
+            }.frame(width: w, height: w * 1.25).clipped().padding([.horizontal, .top], 10).padding(.bottom, 52).background { Stock(.card) }
                 .overlay(alignment: .bottom) { marks.frame(height: 52) }
                 .shadow(color: .ink.opacity(0.28), radius: 14, y: 9).rotationEffect(.degrees(-1.1)).padding(.top, 20)
             Text(note).font(.fig(17, .regular)).foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(.horizontal, 30)
@@ -510,7 +519,7 @@ struct FaceCheckScreen: View {
             }
             .onChange(of: check.lamp != nil) { _, on in bright(on) }
             .feel(.press, check.passed).feel(.done, check.state == .done)
-            .feel(.focus, check.count)
+            .onChange(of: check.count) { _, n in if n > 0 { Feel.count(n) } }
             .onChange(of: check.state) { _, s in
                 guard s == .done, let p = check.portrait else { return }
                 Task { @MainActor in
@@ -562,7 +571,8 @@ struct FaceCheckScreen: View {
         case .asking where check.astray: "Come back to the middle first.";
         case .asking(.light): "Your screen changes colour, and we look for it on your face.";
         case .done: "Cutting you out.";
-        default: check.hint ?? "This checks there's a real person here. It doesn't work out who you are, and only your picture is kept."
+        default:
+            check.hint ?? "This checks there's a real person here. It doesn't work out who you are, and the photo never leaves your iPhone."
         }
     }
 }

@@ -86,7 +86,7 @@ struct FilmScreen: View {
                 Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28)
             }.buttonStyle(.glass).padding(.horizontal, 16).padding(.top, 6).accessibilityLabel("Close")
         }
-        .statusBarHidden()
+        .preferredColorScheme(.dark)
         .onAppear {
             camera.filming = true; if !Camera.isTest { camera.start(); UIApplication.shared.isIdleTimerDisabled = true }
         }
@@ -94,7 +94,8 @@ struct FilmScreen: View {
             camera.stop(); UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: camera.state) { _, s in if s == .done { develop() } }
-        .feel(.focus, camera.count).feel(.done, take != nil)
+        .onChange(of: camera.count) { _, n in if n > 0 { Feel.count(n) } }.feel(camera.state == .film && camera.count == 0, on: .shutter)
+        .feel(.done, take != nil)
     }
     private var words: String {
         if take != nil { return "That's how it plays." }
