@@ -202,6 +202,8 @@ struct CameraScreen: View {
     @Environment(\.screen) private var screen
     @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(\.openURL) private var openURL
+    @Environment(Router.self) private var router
+    @Environment(Pull.self) private var pull
     @ObservedObject var camera: Camera
     /// Set when a friend is holding your phone to catch you.
     var catcher: String?
@@ -210,8 +212,6 @@ struct CameraScreen: View {
     var develop: ([Shot]) -> Void
     var cancel: () -> Void
     var openLast: (Shot) -> Void = { _ in }
-    /// Brings up your photos, so you can post one you already have.
-    var photos: () -> Void = {}
     @State private var last: Shot?
     @State private var who: String?
     @State private var lens = 0.0
@@ -223,7 +223,6 @@ struct CameraScreen: View {
     @State private var busy = false
     @State private var adding = false
     @State private var newName = ""
-    @State private var clicks = 0
     @State private var failed = false
     @Namespace private var lit
 
@@ -232,6 +231,7 @@ struct CameraScreen: View {
     }
     private var names: [String] { (event == nil ? [] : [Event.night]) + store.names }
     private var roll: [Shot] { event == nil ? store.roll : store.roll.filter { $0.event == event?.id } }
+    private var plain: Bool { catcher == nil && event == nil }
     private var canShoot: Bool { !busy && camera.status == .ready }
 
     var body: some View {
@@ -245,7 +245,7 @@ struct CameraScreen: View {
                         finder.frame(width: w, height: h).overlay { Color.black.opacity(open ? 0 : 1) }.overlay { frameLines(w, h) }
                             .contentShape(Rectangle())
                             .onTapGesture { p in
-                                at = CGPoint(x: p.x / w, y: p.y / h); camera.focus(CGPoint(x: at.y, y: 1 - at.x)); pull()
+                                look(at: CGPoint(x: p.x / w, y: p.y / h))
                             }
                             .gesture(
                                 MagnifyGesture().onChanged { v in
@@ -280,14 +280,6 @@ struct CameraScreen: View {
                                 Image(systemName: camera.flash ? "bolt.fill" : "bolt.slash").contentTransition(.symbolEffect(.replace))
                                     .frame(minWidth: 28, minHeight: 28)
                             }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
-                            if catcher == nil {
-                                Button {
-                                    camera.turn(!camera.front)
-                                } label: {
-                                    Image(systemName: "arrow.triangle.2.circlepath").rotationEffect(.degrees(camera.front ? 180 : 0)).frame(
-                                        minWidth: 28, minHeight: 28)
-                                }.accessibilityLabel(camera.front ? "Use the back camera" : "Use the front camera")
-                            }
                         }.buttonStyle(.glass(.clear))
                     }
                 }.font(.fig(15)).padding(.horizontal, 16).padding(.top, screen.top + 36)
@@ -301,14 +293,17 @@ struct CameraScreen: View {
                             1
                         ).minimumScaleFactor(0.7).padding(.horizontal, 24)
                 }
-                Color.clear.frame(height: max(8, screen.bottom - 14))
+                Color.clear.frame(height: plain ? Root.peek(screen) - 18 : max(8, screen.bottom - 14))
             }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
         }
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
         .simultaneousGesture(
-            DragGesture(minimumDistance: 40).onEnded { g in
-                let t = g.translation; if catcher == nil, event == nil, t.height < -70, -t.height > abs(t.width) * 1.8 { photos() }
-            }
+            DragGesture(minimumDistance: 24, coordinateSpace: .global).onChanged { g in
+                // Only up, and only if it started out going up.
+                if plain, from == nil, pull.held || (g.translation.height < -20 && -g.translation.height > abs(g.translation.width) * 1.6) {
+                    pull.move(min(0, g.translation.height), screen.size.height)
+                }
+            }.onEnded { g in if pull.held { router.let(go: g, pull) } }
         )
         .onChange(of: camera.mono) { _, v in store.data.mono = v }.onChange(of: camera.flash) { _, v in store.data.flash = v }
         .onAppear {
@@ -319,9 +314,17 @@ struct CameraScreen: View {
             if s != .idle { withAnimation(.easeInOut(duration: 0.9).delay(0.15)) { open = true } }
         }
         .onChange(of: who) { _, _ in
-            camera.focus(); at = CGPoint(x: 0.5, y: 0.42); pull()
+            camera.focus(); at = CGPoint(x: 0.5, y: 0.42); aim()
         }
-        .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: clicks).sensoryFeedback(.selection, trigger: who)
+        .feel(.tick, who).feel(.press, camera.front).feel(.tick, camera.mono).feel(camera.flash, on: .focus, off: .tick)
+        .onChange(of: camera.zoom) { a, b in
+            // A firm stop at each lens, and light clicks between them.
+            if camera.lenses.contains(where: { ($0 - a) * ($0 - b) <= 0 && $0 != a }) {
+                Feel.play(.focus)
+            } else if Int(a * 10) != Int(b * 10) {
+                Feel.notch(0.1)
+            }
+        }
         .alert("Who's in front of you?", isPresented: $adding) {
             TextField("Their name", text: $newName)
             Button("Add") {
@@ -338,8 +341,9 @@ struct CameraScreen: View {
             Text("The camera wasn't available. It can't run while you're using iPhone Mirroring.")
         }
     }
+    private func look(at p: CGPoint) { Feel.play(.focus); at = p; camera.focus(CGPoint(x: p.y, y: 1 - p.x)); aim() }
     /// Only the brackets move. The picture itself stays clear.
-    private func pull() { guard !calm else { return }; lens = 1; withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7)) { lens = 0 } }
+    private func aim() { guard !calm else { return }; lens = 1; withAnimation(.timingCurve(0.3, 0, 0.1, 1, duration: 0.7)) { lens = 0 } }
 
     private func frameLines(_ w: CGFloat, _ h: CGFloat) -> some View {
         ZStack {
@@ -436,13 +440,16 @@ struct CameraScreen: View {
             }
             HStack {
                 Group {
-                    if catcher == nil, event == nil {
-                        Button(action: photos) {
-                            LastPhoto().frame(width: 46, height: 56).padding(4).padding(.bottom, 6).background(Color.card).rotationEffect(
-                                .degrees(-4)
-                            ).shadow(
-                                color: .black.opacity(0.5), radius: 4, y: 2)
-                        }.buttonStyle(Pop()).accessibilityLabel("Post from your photos")
+                    if catcher == nil {
+                        Button {
+                            withAnimation(.spring(duration: 0.5, bounce: 0.3)) { camera.turn(!camera.front) }
+                        } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 19, weight: .medium)).rotationEffect(
+                                .degrees(camera.front ? 180 : 0)
+                            ).frame(
+                                width: 34, height: 38)
+                        }.buttonStyle(.glass(.clear)).buttonBorderShape(.circle).accessibilityLabel(
+                            camera.front ? "Use the back camera" : "Use the front camera")
                     } else {
                         Color.clear
                     }
@@ -470,25 +477,24 @@ struct CameraScreen: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             }.frame(height: 100).padding(.horizontal, 20)
-            if catcher == nil, event == nil { Text("swipe up for your photos").font(.pen(24)).foregroundStyle(.white.opacity(0.65)) }
         }
     }
 
     private func shoot() {
         guard canShoot else { return }
-        busy = true; shut = true
+        busy = true; shut = true; Feel.play(.shutter)
         let name = subject, by = catcher ?? store.data.name, mine = catcher != nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { shut = false }
         camera.shoot { img in
             guard let img, let s = withAnimation(.settle, { store.add(img, who: name, by: by, ofMe: mine, event: mine ? nil : event?.id) })
             else {
-                busy = false; failed = true; return
+                busy = false; failed = true; Feel.play(.no); return
             }
             // The frame isn't shown. It winds on, still undeveloped.
             wind = 0
             withAnimation(calm ? .easeInOut(duration: 0.2) : .wind) { wind = 1 }
             Task { @MainActor in
-                for i in 0..<9 { try? await Task.sleep(for: .milliseconds(55 + i * 9)); clicks += 1 }
+                try? await Task.sleep(for: .milliseconds(820))
                 try? await Task.sleep(for: .milliseconds(320)); busy = false
                 if store.data.copies == true { UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil) }
                 // Developing is optional: people who find it slow can print as they go.

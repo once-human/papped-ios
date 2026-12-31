@@ -95,7 +95,13 @@ struct GalleryGrid: View {
         let n = chosen.firstIndex(of: a.localIdentifier)
         return Button {
             withAnimation(.settle) {
-                if let n { chosen.remove(at: n) } else if chosen.count < room { chosen.append(a.localIdentifier) }
+                if let n {
+                    chosen.remove(at: n); Feel.play(.peel)
+                } else if chosen.count < room {
+                    chosen.append(a.localIdentifier); Feel.play(.stick)
+                } else {
+                    Feel.play(.no)
+                }
             }
         } label: {
             Thumb(asset: a, maker: gallery.maker, side: w).overlay {
@@ -147,29 +153,5 @@ struct QuickCamera: UIViewControllerRepresentable {
             done(i[.originalImage] as? UIImage)
         }
         func imagePickerControllerDidCancel(_ p: UIImagePickerController) { done(nil) }
-    }
-}
-
-/// The newest photo on the phone, if Papped is allowed to see it. Otherwise a small stack of nothing in particular.
-struct LastPhoto: View {
-    @State private var image: UIImage?
-    var body: some View {
-        LinearGradient(colors: [.envelope, .flashRed], startPoint: .topLeading, endPoint: .bottomTrailing).overlay {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "photo.on.rectangle").foregroundStyle(.white)
-            }
-        }.clipped().task {
-            let s = PHPhotoLibrary.authorizationStatus(for: .readWrite); guard s == .authorized || s == .limited else { return }
-            let f = PHFetchOptions(); f.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]; f.fetchLimit = 1
-            guard let a = PHAsset.fetchAssets(with: .image, options: f).firstObject else { return }; let o = PHImageRequestOptions();
-            o.deliveryMode = .highQualityFormat
-            image = await withCheckedContinuation { c in
-                PHImageManager.default().requestImage(
-                    for: a, targetSize: CGSize(width: 150, height: 180), contentMode: .aspectFill, options: o
-                ) { u, _ in c.resume(returning: u) }
-            }
-        }
     }
 }

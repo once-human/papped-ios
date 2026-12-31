@@ -12,6 +12,7 @@ struct Pick: Identifiable, Equatable {
 struct PostScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Pull.self) private var pull
     @Environment(\.screen) private var screen
     @State private var items: [PhotosPickerItem] = []
     @State private var mine: [UUID] = []
@@ -28,15 +29,17 @@ struct PostScreen: View {
                 HStack(alignment: .center) {
                     Text("Post").font(.fig(84)).tracking(-4.6); Spacer()
                     Button {
-                        router.stopPosting()
+                        router.hidePhotos(pull)
                     } label: {
                         Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).frame(width: 30, height: 32)
                     }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
                 }.padding(.horizontal, 20).contentShape(Rectangle()).gesture(
-                    DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 60 { router.stopPosting() } })
+                    DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged {
+                        pull.move(max(0, $0.translation.height), screen.size.height)
+                    }.onEnded { router.let(go: $0, pull) })
                 HStack(spacing: 10) {
                     way("Take one", "camera") {
-                        router.stopPosting(); if router.capture == nil { router.open(.camera(nil)) }
+                        router.hidePhotos(pull); if router.capture == nil { router.open(.camera(nil)) }
                     }
                     way("Write an article", "doc.richtext") { router.go(.make) }
                 }.padding(.horizontal, 20).padding(.top, 8)
@@ -205,7 +208,7 @@ struct ComposeScreen: View {
             .buttonStyle(.glassProminent).tint(.flashRed).disabled(sent || picks.isEmpty).padding(.horizontal, 22).padding(.bottom, 10)
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .toolbar(.hidden, for: .tabBar).sensoryFeedback(.success, trigger: sent)
+        .toolbar(.hidden, for: .tabBar).feel(.send, sent)
         .task(id: picks) {
             let g = await store.guesses(picks); withAnimation(.settle) { guesses = g }
         }
