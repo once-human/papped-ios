@@ -481,14 +481,15 @@ struct PictureScreen: View {
         Page {
             ScrollView {
                 VStack(spacing: 0) {
-                    Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 62)
+                    Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 4).padding(.bottom, 48)
                     PictureEditor()
                     Text(
-                        "Friends see this next to your name. People who aren’t friends yet see your letter, unless you change that in Settings."
+                        store.data.strangers == true
+                            ? "Everyone sees this. You can change that in Settings." : "Friends see this. Everyone else sees your letter."
                     ).font(
                         .fig(16, .regular)
                     )
-                    .foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(30)
+                    .foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(.horizontal, 30).padding(.vertical, 18)
                 }.frame(maxWidth: .infinity)
             }.scrollIndicators(.hidden).onPaper()
         } glass: {
