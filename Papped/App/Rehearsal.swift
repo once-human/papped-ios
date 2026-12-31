@@ -134,6 +134,30 @@
             check("a year of made-up people pass, and cheats don't", quizzes())
             check("the lamp shows on a face, not on a picture of one", lamps())
             // Moving pictures.
+            let walk = Flip.path(from: 2, to: 37), jumps = zip(walk, walk.dropFirst() + [walk[0]]).map { abs($0 - $1) }
+            check(
+                "a boomerang goes there and back without a jump or a wait (\(walk.count) steps)",
+                walk.min() == 2 && walk.max() == 37 && jumps.max() == 1
+                    && zip(walk, walk.dropFirst(3)).allSatisfy { $0 != $1 || $0 < 6 || $0 > 33 })
+            let shaky = (0..<40).map { CGPoint(x: Double($0) * 4 + ($0 % 2 == 0 ? 5 : -5), y: 100) },
+                held = zip(shaky, Flip.steady(shaky)).map { Double($0.x) - Double($1.width) }
+            // Leaning in halfway, the way people do.
+            let lean = (0..<40).map { i in
+                let w = 160 + Double(i) * 1.4; return CGRect(x: 280 - w / 2 + Double(i), y: 330 - w * 0.65, width: w, height: w * 1.3)
+            }
+            let all = Flip.fit(lean, in: CGSize(width: 560, height: 700))
+            check(
+                "leaning in doesn't cut off anybody's hair",
+                all.map { r, _ in
+                    abs(r.height - r.width * 1.25) < 1 && r.minX >= 0 && r.maxX <= 560.5 && r.maxY <= 700.5
+                        && lean.allSatisfy {
+                            $0.minX - $0.width * 0.35 >= r.minX && $0.maxX + $0.width * 0.35 <= r.maxX
+                                && $0.minY - $0.height * 0.4 >= r.minY
+                        }
+                } == true)
+            check(
+                "a shaky hand is taken out, a real move isn't",
+                zip(held, held.dropFirst()).allSatisfy { $1 - $0 > -0.5 && $1 - $0 < 6 } && held[39] - held[0] > 120)
             if let p = UIImage(named: "saree"), let f = PostScreen.faces(p).first {
                 let r = CGRect(
                     x: f.minX * p.size.width, y: f.minY * p.size.height, width: f.width * p.size.width, height: f.height * p.size.height)

@@ -57,7 +57,7 @@ struct StickerDrawer: View {
             Button {
                 pick(f)
             } label: {
-                FaceStamp(.flip(f), size: 78, lively: f.sticker != true)
+                FaceStamp(.flip(f), size: 78)
             }.buttonStyle(Pop()).accessibilityLabel(t)
         } else {
             FaceStamp(.flip(f), size: 78).accessibilityLabel(t)

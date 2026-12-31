@@ -48,7 +48,7 @@ struct EmojiStrip: View {
                 Button {
                     pick("face")
                 } label: {
-                    FaceStamp(.me, size: 34, lively: true).frame(width: 46, height: 50)
+                    FaceStamp(.me, size: 34).frame(width: 46, height: 50)
                 }.buttonStyle(Pop()).accessibilityLabel("Your face")
             }
             Button {
@@ -176,7 +176,7 @@ struct Around: View {
                     ).padding(.top, 7).padding(.bottom, 14).frame(maxWidth: 122).background(m.new ? Color.flashRed : .card, in: Said())
                     .shadow(color: .ink.opacity(0.16), radius: 3, y: 2).rotationEffect(.degrees(i % 2 == 0 ? -2 : 2)).fixedSize(
                         horizontal: false, vertical: true)
-                FaceStamp(m.friend.map(FaceStamp.Who.friend) ?? .name(m.who), size: 78, lively: i < 5)
+                FaceStamp(m.friend.map(FaceStamp.Who.friend) ?? .name(m.who), size: 78)
                 Text(m.who).font(.fig(15)).foregroundStyle(Color.ink).lineLimit(1)
             }.frame(minWidth: 84)
         }.buttonStyle(Pop()).floatIn(Double(i) * 0.05).accessibilityElement(children: .ignore).accessibilityLabel("\(m.who): \(m.words)")

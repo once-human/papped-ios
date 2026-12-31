@@ -23,6 +23,8 @@ enum Route: Hashable {
     enum Capture: Equatable { case camera(String?), darkroom([Shot]) }
     var tab = Tab.issue
     var paths: [Tab: [Route]] = [:]
+    /// Whether the menu at the bottom should be open whatever iOS thinks, because somebody is scrolling back up.
+    var menu = false
     var capture: Capture?
     var out: Article?
     /// The event the camera is open at, if there is one, and whether its "Add yours" sheet is up.
@@ -143,7 +145,7 @@ struct Root: View {
     private var recheck: some View {
         ZStack(alignment: .topLeading) {
             Color.paper.ignoresSafeArea();
-            FaceFlow { router.checking = false }.padding(.top, 60)
+            FaceFlow(only: true) { router.checking = false }.padding(.top, 60)
             Paper().ignoresSafeArea()
             Button {
                 router.checking = false
@@ -198,7 +200,7 @@ struct Root: View {
             .badge(store.waiting.count)
             Tab("Camera", systemImage: "camera.fill", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
         }
-        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown)
+        .tint(.flashRed).tabBarMinimizeBehavior(router.menu ? .never : .onScrollDown)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
@@ -238,6 +240,7 @@ struct Root: View {
                     router.picks = []
                     Camera.testScreen = g; openForTest(); step = n + 1
                     try? await Task.sleep(for: .milliseconds(g == "published" ? 3600 : 2600))
+                    if g == "cast1" || g == "cast" { await rollMenu(g, dir) }
                     guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
                         continue
                     }
@@ -253,6 +256,42 @@ struct Root: View {
                 }
                 try? Rehearsal.run().write(to: dir.appending(path: "rehearsal.txt"), atomically: true, encoding: .utf8)
                 try? Data().write(to: dir.appending(path: "done"))
+            }
+        }
+        /// Scrolls down, then a little way back, and pictures the menu at the bottom each time.
+        private func rollMenu(_ g: String, _ dir: URL) async {
+            guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
+            func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
+            guard
+                let s = all(w).compactMap({ $0 as? UIScrollView }).filter({
+                    $0.contentSize.height > $0.bounds.height + 60 && $0.window != nil
+                })
+                .max(by: { $0.contentSize.height < $1.contentSize.height })
+            else { return }
+            func go(_ d: CGFloat) async {
+                for _ in 0..<30 { s.contentOffset.y += d / 30; try? await Task.sleep(for: .milliseconds(16)) }
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+            for (n, d) in [("open", 0), ("down", 420), ("up", -60)] as [(String, CGFloat)] {
+                if d != 0 { await go(d) }
+                // Code can't scroll like a thumb does, so iOS has to be told to shrink the menu here. Opening it again is what's being checked.
+                let bar = all(w).compactMap { $0 as? UITabBar }.first, shrink = NSSelectorFromString("_setMinimized:"),
+                    shrunk = NSSelectorFromString("_isMinimized")
+                func isShut() -> Bool {
+                    guard let bar, bar.responds(to: shrunk) else { return false }
+                    return unsafeBitCast(bar.method(for: shrunk), to: (@convention(c) (AnyObject, Selector) -> Bool).self)(bar, shrunk)
+                }
+                if n == "down", let bar, bar.responds(to: shrink) {
+                    UIView.animate(withDuration: 0.3) {
+                        unsafeBitCast(bar.method(for: shrink), to: (@convention(c) (AnyObject, Selector, Bool) -> Void).self)(
+                            bar, shrink, true)
+                    }
+                    try? await Task.sleep(for: .milliseconds(900))
+                }
+                try? "shut \(isShut()), asked open \(router.menu)".write(
+                    to: dir.appending(path: "menu-\(g)-\(n).txt"), atomically: true, encoding: .utf8)
+                let i = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
+                try? i.jpegData(compressionQuality: 0.8)?.write(to: dir.appending(path: "menu-\(g)-\(n).jpg"))
             }
         }
         private func friendForTest() -> String {
@@ -286,7 +325,9 @@ struct Root: View {
             }
             let t = friend("Tara", "blue"), k = friend("Kabir", "redcup"), m = friend("Meera", "saree")
             if let p = UIImage(named: "seaside") { store.setPortrait(p) }; store.data.username = "riya"
-            if let r = Self.reel("seaside") { store.setFlip(r, count: Flip.most, live: true) }
+            if let r = Self.reel("seaside") {
+                store.setFlip(r, count: Flip.most, live: true); if go == "mypic" || go == "cast4" { store.back(.red) }
+            }
             func pap(_ f: Friend, _ a: [String], _ words: String, _ taken: Bool) -> Pap {
                 let ids = a.map { _ in UUID() },
                     p = Pap(

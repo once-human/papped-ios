@@ -180,7 +180,7 @@ struct ChatScreen: View {
     @ViewBuilder private var peek: some View {
         if let h = store.isHere(id), let f = store.friends.first(where: { $0.id == id }) {
             HStack(alignment: .bottom, spacing: 4) {
-                FaceStamp(friend: f, size: 58, lively: true).rotationEffect(.degrees(5))
+                FaceStamp(friend: f, size: 58).rotationEffect(.degrees(5))
                 if h.typing { Dots().transition(.scale(scale: 0.4, anchor: .bottomLeading).combined(with: .opacity)) }
             }.padding(.leading, 12).padding(.bottom, -14).transition(.move(edge: .bottom).combined(with: .opacity)).accessibilityElement()
                 .accessibilityLabel(h.typing ? "\(f.name) is typing" : "\(f.name) is here")
@@ -288,7 +288,7 @@ struct ChatScreen: View {
                 ForEach([k["them"], k["me"]].compactMap { $0 }, id: \.self) { e in
                     Group {
                         if e == "face" {
-                            FaceStamp(k["me"] == "face" && k["them"] != "face" ? .me : who, size: 36, lively: true)
+                            FaceStamp(k["me"] == "face" && k["them"] != "face" ? .me : who, size: 36)
                         } else {
                             Text(e).font(.system(size: 17)).padding(5).background(Color.card, in: Circle()).shadow(
                                 color: .ink.opacity(0.22), radius: 2, y: 1)
@@ -312,7 +312,7 @@ struct Bubble: View {
         VStack(alignment: m.mine ? .trailing : .leading, spacing: 5) {
             if let p = m.pap.flatMap(store.pap) { print(p.pic.print(), 130) }
             if let f = m.flip {
-                FaceStamp(.flip(f), size: 132, lively: true).padding(4).accessibilityElement().accessibilityLabel(
+                FaceStamp(.flip(f), size: 132).padding(4).accessibilityElement().accessibilityLabel(
                     f.sticker == true ? "A sticker" : "A moving picture of them")
             } else if let f = m.file {
                 print(Print(id: f.uuidString, file: f), 190)

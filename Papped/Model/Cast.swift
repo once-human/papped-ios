@@ -9,7 +9,7 @@ enum Cast {
     static func id(_ n: String) -> String { mark + n.lowercased() }
     /// Name, username, how many people have papped them, how many they've caught, and the photo they're cut out of.
     static let people: [(name: String, user: String, papped: Int, caught: Int, face: String?, back: Flip.Back)] = [
-        ("Aisha", "aishaaa", 14, 9, "saree", .pink), ("Dev", "devdoesnt", 8, 3, "redcup", .yellow),
+        ("Aisha", "aishaaa", 14, 9, "saree", .none), ("Dev", "devdoesnt", 8, 3, "redcup", .yellow),
         ("Kabir", "kabir.jpg", 21, 17, nil, .blue),
         ("Meera", "meerakat", 11, 6, nil, .red), ("Tara", "tarmac", 5, 12, nil, .blue), ("Neel", "neelpolish", 3, 1, nil, .pink),
         ("Zoya", "zoyaaah", 16, 8, nil, .yellow),

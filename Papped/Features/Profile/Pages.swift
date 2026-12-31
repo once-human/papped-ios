@@ -20,7 +20,7 @@ struct SheetScreen: View {
                     ContactSheet(prints: p, width: screen.size.width) { router.go(.photo($0)) }.expose(0.1)
                     Color.clear.frame(height: 60)
                 }.foregroundStyle(Color.ink)
-            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+            }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -200,7 +200,7 @@ struct ProfileCover: View {
                         Button {
                             edit?()
                         } label: {
-                            FaceStamp(face, size: 118, lively: true).overlay(alignment: .bottomTrailing) {
+                            FaceStamp(face, size: 118).overlay(alignment: .bottomTrailing) {
                                 if edit != nil {
                                     Label("Edit", systemImage: "pencil").font(.fig(15)).foregroundStyle(Color.ink).padding(.horizontal, 11)
                                         .frame(height: 32)
@@ -372,7 +372,7 @@ struct YouScreen: View {
                             none: ("Nobody has caught you yet.", "You haven't printed anyone yet."))
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
-                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
                     .task {
                         if Camera.isTest, Camera.testScreen == "you2" {
                             try? await Task.sleep(for: .milliseconds(500)); proxy.scrollTo("numbers", anchor: .top)
@@ -434,13 +434,13 @@ struct PictureScreen: View {
             ScrollView {
                 VStack(spacing: 0) {
                     Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 62)
-                    PictureEditor { router.checking = true }
+                    PictureEditor()
                     Text("Friends see this next to your name. People who aren't friends yet see the photo from your face check.").font(
                         .fig(16, .regular)
                     )
                     .foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(30)
                 }.frame(maxWidth: .infinity)
-            }.scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.opensMenu().scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -495,7 +495,7 @@ struct SettingsScreen: View {
                 Button {
                     router.go(.picture)
                 } label: {
-                    FaceStamp(.me, size: 66, lively: true)
+                    FaceStamp(.me, size: 66)
                 }.buttonStyle(.plain).accessibilityLabel("Change your picture")
                 TextField("Your name", text: $name).font(.fig(26)).textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(
                     .done

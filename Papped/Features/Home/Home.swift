@@ -49,7 +49,7 @@ struct HomeScreen: View {
                         if !feed.isEmpty { end.id("end") }
                     }.background(Color.paper)
                 }
-                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                .opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
                 .onScrollGeometryChange(for: CGFloat.self) {
                     $0.contentOffset.y
                 } action: { old, y in

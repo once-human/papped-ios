@@ -32,7 +32,7 @@ struct FriendsScreen: View {
                     lookout
                     Color.clear.frame(height: 40)
                 }.foregroundStyle(Color.ink)
-            }.scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.opensMenu().scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -99,7 +99,7 @@ struct FriendsScreen: View {
                     router.go(.chat(f.id))
                 } label: {
                     HStack(spacing: 14) {
-                        FaceStamp(friend: f, size: 64, lively: new > 0 || store.isHere(f.id) != nil)
+                        FaceStamp(friend: f, size: 64)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(f.name).font(.fig(23)).tracking(-0.5).lineLimit(1)
                             Text(m.map { ($0.mine && !$0.text.isEmpty ? "You: " : "") + $0.short } ?? status(f)).font(
@@ -282,7 +282,7 @@ struct FriendScreen: View {
                             .top, 50)
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
-                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
             } glass: {
                 EmptyView()
             }

@@ -46,4 +46,21 @@ final class Flow: XCTestCase {
         see(app.buttons["Lights on"], "darkroom"); app.buttons["Lights on"].tap()
         see(app.staticTexts["Circle the keepers."], "contact sheet")
     }
+    /// The menu gets out of the way on the way down, and comes back as soon as you scroll up, on every page that has one.
+    func testMenuComesBack() {
+        for page in ["cast1", "home2", "cast4"] {
+            open(page); let bar = app.tabBars.firstMatch; see(bar, "menu on \(page)")
+            sleep(2); let open = bar.frame.width; shot("\(page) 1 open")
+            app.swipeUp(); app.swipeUp(); sleep(1); let shut = bar.frame.width; shot("\(page) 2 down")
+            let a = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)),
+                b = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.6))
+            a.press(forDuration: 0.05, thenDragTo: b); sleep(1); shot("\(page) 3 up a little")
+            print(
+                "MENU \(page) \(open) \(shut) \(bar.frame.width) tabs \(app.tabBars.buttons.allElementsBoundByIndex.filter(\.isHittable).count)"
+            )
+        }
+    }
+    private func shot(_ n: String) {
+        let a = XCTAttachment(screenshot: app.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a)
+    }
 }

@@ -26,64 +26,15 @@ extension Flip.Back {
     }
 }
 
-/// Sheets of frames, ready to play. The small ones are shared by every list they appear in.
-@MainActor enum Reels {
-    private final class Reel { let f: [CGImage]; init(_ f: [CGImage]) { self.f = f } }
-    private static let cache: NSCache<NSString, Reel> = {
-        let c = NSCache<NSString, Reel>(); c.totalCostLimit = 90_000_000; return c
-    }()
-    static func ready(_ f: Flip, small: Bool) -> [CGImage]? {
-        f.file.flatMap { cache.object(forKey: "\($0)\(small)" as NSString)?.f }
-    }
-    static func load(_ f: Flip, small: Bool, _ store: Store) -> [CGImage] {
-        if let r = ready(f, small: small) { return r }
-        guard let id = f.file, let d = store.raw(id), let r = Flip.frames(d, count: f.count, small: small) else { return [] }
-        cache.setObject(
-            Reel(r), forKey: "\(id)\(small)" as NSString, cost: r.count * (r.first.map { $0.width * $0.height * 4 } ?? 0));
-        return r
-    }
-}
-
-/// Plays a moving picture. In a list it moves for a moment, then rests.
-struct FlipView: View {
-    @Environment(Store.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var calm
-    @Environment(\.still) private var still
-    let flip: Flip
-    var lively = false
-    var small = true
-    @State private var frames: [CGImage] = []
-    var body: some View {
-        let f =
-            frames.isEmpty
-            ? (still ? Reels.load(flip, small: small, store) : Reels.ready(flip, small: small) ?? []) : frames
-        // Everyone starts at a different moment, or a list would blink in time.
-        let late = Double(flip.file?.uuid.0 ?? 0) / 30
-        TimelineView(.animation(minimumInterval: Flip.each(f.count), paused: (f.count < 2 && !lively) || calm || still)) { t in
-            let i = calm || still ? 0 : Flip.frame(t.date.timeIntervalSinceReferenceDate + late, of: f.count, resting: !lively)
-            if f.indices.contains(i) {
-                Image(decorative: f[i], scale: 1).resizable().interpolation(.high)
-                    .rotationEffect(
-                        .degrees(f.count == 1 && lively && !calm && !still ? Flip.rock(t.date.timeIntervalSinceReferenceDate + late) : 0),
-                        anchor: .bottom)
-            } else {
-                Color.clear
-            }
-        }
-        .task(id: flip.file) { frames = Reels.load(flip, small: small, store) }
-    }
-}
-
-/// Somebody's picture, wherever their name is: them, leaning out of the top of a small Polaroid. Without a picture, their first letter.
-/// Stickers are the only thing without a frame.
+/// Somebody's picture, wherever their name is: just them, or them coming out of a postcard that's too small for them. Without a picture, their
+/// first letter.
 struct FaceStamp: View {
     enum Who: Hashable { case me, friend(Friend), name(String), letter(String), flip(Flip) }
     @Environment(Store.self) private var store
     let who: Who
     var size: CGFloat = 54
-    var lively = false
-    init(friend: Friend, size: CGFloat = 54, lively: Bool = false) { who = .friend(friend); self.size = size; self.lively = lively }
-    init(_ who: Who, size: CGFloat = 54, lively: Bool = false) { self.who = who; self.size = size; self.lively = lively }
+    init(friend: Friend, size: CGFloat = 54) { who = .friend(friend); self.size = size }
+    init(_ who: Who, size: CGFloat = 54) { self.who = who; self.size = size }
     /// Whoever posted it.
     init(_ p: Pap, _ store: Store, size: CGFloat) {
         self.init(store.isMine(p) ? .me : store.friends.first { $0.id == p.owner }.map(Who.friend) ?? .name(p.who), size: size)
@@ -106,31 +57,20 @@ struct FaceStamp: View {
         let s = seen, edge = max(1.5, size * 0.05), h = size * 1.2
         Group {
             if let f = s.flip, f.sticker == true {
-                FlipView(flip: f, lively: lively, small: size <= 80).aspectRatio(0.8, contentMode: .fit)
+                FlipView(flip: f, width: size).aspectRatio(0.8, contentMode: .fit)
             } else if let f = s.flip, f.file != nil {
-                let w = size - edge * 2, rim = size * 0.085, inside = h - edge - rim
-                let v = FlipView(flip: f, lively: lively, small: size <= 80)
-                if f.back == .room {
-                    v.aspectRatio(0.8, contentMode: .fill).frame(width: w, height: inside).clipped().padding([.horizontal, .top], edge)
-                        .padding(
-                            .bottom, rim
-                        ).background(Color.card).shadow(color: .ink.opacity(0.25), radius: 2, y: 1)
-                } else {
-                    ZStack(alignment: .bottom) {
-                        Color.card.frame(height: h).shadow(color: .ink.opacity(0.25), radius: 2, y: 1)
-                        f.paper(s.name).overlay(
-                            LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)
-                        ).frame(
-                            width: w, height: inside
-                        ).padding(.bottom, rim)
-                        // Wider than the frame, so the face is big. The sides stay inside it, and the head comes out over the top.
-                        v.frame(width: w * Self.close, height: w * Self.close * 1.25).shadow(
-                            color: .black.opacity(0.22), radius: size * 0.025, y: size * 0.012
-                        )
-                        .frame(width: w, height: w * Self.close * 1.25 - size * 0.03, alignment: .bottom).clipped().padding(.bottom, rim)
-                        // The front of the frame is in front of them.
-                        Color.card.frame(height: rim)
-                    }.frame(width: size, height: h, alignment: .bottom)
+                switch f.back {
+                case .room:
+                    FlipView(flip: f, width: size).aspectRatio(0.8, contentMode: .fill).frame(
+                        width: size - edge * 2, height: h - edge - size * 0.085
+                    )
+                    .clipped().padding([.horizontal, .top], edge).padding(.bottom, size * 0.085).background(Color.card).shadow(
+                        color: .ink.opacity(0.25), radius: 2, y: 1)
+                case .none:
+                    // Shoulders end in a curve, because a straight line across somebody looks like a mistake.
+                    FlipView(flip: f, width: size).frame(width: size * 1.06, height: size * 1.325).frame(width: size, alignment: .bottom)
+                        .clipShape(Bust())
+                default: postcard(f, s.name)
                 }
             } else {
                 let c = Flip.Back.of(s.name)
@@ -140,32 +80,72 @@ struct FaceStamp: View {
                 }.frame(width: size - edge * 2, height: h - edge * 2).clipped().padding(edge).background(Color.card).shadow(
                     color: .ink.opacity(0.25), radius: 2, y: 1)
             }
-        }.frame(width: size, height: h, alignment: .bottom).accessibilityHidden(true)
+        }.frame(width: size, height: h, alignment: .bottom).contentShape(Rectangle()).accessibilityHidden(true)
     }
-    static let close: CGFloat = 1.12
+    /// A postcard that only comes up to their eyes. They're in front of its sides and behind its bottom edge.
+    private func postcard(_ f: Flip, _ name: String) -> some View {
+        let w = size * 0.84, h = size * 0.8, edge = max(1.5, size * 0.045), rim = size * 0.09
+        return ZStack(alignment: .bottom) {
+            f.paper(name).overlay(LinearGradient(colors: [.white.opacity(0.25), .clear], startPoint: .top, endPoint: .bottom)).padding(
+                [.horizontal, .top], edge
+            ).padding(.bottom, rim).background(Color.card).frame(width: w, height: h).shadow(color: .ink.opacity(0.28), radius: 2, y: 1)
+            FlipView(flip: f, width: size).frame(width: size * 1.02, height: size * 1.275).clipShape(
+                PopOut(card: w - edge * 2)
+            )
+            .padding(.bottom, rim)
+            Color.card.frame(width: w, height: rim)
+        }
+    }
+}
+
+/// Somebody in front of a postcard: over its top and its sides, then tucked in behind its bottom edge.
+private struct PopOut: Shape {
+    let card: CGFloat
+    func path(in r: CGRect) -> Path { Bust.path(r, foot: card) }
+}
+/// Straight sides and a round bottom. The top corners are only seen when somebody was so close to the camera that they didn't fit.
+private struct Bust: Shape {
+    func path(in r: CGRect) -> Path { Bust.path(r, foot: 0) }
+    static func path(_ r: CGRect, foot: CGFloat) -> Path {
+        let c = r.width * 0.42, t = r.width * 0.24, l = r.midX - foot / 2, e = r.midX + foot / 2, pull = foot > 0 ? 0 : r.width * 0.3
+        return Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.minY + t))
+            p.addQuadCurve(to: CGPoint(x: r.minX + t, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - t, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + t), control: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
+            p.addCurve(
+                to: CGPoint(x: e, y: r.maxY), control1: CGPoint(x: r.maxX, y: r.maxY - c * 0.4), control2: CGPoint(x: e + pull, y: r.maxY))
+            p.addLine(to: CGPoint(x: l, y: r.maxY))
+            p.addCurve(
+                to: CGPoint(x: r.minX, y: r.maxY - c), control1: CGPoint(x: l - pull, y: r.maxY),
+                control2: CGPoint(x: r.minX, y: r.maxY - c * 0.4))
+            p.closeSubpath()
+        }
+    }
 }
 
 /// Your picture: what's behind you, and ways to get a new one.
 struct PictureEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.screen) private var screen
-    var film: () -> Void
+    @State private var filming = false
     @State private var picked: PhotosPickerItem?
     @State private var busy = false
     @State private var trouble: String?
     var body: some View {
         VStack(spacing: 0) {
-            FaceStamp(.me, size: min(230, screen.size.height * 0.27), lively: true).rotationEffect(.degrees(-1.5)).overlay {
+            FaceStamp(.me, size: min(230, screen.size.height * 0.27)).rotationEffect(.degrees(-1.5)).overlay {
                 if busy { ProgressView().controlSize(.large) }
             }
             .animation(.settle, value: store.data.flip)
             shelf(store.data.flips ?? [])
             if store.data.flip != nil {
-                HStack(spacing: 10) { ForEach(Flip.Back.papers + [.room], id: \.self, content: swatch) }.padding(.top, 24)
+                HStack(spacing: 9) { ForEach([Flip.Back.none] + Flip.Back.papers + [.room], id: \.self, content: swatch) }.padding(.top, 22)
             }
             HStack(spacing: 10) {
                 Button {
-                    film()
+                    filming = true
                 } label: {
                     choice("Film a new one", "video")
                 }
@@ -174,7 +154,7 @@ struct PictureEditor: View {
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).multilineTextAlignment(.center).padding(.top, 14) }
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).frame(maxWidth: .infinity)
             .sensoryFeedback(.selection, trigger: store.data.flip?.back)
-            .onChange(of: picked) { _, p in if let p { use(p) } }
+            .onChange(of: picked) { _, p in if let p { use(p) } }.fullScreenCover(isPresented: $filming) { FilmScreen() }
     }
     /// Your letter, and the pictures you kept. Tap to wear one, hold to delete it.
     private func shelf(_ all: [Flip]) -> some View {
@@ -200,8 +180,7 @@ struct PictureEditor: View {
         }.scrollIndicators(.hidden).defaultScrollAnchor(.center, for: .alignment).padding(.horizontal, -22).padding(.top, 20)
     }
     private func swatch(_ b: Flip.Back) -> some View {
-        let now = store.data.flip?.back,
-            on = now == b || b == .of(store.data.name) && now.map { $0 != .room && !Flip.Back.papers.contains($0) } == true
+        let now = store.data.flip?.back, on = now == b || b == .of(store.data.name) && now == .black
         return Button {
             store.back(b)
         } label: {
@@ -209,7 +188,7 @@ struct PictureEditor: View {
                 if let c = b.color {
                     c
                 } else {
-                    Color.card; Image(systemName: b == .room ? "photo" : "scissors").font(.system(size: 14)).foregroundStyle(Color.ink)
+                    Color.card; Image(systemName: b == .room ? "photo" : "person.fill").font(.system(size: 14)).foregroundStyle(Color.ink)
                 }
             }.frame(width: 32, height: 38).overlay(Rectangle().stroke(Color.ink.opacity(0.18), lineWidth: 1)).overlay {
                 GreaseRing(on: on, width: 3).padding(-6)
@@ -248,59 +227,60 @@ struct PictureEditor: View {
     }
 }
 
-/// The face check, then the picture that came out of it.
+/// The face check: is there a real person here, and is it still the same one? After signing up, it goes on to choosing a picture, which is
+/// a separate thing.
 struct FaceFlow: View {
     @Environment(Store.self) private var store
     @Environment(Online.self) private var online
     /// So the page around it can get out of the way.
     var showing: Binding<Bool> = .constant(false)
+    /// Just the check, for somebody who already has an account.
+    var only = false
     var done: () -> Void
-    /// A new film within a year of the full check is a shorter one, but it has to be the same face.
-    private var quick: Bool { store.data.portrait != nil && (store.data.faced ?? .distantPast) > .now.addingTimeInterval(-330 * 86400) }
-    /// Whether it's the same person, by the clearest of a few frames.
-    private func sure(_ f: [CGImage]) async -> Bool? {
-        var any: Bool?
-        for g in f { let r = await store.isMe(g); if r == true { return true }; any = any ?? r }
-        return any
-    }
-    @State private var cutting = false
+    @State private var busy = false
     @State private var show = false
     @State private var missed: String?
     var body: some View {
         ZStack {
             if show {
                 VStack(spacing: 0) {
-                    Text("This is you.").font(.fig(46)).tracking(-1.9).frame(minHeight: 116, alignment: .bottom).padding(.bottom, 26)
-                    if let missed {
-                        Text(missed).font(.fig(18, .regular)).multilineTextAlignment(
-                            .center
-                        ).foregroundStyle(Color.soft).padding(.horizontal, 30).padding(.bottom, 20)
+                    Text(missed == nil ? (only ? "It's you." : "Now your\npicture.") : "Hm.").font(.fig(46)).tracking(-1.9).lineSpacing(-8)
+                        .multilineTextAlignment(.center).frame(minHeight: 116, alignment: .bottom).padding(.bottom, only ? 16 : 40)
+                    if missed != nil || only {
+                        Text(missed ?? "Checked today. Good for a year.").font(.fig(19, .regular)).multilineTextAlignment(.center)
+                            .foregroundStyle(
+                                Color.soft
+                            ).padding(.horizontal, 34)
+                    } else {
+                        PictureEditor()
                     }
-                    PictureEditor { withAnimation { show = false } }
                     Spacer(minLength: 0)
-                    Button("Keep it", action: done).buttonStyle(InkButton()).padding(.horizontal, 22).padding(.bottom, 36)
+                    if missed != nil {
+                        Button("Try again") {
+                            missed = nil; withAnimation { show = false }
+                        }.buttonStyle(InkButton()).padding(.horizontal, 22).padding(.bottom, 36)
+                    } else {
+                        Button(only ? "Done" : store.data.flip == nil ? "Just my letter for now" : "That's the one", action: done)
+                            .buttonStyle(
+                                InkButton()
+                            ).padding(.horizontal, 22).padding(.bottom, 36)
+                    }
                 }.foregroundStyle(Color.ink).transition(.opacity)
             } else {
-                FaceCheckScreen(quick: quick) { u, frames in
-                    guard !cutting else { return }; cutting = true
-                    let short = quick
+                FaceCheckScreen { u in
+                    guard !busy else { return }; busy = true
                     Task { @MainActor in
-                        missed = nil
+                        defer { busy = false }
                         // Nobody gets to put a different face on an account.
-                        if store.data.portrait != nil,
-                            case let same = await sure([u.cgImage, frames.first, frames.last].compactMap { $0 }), same != true
-                        {
+                        if store.data.portrait != nil, let g = u.cgImage, case let same = await store.isMe(g), same != true {
                             missed =
                                 same == nil
                                 ? "We couldn't see your face well enough. Try again with more light."
                                 : "That isn't the face this account was made with, so nothing changed."
-                            withAnimation { show = true }; cutting = false; return
+                            withAnimation { show = true }; return
                         }
-                        if !short { store.setPortrait(u); Task { try? await online.sendPortrait() } }
-                        let s = await Task.detached(priority: .userInitiated) { Scissors.cut(frames) }.value;
-                        missed = s == nil ? "We couldn't cut you out of that. Try again with more light, or use a photo." : nil
-                        if let s { store.setFlip(s, count: min(frames.count, Flip.most), live: true) }
-                        withAnimation(.easeInOut(duration: 0.6)) { show = true }; cutting = false
+                        store.setPortrait(u); Task { try? await online.sendPortrait() }
+                        withAnimation(.easeInOut(duration: 0.6)) { show = true }
                     }
                 }.transition(.opacity)
             }
@@ -317,12 +297,12 @@ struct FaceFlow: View {
     private static var last: (UUID, UIImage)?, back: Flip.Back?
     static func image(_ s: Store) -> UIImage? {
         guard let f = s.data.flip, let id = f.file else { return nil }; if let l = last, l.0 == id, back == f.back { return l.1 }
-        guard let g = Reels.load(f, small: true, s).first else { return nil }
+        guard let g = Reels.now(f, 0.4, s)?.first else { return nil }
         let r = CGRect(x: 0, y: 0, width: 26, height: 31), at = CGRect(x: 0, y: -1, width: 26, height: 32.5)
         let u = UIGraphicsImageRenderer(size: r.size).image { c in
             UIBezierPath(roundedRect: r, cornerRadius: 2).addClip()
             if f.back == .room { UIImage(cgImage: g).draw(in: at); return }
-            UIColor(f.paper(s.data.name)).setFill(); c.fill(r)
+            if f.back != .none { UIColor(f.paper(s.data.name)).setFill(); c.fill(r) }
             UIImage(cgImage: g).draw(in: at)
         }
         .withRenderingMode(.alwaysOriginal)
