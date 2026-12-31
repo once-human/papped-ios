@@ -111,7 +111,7 @@ extension Store {
         }.value
     }
     /// Friends who said their friends' phones may suggest them. Nobody else is ever compared.
-    var findable: [Friend] { friends.filter { $0.find == true && $0.portrait != nil } }
+    var findable: [Friend] { friends.filter { $0.find == true && $0.flip?.live == true } }
     /// A guess for each face, for you to say yes or no to.
     func guesses(_ picks: [Pick]) async -> [String: Friend] {
         let known = findable; guard !known.isEmpty else { return [:] }

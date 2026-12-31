@@ -30,7 +30,7 @@ struct Invite: Identifiable, Hashable {
     }
 }
 
-/// Before you're friends you see three things: a name, one live photo, and how many people have papped them.
+/// Before you're friends you see three things: a name, their letter or the picture they chose to show, and how many people have papped them.
 struct PersonCard: View {
     @Environment(Online.self) private var online
     let person: Online.Person
@@ -38,10 +38,11 @@ struct PersonCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
             ZStack {
-                Color.envelope;
+                Stock(.envelope)
                 if let face { Image(uiImage: face).resizable().scaledToFill() } else { Text(person.name.prefix(1)).font(.pen(80)) }
             }
-            .frame(width: 112, height: 140).clipped().padding([.horizontal, .top], 7).padding(.bottom, 22).background(Color.card).shadow(
+            .frame(width: 112, height: 140).clipped().padding([.horizontal, .top], 7).padding(.bottom, 22).background { Stock(.card) }
+            .shadow(
                 color: .ink.opacity(0.28), radius: 8, y: 5
             ).rotationEffect(.degrees(-2))
             VStack(alignment: .leading, spacing: 3) {
@@ -75,7 +76,7 @@ struct AddFriendSheet: View {
                 if let p = found { person(p) }
                 if invite == nil, found == nil { mine }
             }.foregroundStyle(Color.ink).padding(24).padding(.top, 14)
-        }.background { Color.paper.overlay { Paper() }.ignoresSafeArea() }.presentationDragIndicator(.visible)
+        }.onPaper().presentationDragIndicator(.visible)
             .task { if let invite, online.exists, let u = invite.username { await look(u) } }
     }
     @ViewBuilder private var search: some View {
@@ -134,7 +135,7 @@ struct AddFriendSheet: View {
         let u = Invite.link(store)
         VStack(spacing: 14) {
             if let c = Self.code(u) {
-                Image(uiImage: c).interpolation(.none).resizable().frame(width: 214, height: 214).padding(20).background(Color.card)
+                Image(uiImage: c).interpolation(.none).resizable().frame(width: 214, height: 214).padding(20).background { Stock(.card) }
                     .compositingGroup().shadow(color: .ink.opacity(0.25), radius: 10, y: 6).rotationEffect(.degrees(-1.2))
                     .accessibilityLabel("Your code")
             }

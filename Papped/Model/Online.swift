@@ -72,9 +72,10 @@ import UIKit
         if let name { b["name"] = name }; if let username { b["username"] = username }; if let place { b["place"] = place }
         me = try await s.json(Me.self, "PUT", "/v1/me", b, as: i); if let u = me?.username { st.data.username = u }
     }
-    func sendPortrait() async throws {
-        let (s, st, i) = try need()
-        guard let u = st.data.portrait.flatMap(st.image), let j = u.jpegData(compressionQuality: 0.82) else { return }
+    /// The picture people see before you're friends, if you've said they may. Nothing takes the old one away.
+    func sendPicture(_ u: UIImage?) async throws {
+        let (s, _, i) = try need()
+        guard let j = u?.jpegData(compressionQuality: 0.82) else { try await s.call("DELETE", "/v1/me/portrait", as: i); return }
         try await s.call("PUT", "/v1/me/portrait", j, as: i)
     }
     static func path(_ u: String) -> String {
@@ -277,10 +278,12 @@ import UIKit
     private func backUp(now: Bool = false) async throws {
         let (s, st, i) = try need(); guard st.data.joined, now || -savedAt.timeIntervalSinceNow > 60 else { return }
         for x in st.data.shots where x.stage == .printed && x.example != true { _ = try await lend(x.id) }
-        for f in st.own.flatMap(\.files) + ([st.data.portrait] + st.myFaces).compactMap({ $0 }) where st.raw(f) != nil {
+        for f in st.own.flatMap(\.files) + st.myFaces.compactMap({ $0 }) where st.raw(f) != nil {
             _ = try await lend(f)
         }
         var d = Store.withoutCast(st.data); d.chats = nil; d.held = nil; d.taken = nil;
+        // The photo from the face check isn't backed up, not even locked. A new iPhone asks you to do the check again.
+        if let p = d.portrait { d.blobs?[p.uuidString] = nil }; d.portrait = nil; d.faced = nil;
         d.shots = d.shots.filter { $0.stage == .printed && $0.example != true }
         d.mail = d.mail?.mapValues { $0.filter { $0.kind != .chat && $0.kind != .photo } }
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
