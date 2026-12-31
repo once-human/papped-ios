@@ -29,6 +29,16 @@ import SwiftUI
         case edge, bounce
         /// Turning a print over, and drawing round something in grease pencil.
         case flip, scribble
+        /// Another part of the app: a dial falling into its next stop. A page of an article going over.
+        case tab, page
+        /// The film winding on by itself, exactly as long as it takes on screen.
+        case wind
+        /// Paper coming apart, and the two halves landing.
+        case tear
+        /// The lights coming on.
+        case light
+        /// A print sliding out and lying still.
+        case slide
         /// What it's called in Settings.
         var words: String {
             switch self {
@@ -52,7 +62,13 @@ import SwiftUI
             case .edge: "The end";
             case .bounce: "Bounce";
             case .flip: "Turn over";
-            case .scribble: "Pencil"
+            case .scribble: "Pencil";
+            case .tab: "Dial";
+            case .page: "Page";
+            case .wind: "Film";
+            case .tear: "Tear";
+            case .light: "Lights on";
+            case .slide: "Slide"
             }
         }
     }
@@ -112,10 +128,23 @@ import SwiftUI
         case .stick: play([hit(0, 1, 0.22), hum(0.01, 0.07, 0.55, 0.1), hit(0.085, 0.45, 0.6)])
         case .peel: play([hum(0, 0.16, 0.6, 0.55), hit(0.17, 0.5, 0.8)], [swell([(0, 0.2), (0.15, 1)])])
         case .shutter:
-            // Mirror up, mirror down, then the winder, quick at first and slowing the way a spring does.
-            var e = [hit(0, 1, 0.95), hit(0.055, 0.85, 0.35), hum(0.06, 0.05, 0.4, 0.2)], t = 0.17
-            for i in 0..<9 { e.append(hit(t, 0.62 - Swift.Float(i) * 0.035, 0.85)); t += 0.055 + Double(i) * 0.009 }
-            e.append(hit(t + 0.02, 0.9, 0.3)); play(e)
+            // Mirror up, mirror down. The film is on its own.
+            play([hit(0, 1, 0.95), hit(0.055, 0.85, 0.35), hum(0.06, 0.05, 0.4, 0.2)])
+        case .wind:
+            // Quick at first, slowing the way a spring does, and home with a clunk.
+            var e = [hum(0, 0.5, 0.22, 0.3)], t = 0.02
+            for i in 0..<9 { e.append(hit(t, 0.62 - Swift.Float(i) * 0.03, 0.85)); t += 0.036 + Double(i) * 0.0065 }
+            e.append(hit(0.585, 0.95, 0.25)); play(e, [swell([(0, 1), (0.5, 0.35)])])
+        case .tab: play([hit(0, 0.35, 0.9), hum(0.01, 0.05, 0.3, 0.3), hit(0.062, 0.85, 0.5)], [swell([(0, 0.3), (0.06, 1)])])
+        case .page: play([hum(0, 0.18, 0.42, 0.42), hit(0.2, 0.5, 0.2)], [swell([(0, 0.15), (0.12, 1), (0.18, 0.2)])])
+        case .tear:
+            // Fibres going one after another, unevenly, then two halves on the floor.
+            let at = [0, 0.03, 0.075, 0.1, 0.15, 0.17, 0.21, 0.27, 0.29, 0.34, 0.37, 0.42]
+            play(
+                [hum(0, 0.45, 0.55, 0.75)] + at.enumerated().map { hit($1, [0.7, 0.45, 0.85, 0.5][$0 % 4], 0.9) }
+                    + [hit(0.72, 0.5, 0.12), hit(0.84, 0.35, 0.1)], [swell([(0, 0.3), (0.3, 1), (0.45, 0.5)])])
+        case .light: play([hit(0, 0.9, 0.8), hum(0.03, 0.5, 0.35, 0.05)], [swell([(0, 1), (0.03, 0.2), (0.25, 0.8), (0.53, 0)])])
+        case .slide: play([hum(0, 0.2, 0.4, 0.25), hit(0.21, 0.55, 0.15)], [swell([(0, 1), (0.2, 0.15)])])
         case .open: play([hum(0, 0.1, 0.5, 0.15), hit(0.09, 1, 0.3), hit(0.17, 0.35, 0.5)], [swell([(0, 0.2), (0.09, 1)])])
         case .shut: play([hit(0, 0.75, 0.25), hit(0.07, 0.35, 0.2)])
         case .send: play([hum(0, 0.13, 0.7, 0.35), hit(0.14, 0.9, 0.7)], [swell([(0, 0.1), (0.13, 1)])])
@@ -143,6 +172,49 @@ import SwiftUI
                         hit(0.28, 0.6, 0.4)
                     ], [swell([(0, 0.5), (0.13, 1), (0.26, 0.4)])])
         }
+    }
+    /// One of several things arriving in turn, each a little lighter than the one before.
+    static func patter(_ i: Int) {
+        if able { play([hit(0, max(0.25, 0.7 - Swift.Float(i) * 0.07), 0.55 + Swift.Float(min(i, 5)) * 0.06)]) }
+    }
+
+    /// Something that lasts as long as your finger does: paper being pulled, a print coming apart, a glass dragged over film.
+    /// How hard and how rough it is follows the finger, and it fades by itself when the finger rests.
+    @MainActor final class Drag {
+        private var player: CHHapticAdvancedPatternPlayer?
+        private var level: Swift.Float = 0, quiet: DispatchWorkItem?
+        func move(_ hard: Double, rough: Double = 0.4) {
+            guard Feel.able, Feel.strength > 0.01 else { return }
+            if player == nil {
+                Feel.warm()
+                guard let e = Feel.engine,
+                    let p = try? CHHapticPattern(
+                        events: [
+                            CHHapticEvent(
+                                eventType: .hapticContinuous,
+                                parameters: [
+                                    .init(parameterID: .hapticIntensity, value: 1), .init(parameterID: .hapticSharpness, value: 0.5),
+                                ],
+                                relativeTime: 0, duration: 30)
+                        ], parameters: [.init(parameterID: .hapticIntensityControl, value: 0, relativeTime: 0)])
+                else { return }
+                player = try? e.makeAdvancedPlayer(with: p); player?.loopEnabled = true; try? player?.start(atTime: CHHapticTimeImmediate)
+            }
+            set(Swift.Float(min(1, max(0, hard))) * 0.8, Swift.Float(min(1, max(0, rough))))
+            // A finger that has stopped isn't rubbing anything.
+            quiet?.cancel(); let w = DispatchWorkItem { [weak self] in self?.set(0, 0.5) }; quiet = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: w)
+        }
+        private func set(_ i: Swift.Float, _ s: Swift.Float) {
+            level = i
+            try? player?.sendParameters(
+                [
+                    .init(parameterID: .hapticIntensityControl, value: min(1, i * Feel.strength), relativeTime: 0),
+                    .init(parameterID: .hapticSharpnessControl, value: s - 0.5, relativeTime: 0),
+                ], atTime: CHHapticTimeImmediate)
+        }
+        func stop() { quiet?.cancel(); try? player?.stop(atTime: CHHapticTimeImmediate); player = nil }
+        deinit { quiet?.cancel(); try? player?.stop(atTime: 0) }
     }
     private static var drew = Date.distantPast, passed = Date.distantPast
     /// Three, two, one. Each has as many knocks as it says, and they get harder.
