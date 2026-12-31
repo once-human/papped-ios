@@ -9,16 +9,21 @@ struct Identity {
     let signing: Curve25519.Signing.PrivateKey
     let opening: Curve25519.KeyAgreement.PrivateKey
 
-    init() { signing = .init(); opening = .init() }
+    /// The public halves. This is what a friend keeps to know you by.
+    let card: Data
+    /// Worked out once. Making it takes real time, and pages ask "is this mine?" for everything they draw.
+    let id: String
+
+    init() { self.init(.init(), .init()) }
+    private init(_ s: Curve25519.Signing.PrivateKey, _ o: Curve25519.KeyAgreement.PrivateKey) {
+        signing = s; opening = o; card = s.publicKey.rawRepresentation + o.publicKey.rawRepresentation; id = Self.id(of: card)
+    }
     private init?(saved d: Data) {
         guard d.count == 64, let s = try? Curve25519.Signing.PrivateKey(rawRepresentation: d.prefix(32)),
             let o = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: d.suffix(32))
         else { return nil }
-        signing = s; opening = o
+        self.init(s, o)
     }
-    /// The public halves. This is what a friend keeps to know you by.
-    var card: Data { signing.publicKey.rawRepresentation + opening.publicKey.rawRepresentation }
-    var id: String { Self.id(of: card) }
 
     static func id(of card: Data) -> String { SHA256.hash(data: card).prefix(16).map { String(format: "%02x", $0) }.joined() }
     static func signer(_ card: Data) -> Curve25519.Signing.PublicKey? {
