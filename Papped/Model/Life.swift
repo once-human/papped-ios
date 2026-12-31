@@ -32,15 +32,20 @@ extension Store {
     }
     func mine(on p: Pap) -> Remark? { stuck(on: p).last { $0.byID == identity.id } }
     /// Sticks your face on it with this emoji. The same one again takes it off.
-    func stick(_ e: String, on p: Pap, re: UUID? = nil) {
+    func stick(_ e: String, on p: Pap, re: UUID? = nil, spot: Remark.Spot? = nil) {
         guard e.isEmoji else { return }; let was = remarks(on: p).filter { $0.byID == identity.id && $0.text.isEmoji && $0.re == re }
-        was.forEach(unsay); if was.last?.text != e || was.last?.art != nil { remark(e, on: p, re: re) }
+        was.forEach(unsay); if spot != nil || was.last?.text != e || was.last?.art != nil { remark(e, on: p, re: re, spot: spot) }
     }
     /// The same with a sticker, or one of your moving pictures.
-    func stick(_ f: Flip, on p: Pap, re: UUID? = nil) {
+    func stick(_ f: Flip, on p: Pap, re: UUID? = nil, spot: Remark.Spot? = nil) {
         guard let d = art(f) else { return }
         remarks(on: p).filter { $0.byID == identity.id && $0.text.isEmoji && $0.re == re }.forEach(unsay)
-        remark(Art.emoji, on: p, re: re, art: d, count: f.count)
+        remark(Art.emoji, on: p, re: re, art: d, count: f.count, spot: spot)
+    }
+    /// The same one, somewhere else on the photo.
+    func move(_ r: Remark, on p: Pap, to s: Remark.Spot) {
+        guard r.byID == identity.id else { return }; let d = r.art?.file.flatMap(raw); unsay(r)
+        remark(r.text, on: p, art: d, count: r.art?.count ?? 1, spot: s)
     }
 
     // MARK: Emoji

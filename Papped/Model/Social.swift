@@ -12,11 +12,19 @@ struct Remark: Codable, Hashable, Identifiable {
     var edited: Date?
     /// A sticker, or a moving picture, instead of the emoji.
     var art: Art?
+    /// Where on the photo it was put, in thousandths. Nothing means the edge.
+    var spot: Spot?
+    struct Spot: Codable, Hashable {
+        var x: Int, y: Int
+        init(_ x: Double, _ y: Double) { self.x = Int(min(1, max(0, x)) * 1000); self.y = Int(min(1, max(0, y)) * 1000) }
+        var ok: Bool { (0...1000).contains(x) && (0...1000).contains(y) }
+    }
     var signed: Data {
         let words = Data(SHA256.hash(data: Data(text.utf8))), who = "\(pap.uuidString)|\(id.uuidString)|\(byID)|"
-        guard re != nil || edited != nil || art != nil else { return Data(("papped-remark-1|" + who).utf8) + words }
+        guard re != nil || edited != nil || art != nil || spot != nil else { return Data(("papped-remark-1|" + who).utf8) + words }
         let more =
             "\(re?.uuidString ?? "")|\(edited.map { String(Int($0.timeIntervalSince1970)) } ?? "")|\(art.map { "\($0.hash).\($0.count)" } ?? "")|"
+            + (spot.map { "\($0.x).\($0.y)|" } ?? "")
         return Data(("papped-remark-2|" + who + more).utf8) + words
     }
 }
@@ -187,9 +195,9 @@ extension Store {
             $0.date < $1.date
         }
     }
-    func remark(_ text: String, on p: Pap, re: UUID? = nil, art: Data? = nil, count: Int = 1) {
+    func remark(_ text: String, on p: Pap, re: UUID? = nil, art: Data? = nil, count: Int = 1, spot: Remark.Spot? = nil) {
         let t = String(text.trimmed.prefix(500)); guard !t.isEmpty else { return }
-        var r = Remark(pap: p.id, byID: identity.id, by: data.name, text: t); r.re = re
+        var r = Remark(pap: p.id, byID: identity.id, by: data.name, text: t); r.re = re; r.spot = spot
         if let art { let f = UUID(); guard write(art, f) else { return }; r.art = Art(hash: Art.hash(art), count: count, file: f) }
         r.sig = (try? identity.signing.signature(for: r.signed)) ?? Data()
         data.remarks = (data.remarks ?? []) + [r]; pass(r, on: p, except: nil)
@@ -250,7 +258,7 @@ extension Store {
         var f = Facts(name: data.name, username: data.username, papped: pappedBy, caught: caught, faced: data.faced, find: data.find)
         if let n = myNow { f.now = n; if faces || now { f.nowPhoto = n.file.flatMap(raw) } }
         guard faces else { return f }
-        f.faces = true; f.portrait = data.portrait.flatMap(raw); f.cover = data.cover.flatMap(raw)
+        f.faces = true; f.cover = data.cover.flatMap(raw)
         if let m = data.flip, let d = m.file.flatMap(raw) {
             f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live, chin: m.chin, hands: m.hands)
         }
@@ -282,11 +290,11 @@ extension Store {
         }
         data.cover.map(erase); data.cover = new; announce(faces: true)
     }
-    /// Your live photo, from the face check.
+    /// The photo from the face check. It stays on this phone, where it's what new pictures of you are compared with. Nobody else gets it.
     func setPortrait(_ u: UIImage) {
         guard let (flat, d) = Negative.save(u, side: 900) else { return }
         let id = UUID(); guard write(d, id, flat) else { return }
-        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; announce(faces: true)
+        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; announce()
     }
 
     // MARK: Files
@@ -333,6 +341,7 @@ extension Store {
             guard let r = n.ref, let s = n.sig, let c = f.card, Identity.vouched(s, for: identity.id, by: c),
                 data.paps?.contains(where: { $0.id == r && $0.owner == id }) == true
             else { return }
+            if data.noTags == true, data.claims?.contains(r) != true { answer(Ask(pap: r, from: id, sig: s), .no); return }
             if data.claims?.contains(r) == true {
                 let was = pappedBy; data.claims?.removeAll { $0 == r }; data.credits = (data.credits ?? [:]).merging([id: s]) { $1 }
                 if pappedBy != was { announce() }
@@ -342,7 +351,7 @@ extension Store {
         case .nudge:
             // Whoever sent it isn't the owner, so the photo has to be one you can already see.
             guard let r = n.ref, let p = data.paps?.first(where: { $0.id == r }), !isNamed(p),
-                data.asks?.contains(where: { $0.pap == r }) != true
+                data.asks?.contains(where: { $0.pap == r }) != true, data.noTags != true
             else { return }
             data.asks = (data.asks ?? []) + [Ask(pap: r, from: p.owner)]
         case .answer:
@@ -364,6 +373,7 @@ extension Store {
                 let p = pap(r.pap),
                 !isBlocked(r.byID), (data.remarks ?? []).filter({ $0.pap == r.pap }).count < 500
             else { return }
+            if r.spot?.ok == false { return }
             r.by = String(r.by.prefix(40)); r.date = min(r.date, .now); let sent = r.art; r.art?.file = nil
             /// Puts it in, or puts the new words in its place.
             func put(_ r: Remark) {
@@ -399,9 +409,8 @@ extension Store {
             var g = f; let name = String(x.name.trimmed.prefix(40)); if !name.isEmpty { g.name = name }
             g.username = x.username.map { String($0.prefix(20)) }; g.papped = max(0, x.papped); g.caught = max(0, x.caught);
             g.faced = x.faced; g.find = x.find
-            if let d = x.portrait, d.count < 1_500_000, let u = UIImage(data: d) {
-                let new = UUID(); if write(d, new, u) { if let o = f.portrait { erase(o) }; g.portrait = new }
-            }
+            // Older versions sent the photo from the face check. It's private now, so any that came are thrown away.
+            if let o = f.portrait { erase(o); g.portrait = nil }
             // Older versions sent the live photo every time and never said so.
             if x.faces == true {
                 if let d = x.sheet, var m = x.flip, Flip.frames(d, count: m.count, small: true) != nil {

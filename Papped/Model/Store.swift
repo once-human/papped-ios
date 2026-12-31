@@ -85,6 +85,9 @@ extension Pic {
         /// "Right now", the ones you've read, your cover photo, who's kept at the top, and what Home has opened with lately.
         var now: Now?, heard: [UUID]?, cover: UUID?, pins: [String]?, fronts: [UUID]?
         /// Settings. Missing means the default.
+        var strangers: Bool?, noTags: Bool?, newest: Bool?, noNow: Bool?, noNights: Bool?, printed: Bool?, stillFaces: Bool?,
+            quietScroll: Bool?,
+            paper: Int?, feel: Int?, stuckOnce: Bool?
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, carries: Bool?
     }
     var data = Saved() { didSet { save() } }
