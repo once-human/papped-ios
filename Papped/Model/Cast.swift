@@ -25,6 +25,27 @@ enum Cast {
         ("Dev", "Tara", ["seaside"], 31, "", []), ("Neel", "Meera", ["hills"], 50, "", []),
         ("Tara", "", ["pizza"], 55, "Dev said he wasn't hungry", ["Dev"]), ("Kabir", "Zoya", ["shore"], 74, "", []),
     ]
+    /// What they're up to, how many hours ago, and a photo if there is one.
+    static let nows: [(String, String, Double, String?)] = [
+        ("Kabir", "who has a type c charger. urgent", 0.3, nil), ("Aisha", "third chai. no regrets yet", 1.1, "thali"),
+        ("Zoya", "is it raining where you are too", 2.4, nil), ("Dev", "do not ask me about last night", 4, "redcup"),
+        ("Tara", "🎧 Fred again, on repeat", 6, nil),
+    ]
+    /// Answers to comments, and what people stuck on them: the photo, the comment, who, and what.
+    static let answers: [(String, String, String, String)] = [
+        ("saree", "got you", "Aisha", "delete this or I swear"), ("saree", "got you", "Kabir", "😂"),
+        ("saree", "frame this one", "Meera", "already did"),
+        ("saree", "frame this one", "Aisha", "❤️"), ("redcup", "it was not one drink", "Dev", "it was a big one"),
+        ("redcup", "it was not one drink", "Kabir", "💀"),
+        ("thali", "not telling you", "Kabir", "I'll find it myself"), ("thali", "where is this", "Dev", "👀"),
+        ("pizza", "I had ONE slice", "Tara", "one slice of each"),
+        ("hills", "take me next time", "Neel", "you said that last time"),
+        // Friends of theirs, who you don't know yet.
+        ("saree", "frame this one", "Ishaan", "this should be a poster"),
+        ("redcup", "it was not one drink", "Ishaan", "I was there. it was four"),
+        ("pizza", "I had ONE slice", "Ananya", "he had mine as well"),
+        ("street", "you were 10 minutes from home", "Ananya", "she does this every week"),
+    ]
     static let said: [String: [(String, String)]] = [
         "saree": [("Dev", "😂"), ("Kabir", "🔥"), ("Dev", "got you"), ("Neel", "frame this one")],
         "thali": [("Dev", "🤤"), ("Kabir", "where is this"), ("Tara", "not telling you")],
@@ -106,9 +127,6 @@ extension Store {
         a.date = ago(26); a.pappedBy = 11; a.caught = 6; d.issues = (d.issues ?? []) + [a]
         // They've been looking at yours, too.
         let yours = d.shots.filter { $0.ofMe && $0.stage == .printed }.map(\.id) + (d.own ?? []).map(\.id)
-        for id in yours.suffix(6) {
-            d.circles = (d.circles ?? [:]).merging([id.uuidString: ["Aisha", "Kabir", "Zoya"].map(Cast.id)]) { $0 + $1 }
-        }
         for id in yours.suffix(3) {
             d.remarks =
                 (d.remarks ?? [])
@@ -116,19 +134,44 @@ extension Store {
                     Remark(pap: id, byID: Cast.id(r.0), by: r.0, text: r.1, date: now.addingTimeInterval(Double(i) * 60 - 1200))
                 }
         }
-        data = d
+        data = d; answerCast(); freshenNows(now: now)
     }
     func dropCast() {
         friends.filter(\.isExample).forEach(unfriend)
         var d = data; func theirs(_ id: String) -> Bool { id.hasPrefix(Cast.mark) }
-        d.remarks?.removeAll { theirs($0.byID) }; d.circles = d.circles?.mapValues { $0.filter { !theirs($0) } }
+        d.answered = nil; d.remarks?.removeAll { theirs($0.byID) };
         d.mail = d.mail?.filter { !theirs($0.key) }; d.read = d.read?.filter { !theirs($0.key) }; d.pleas = nil
         for i in (d.own ?? []).indices { d.own?[i].tags?.removeAll { theirs($0.id) } }
         data = d
     }
+    /// Answers under their comments. Once.
+    private func answerCast() {
+        guard data.answered != true else { return }; data.answered = true; var new: [Remark] = []
+        for (a, words, who, t) in Cast.answers {
+            guard let n = Cast.posts.first(where: { $0.pics[0] == a }),
+                let p = (data.paps ?? []).first(where: { $0.owner == Cast.id(n.who) && ($0.text ?? "") == n.text }),
+                let c = data.remarks?.first(where: { $0.pap == p.id && $0.text == words && $0.re == nil })
+            else { continue }
+            var r = Remark(pap: p.id, byID: Cast.id(who), by: who, text: t, date: c.date.addingTimeInterval(240)); r.re = c.id;
+            new.append(r)
+        }
+        data.remarks = (data.remarks ?? []) + new
+    }
+    /// They always have something to say, every day.
+    private func freshenNows(now: Date) {
+        for (n, t, ago, a) in Cast.nows {
+            guard let i = data.friends?.firstIndex(where: { $0.id == Cast.id(n) }), data.friends?[i].now?.isOn != true else { continue }
+            var w = Now(text: t, date: now.addingTimeInterval(-ago * 3600)); data.friends?[i].now?.file.map(erase)
+            if let a, let u = UIImage(named: a), let (flat, d) = Negative.save(u, side: 1200) {
+                let f = UUID(); if write(d, f, flat) { w.file = f }
+            }
+            data.friends?[i].now = w
+        }
+    }
     /// They never go stale: when you've been away, their latest photos move up to today.
     func freshenCast(now: Date = .now) {
-        guard hasCast, let last = (data.paps ?? []).filter({ $0.owner.hasPrefix(Cast.mark) }).map(\.date).max(),
+        guard hasCast else { return }; answerCast(); freshenNows(now: now)
+        guard let last = (data.paps ?? []).filter({ $0.owner.hasPrefix(Cast.mark) }).map(\.date).max(),
             case let by = now.timeIntervalSince(last) - 2400, by > 14 * 3600
         else { return }
         var d = data
@@ -147,7 +190,7 @@ extension Store {
         d.friends?.removeAll(where: \.isExample); d.paps?.removeAll { ex($0.owner) }; d.issues?.removeAll { ex($0.ownerID) }
         d.remarks?.removeAll { ex($0.byID) || gone.contains($0.pap) }; d.asks?.removeAll { ex($0.from) };
         d.mail = d.mail?.filter { !ex($0.key) }
-        d.read = d.read?.filter { !ex($0.key) }; d.circles = d.circles?.mapValues { $0.filter { !ex($0) } }; d.cast = nil
+        d.read = d.read?.filter { !ex($0.key) }; d.cast = nil
         for i in (d.own ?? []).indices { d.own?[i].tags?.removeAll { ex($0.id) } }
         return d
     }
@@ -180,7 +223,9 @@ extension Store {
                     guard let r = data.remarks?.first(where: { $0.id == x.ref }), r.byID == identity.id, !r.text.isEmoji,
                         let p = pap(r.pap), p.owner == f.id
                     else { continue }
-                    out.append((f, remark(f, p.id, ["stop", "you're next", "I know", "says you"][Int(r.id.uuid.3) % 4]), false))
+                    // They answer you under your own words, and like them first.
+                    var a = remark(f, p.id, ["stop", "you're next", "I know", "says you"][Int(r.id.uuid.3) % 4]), b = remark(f, p.id, "❤️")
+                    a.remark?.re = r.re ?? r.id; b.remark?.re = r.id; out.append((f, b, false)); out.append((f, a, false))
                 case .answer:
                     // You said it's you, so your name goes on their photo.
                     if x.text == "yes", let i = d.paps?.firstIndex(where: { $0.id == x.ref }) {
