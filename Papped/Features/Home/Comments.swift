@@ -14,7 +14,7 @@ struct Comments: View {
     var body: some View {
         let all = store.threads(on: pap)
         LazyVStack(alignment: .leading, spacing: 20) {
-            if all.isEmpty { Text("Nobody's said anything. Go first.").font(.pen(32)).foregroundStyle(Color.soft) }
+            if all.isEmpty { Text("Nobody’s said anything. Go first.").font(.pen(32)).foregroundStyle(Color.soft) }
             ForEach(all, id: \.top.id) { t in
                 VStack(alignment: .leading, spacing: 14) {
                     line(t.top, root: t.top, 40)
@@ -24,7 +24,7 @@ struct Comments: View {
                             withAnimation(.settle) { _ = open.insert(t.top.id) }
                         } label: {
                             Text("See \(n - some.count) more replies").font(.fig(15)).foregroundStyle(Color.soft)
-                        }.buttonStyle(.plain).padding(.leading, 52)
+                        }.buttonStyle(Dips()).padding(.leading, 52)
                     }
                     ForEach(some) { line($0, root: t.top, 30).padding(.leading, 52) }
                 }
