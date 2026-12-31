@@ -9,8 +9,10 @@ struct Friend: Codable, Identifiable, Hashable {
     var flip: Flip?
     /// They said friends' phones may suggest them when they're in a photo.
     var find: Bool?
+    /// What they're up to right now, and the photo across the top of their profile.
+    var now: Now?, cover: UUID?
     /// Every picture of them kept here.
-    var faces: [UUID] { [portrait, flip?.cut, flip?.room].compactMap { $0 } }
+    var faces: [UUID] { [portrait, flip?.cut, flip?.room, now?.file, cover].compactMap { $0 } }
 }
 
 /// A sealed parcel for someone else, looked after on this phone until you next see them.
@@ -62,8 +64,8 @@ extension Pic {
         var friends: [Friend]?, lookouts: [String]?, issues: [Article]?, draft: Article?, mail: [String: [Letter]]?, seeded: Bool?,
             examples: Bool?,
             top: UUID?, adult: Bool?, blocked: [Friend]?, reports: [Report]?, night: Date?, posts: [Post]?, gone: [String]?
-        /// The feed: friends' photos, the ones you've circled, and who circled yours.
-        var paps: [Pap]?, circled: [UUID]?, circles: [String: [String]]?
+        /// The feed: friends' photos.
+        var paps: [Pap]?
         /// Carrying: what you hold for others, who holds yours, proof to pass back, and what you've already had.
         var held: [Held]?, taken: [String: [String]]?, receipts: [String: [Receipt]]?, seen: [UUID]?
         /// You: the name people find you by, your live photo and when it was taken, and whether your number is proven.
@@ -73,13 +75,15 @@ extension Pic {
         /// Emoji you've reached for, and whether to keep quiet about being in a chat.
         var marks: [String]?, shy: Bool?
         /// Stickers you made, and whether the example people have been.
-        var stickers: [Flip]?, cast: Bool?, cuts: Int?
+        var stickers: [Flip]?, cast: Bool?, cuts: Int?, answered: Bool?
         /// What you've posted, what people said, and your chats.
         var own: [Pap]?, remarks: [Remark]?, chats: [String: [Message]]?, read: [String: Date]?
         /// Names: who's asking, what you claimed first, who may count towards "Papped by", and who wants a post gone.
         var asks: [Ask]?, claims: [UUID]?, credits: [String: Data]?, pleas: [String: [String]]?
         /// The server: people you've asked, letters already left there, locked photos, which are yours, and which to remove.
         var pending: [Pending]?, posted: [String: Date]?, blobs: [String: Blob]?, lent: [String]?, trash: [String]?, counted: [String]?
+        /// "Right now", the ones you've read, your cover photo, who's kept at the top, and what Home has opened with lately.
+        var now: Now?, heard: [UUID]?, cover: UUID?, pins: [String]?, fronts: [UUID]?
         /// Settings. Missing means the default.
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, carries: Bool?
     }
@@ -207,7 +211,7 @@ extension Pic {
             if i.cover?.file == s.id { i.cover = nil }; for k in i.stories.indices { i.stories[k].pics.removeAll { $0.file == s.id } };
             d.draft = i
         }
-        d.mail = d.mail?.mapValues { $0.filter { $0.ref != s.id } }; d.circles?[s.id.uuidString] = nil
+        d.mail = d.mail?.mapValues { $0.filter { $0.ref != s.id } };
         data = d
         // Friends who already have it lose it too.
         if s.ofMe, s.stage == .printed, s.example != true { for f in friends { post([Letter(kind: .gone, ref: s.id)], to: f.id) } }
@@ -223,7 +227,8 @@ extension Pic {
     func startOver() {
         let files = Set(
             data.shots.map(\.id) + issues.flatMap { $0.pics.compactMap(\.file) } + ((data.paps ?? []) + (data.own ?? [])).flatMap(\.files)
-                + friends.flatMap(\.faces) + ([data.portrait] + myFaces).compactMap { $0 } + (data.chats ?? [:]).keys.flatMap(chatFiles))
+                + friends.flatMap(\.faces) + (data.remarks ?? []).compactMap(\.art?.file)
+                + ([data.portrait, data.now?.file, data.cover] + myFaces).compactMap { $0 } + (data.chats ?? [:]).keys.flatMap(chatFiles))
         data = Saved(); files.forEach(erase); try? FileManager.default.removeItem(at: safe)
         if !Camera.isTest { Identity.forget() }; identity = Identity()
     }
@@ -291,21 +296,19 @@ extension Pic {
         }
     }
     func isMine(_ p: Pap) -> Bool { p.owner.isEmpty && p.asset == nil }
-    func isCircled(_ p: Pap) -> Bool { data.circled?.contains(p.id) == true }
-    /// Circling is the only way to say you like something. Only the person in the photo finds out.
-    func circle(_ p: Pap) {
-        let on = !isCircled(p); var d = data
-        d.circled = (d.circled ?? []).filter { $0 != p.id } + (on ? [p.id] : [])
-        if !p.owner.isEmpty {
-            let rest = (d.mail?[p.owner] ?? []).filter { !($0.kind == .circle && $0.ref == p.id) }
-            d.mail = (d.mail ?? [:]).merging([p.owner: rest + [Letter(kind: .circle, ref: p.id, text: on ? "on" : "off")]]) { $1 }
-        }
-        data = d
+    /// The post Home opens on. It's a different one every time: whatever you haven't been shown yet, newest first, and after that the one
+    /// you saw longest ago.
+    func nextFront() -> UUID? {
+        let old = data.fronts ?? [], week = Date.now.addingTimeInterval(-7 * 86400)
+        let all = feed.filter { !isMine($0) }, new = all.filter { $0.date > week },
+            pick = (new.count > 2 ? new : Array(all.prefix(8))).prefix(24)
+        let p =
+            pick.first { !old.contains($0.id) } ?? pick.min { (old.lastIndex(of: $0.id) ?? 0) < (old.lastIndex(of: $1.id) ?? 0) }
+            ?? feed.first
+        if let p { data.fronts = Array((old.filter { $0 != p.id } + [p.id]).suffix(60)) }; return p?.id
     }
-    /// Who circled a photo of you.
-    func circledBy(_ id: UUID) -> [String] { (data.circles?[id.uuidString] ?? []).compactMap { i in friends.first { $0.id == i }?.name } }
     func hidePap(_ p: Pap) {
-        var d = data; d.paps?.removeAll { $0.id == p.id }; d.remarks?.removeAll { $0.pap == p.id }; d.asks?.removeAll { $0.pap == p.id }
+        clear { $0.pap == p.id }; var d = data; d.paps?.removeAll { $0.id == p.id }; d.asks?.removeAll { $0.pap == p.id }
         data = d; p.files.forEach(scrap)
     }
 

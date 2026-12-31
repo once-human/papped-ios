@@ -41,8 +41,7 @@ extension Store: Desk {
             return Note(
                 kind: .pap, letter: l.id, jpeg: d,
                 pap: Pap(id: shot.id, who: data.name, by: shot.by, date: shot.date, file: shot.id, taken: true))
-        case .circle:
-            return Note(kind: .circle, letter: l.id, pap: Pap(id: l.ref, who: "", by: "", date: .now, on: l.text == "on"))
+        case .circle: return nil
         case .issue:
             guard let i = issue(l.ref) else { return nil }
             var ph: [String: Data] = [:]
@@ -95,12 +94,6 @@ extension Store: Desk {
             p.text = p.text.map { String($0.prefix(600)) }; p.tags = tidy(p.tags)
             let all = ((data.paps ?? []) + [p]).sorted { $0.date > $1.date }
             data.paps = Array(all.prefix(300)); all.dropFirst(300).flatMap(\.files).forEach(scrap)
-        case .circle:
-            guard let p = n.pap,
-                data.shots.contains(where: { $0.id == p.id && $0.ofMe }) || data.own?.contains(where: { $0.id == p.id }) == true
-            else { return true }
-            let rest = (data.circles?[p.id.uuidString] ?? []).filter { $0 != id }
-            data.circles = (data.circles ?? [:]).merging([p.id.uuidString: rest + (p.on == true ? [id] : [])]) { $1 }
         case .issue:
             guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }) else {
                 return true

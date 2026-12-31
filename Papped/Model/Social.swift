@@ -6,7 +6,33 @@ struct Named: Codable, Hashable, Identifiable { var id: String; var name: String
 /// Something said under a photo. It goes to whoever posted the photo, who passes it on to their friends.
 struct Remark: Codable, Hashable, Identifiable {
     var id = UUID(); var pap: UUID; var byID: String; var by: String; var text: String; var date = Date(); var sig = Data()
-    var signed: Data { Data("papped-remark-1|\(pap.uuidString)|\(id.uuidString)|\(byID)|".utf8) + Data(SHA256.hash(data: Data(text.utf8))) }
+    /// The comment it's about, if it isn't about the photo. A single emoji about a comment is a reaction to it.
+    var re: UUID?
+    /// When the words were changed.
+    var edited: Date?
+    /// A sticker, or a moving picture, instead of the emoji.
+    var art: Art?
+    var signed: Data {
+        let words = Data(SHA256.hash(data: Data(text.utf8))), who = "\(pap.uuidString)|\(id.uuidString)|\(byID)|"
+        guard re != nil || edited != nil || art != nil else { return Data(("papped-remark-1|" + who).utf8) + words }
+        let more =
+            "\(re?.uuidString ?? "")|\(edited.map { String(Int($0.timeIntervalSince1970)) } ?? "")|\(art.map { "\($0.hash).\($0.count)" } ?? "")|"
+        return Data(("papped-remark-2|" + who + more).utf8) + words
+    }
+}
+/// The picture on a reaction. Each phone keeps its own copy, and the hash says it's the one that was signed.
+struct Art: Codable, Hashable {
+    var hash: String; var count: Int; var file: UUID?
+    /// What it looks like when a phone can't show the picture.
+    static let emoji = "💟"
+    var flip: Flip? { file.map { Flip(cut: $0, count: count, back: .none, sticker: true) } }
+    static func hash(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+}
+/// "Right now": a few words, and a photo if you like, next to your name for a day.
+struct Now: Codable, Hashable, Identifiable {
+    var id = UUID(); var text: String; var date = Date(); var file: UUID?
+    static let most = 80
+    var isOn: Bool { date > .now.addingTimeInterval(-86400) }
 }
 /// One message in a chat. `mine` is worked out on each phone, never sent.
 struct Message: Codable, Hashable, Identifiable {
@@ -17,6 +43,8 @@ struct Message: Codable, Hashable, Identifiable {
     var file: UUID?, flip: Flip?
     /// The message it answers, what each of you put on it, and whether the words were changed.
     var reply: UUID?, marks: [String: String]?, edited: Bool?
+    /// The "right now" it answers. Kept as words, because those are gone in a day.
+    var quote: String?
 }
 /// A photo kept locked on the server: where it is, and the key that opens it.
 struct Blob: Codable, Hashable { var id: String; var key: Data }
@@ -33,6 +61,8 @@ struct Facts: Codable, Hashable {
     var faces: Bool?, sheet: Data?, flip: Flip?
     /// Whether friends' phones may suggest them in photos. Off unless they turn it on.
     var find: Bool?
+    /// What they're up to, its photo, and the photo across the top of their profile.
+    var now: Now?, nowPhoto: Data?, cover: Data?
 }
 
 /// How a photo is saved: big enough to look perfect on any phone, small enough to send, and without where it was taken.
@@ -92,14 +122,23 @@ extension Store {
         guard let i = data.own?.firstIndex(where: { $0.id == p.id }), data.own?[i].text != text else { return }
         data.own?[i].text = String(text.trimmed.prefix(600)); reissue(p.id)
     }
+    /// Names somebody after posting. They're asked first, like always.
+    func addName(_ f: Friend, on p: Pap) {
+        guard let i = data.own?.firstIndex(where: { $0.id == p.id }), data.own?[i].tags?.contains(where: { $0.id == f.id }) != true,
+            (data.own?[i].tags ?? []).count < 20
+        else { return }
+        // Read first, then change. Doing both at once stops the app.
+        let tags = (data.own?[i].tags ?? []) + [Named(id: f.id, name: f.name)]; data.own?[i].tags = tags;
+        post([Letter(kind: .ask, ref: p.id)], to: f.id)
+    }
     func unname(_ n: Named, on p: Pap) {
         guard let i = data.own?.firstIndex(where: { $0.id == p.id }) else { return }
         data.own?[i].tags?.removeAll { $0.id == n.id }; if n.ok { reissue(p.id) }
     }
     /// Takes one of your posts back, from here and from every friend's phone.
     func takeDown(_ id: UUID) {
-        let p = data.own?.first { $0.id == id }; var d = data
-        d.own?.removeAll { $0.id == id }; d.remarks?.removeAll { $0.pap == id }; d.circles?[id.uuidString] = nil;
+        let p = data.own?.first { $0.id == id }; clear { $0.pap == id }; var d = data
+        d.own?.removeAll { $0.id == id };
         d.pleas?[id.uuidString] = nil
         for f in friends {
             d.mail = (d.mail ?? [:]).merging([f.id: [Letter(kind: .gone, ref: id)]]) { a, b in
@@ -148,11 +187,29 @@ extension Store {
             $0.date < $1.date
         }
     }
-    func remark(_ text: String, on p: Pap) {
+    func remark(_ text: String, on p: Pap, re: UUID? = nil, art: Data? = nil, count: Int = 1) {
         let t = String(text.trimmed.prefix(500)); guard !t.isEmpty else { return }
-        var r = Remark(pap: p.id, byID: identity.id, by: data.name, text: t);
+        var r = Remark(pap: p.id, byID: identity.id, by: data.name, text: t); r.re = re
+        if let art { let f = UUID(); guard write(art, f) else { return }; r.art = Art(hash: Art.hash(art), count: count, file: f) }
         r.sig = (try? identity.signing.signature(for: r.signed)) ?? Data()
         data.remarks = (data.remarks ?? []) + [r]; pass(r, on: p, except: nil)
+    }
+    /// Your own words, changed.
+    func reword(_ r: Remark, _ text: String) {
+        let t = String(text.trimmed.prefix(500))
+        guard !t.isEmpty, t != r.text, !t.isEmoji, r.byID == identity.id, let p = pap(r.pap),
+            let i = data.remarks?.firstIndex(where: { $0.id == r.id })
+        else { return }
+        var n = r; n.text = t; n.edited = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        n.sig = (try? identity.signing.signature(for: n.signed)) ?? Data(); data.remarks?[i] = n; pass(n, on: p, except: nil)
+    }
+    /// Takes comments away, with everything said about them and the pictures on them.
+    func clear(_ gone: (Remark) -> Bool) {
+        let out = (data.remarks ?? []).filter(gone), ids = Set(out.map(\.id)); guard !out.isEmpty else { return }
+        let all = (data.remarks ?? []).filter { ids.contains($0.id) || $0.re.map(ids.contains) == true }, every = Set(all.map(\.id))
+        all.compactMap(\.art?.file).forEach(erase); data.remarks?.removeAll { every.contains($0.id) }
+        // A reaction to an answer goes with it, too.
+        if data.remarks?.contains(where: { $0.re.map(every.contains) == true }) == true { clear { $0.re.map(every.contains) == true } }
     }
     /// Yours goes to all your friends. Someone else's photo goes to them, and they pass it on.
     fileprivate func pass(_ r: Remark, on p: Pap, except: String?) {
@@ -160,7 +217,7 @@ extension Store {
         for f in to { post([Letter(kind: .remark, ref: r.id)], to: f) }
     }
     func unsay(_ r: Remark) {
-        let p = pap(r.pap); data.remarks?.removeAll { $0.id == r.id }
+        let p = pap(r.pap); clear { $0.id == r.id }
         data.mail = data.mail?.mapValues { $0.filter { $0.ref != r.id } }; guard let p else { return }
         for f in isMine(p) ? friends.map(\.id) : p.owner.isEmpty ? [] : [p.owner] { post([Letter(kind: .gone, ref: r.id)], to: f) }
     }
@@ -177,23 +234,53 @@ extension Store {
     }
 
     func post(_ l: [Letter], to id: String) { data.mail = (data.mail ?? [:]).merging([id: l]) { $0 + $1 } }
-    /// Your name, number or face changed, so friends get the new one.
-    func announce(faces: Bool = false) {
+    /// Your name, number, face or note changed, so friends get the new one.
+    func announce(faces: Bool = false, now: Bool = false) {
         var d = data
         for f in friends where f.card != nil {
-            let old = (d.mail?[f.id] ?? []).filter { $0.kind != .me || d.posted?[$0.id.uuidString] != nil }
+            let all = d.mail?[f.id] ?? [], old = all.filter { $0.kind != .me || d.posted?[$0.id.uuidString] != nil }
             // A picture that hasn't left yet still has to go.
-            let was = (d.mail?[f.id] ?? []).contains { $0.kind == .me && $0.text == "faces" }
-            d.mail = (d.mail ?? [:]).merging([f.id: old + [Letter(kind: .me, ref: UUID(), text: faces || was ? "faces" : "")]]) { $1 }
+            let was = all.filter { $0.kind == .me }.map(\.text).joined()
+            let say = (faces || was.contains("faces") ? "faces" : "") + (now || was.contains("now") ? "now" : "")
+            d.mail = (d.mail ?? [:]).merging([f.id: old + [Letter(kind: .me, ref: UUID(), text: say)]]) { $1 }
         }
         data = d
     }
-    func facts(faces: Bool) -> Facts {
-        var f = Facts(name: data.name, username: data.username, papped: pappedBy, caught: caught, faced: data.faced, find: data.find);
+    func facts(faces: Bool, now: Bool = false) -> Facts {
+        var f = Facts(name: data.name, username: data.username, papped: pappedBy, caught: caught, faced: data.faced, find: data.find)
+        if let n = myNow { f.now = n; if faces || now { f.nowPhoto = n.file.flatMap(raw) } }
         guard faces else { return f }
-        f.faces = true; f.portrait = data.portrait.flatMap(raw)
-        if let m = data.flip, let d = m.file.flatMap(raw) { f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live) }
+        f.faces = true; f.portrait = data.portrait.flatMap(raw); f.cover = data.cover.flatMap(raw)
+        if let m = data.flip, let d = m.file.flatMap(raw) {
+            f.sheet = d; f.flip = Flip(count: m.count, back: m.back, live: m.live, chin: m.chin, hands: m.hands)
+        }
         return f
+    }
+
+    // MARK: Right now
+    var myNow: Now? { data.now.flatMap { $0.isOn ? $0 : nil } }
+    func setNow(_ text: String, photo: UIImage? = nil) {
+        let t = String(text.trimmed.prefix(Now.most)); var n = Now(text: t)
+        if let photo, let (flat, d) = Negative.save(photo, side: 1400) { let f = UUID(); if write(d, f, flat) { n.file = f } }
+        guard !t.isEmpty || n.file != nil else { return }
+        data.now?.file.map(erase); data.now = n; announce(now: true)
+    }
+    func dropNow() { data.now?.file.map(erase); data.now = nil; announce() }
+    /// Friends with something to say today. The ones you haven't read come first.
+    var nows: [(friend: Friend, now: Now, new: Bool)] {
+        friends.compactMap { f in f.now.flatMap { $0.isOn ? (f, $0, data.heard?.contains($0.id) != true) : nil } }.sorted {
+            ($0.new ? 1 : 0, $0.now.date) > ($1.new ? 1 : 0, $1.now.date)
+        }
+    }
+    func heard(_ n: Now) { if data.heard?.contains(n.id) != true { data.heard = Array(((data.heard ?? []) + [n.id]).suffix(400)) } }
+    /// The photo across the top of your profile.
+    func setCover(_ u: UIImage?) {
+        var new: UUID?;
+        if let u {
+            guard let (flat, d) = Negative.save(u, side: 1600) else { return }; let id = UUID(); guard write(d, id, flat) else { return };
+            new = id
+        }
+        data.cover.map(erase); data.cover = new; announce(faces: true)
     }
     /// Your live photo, from the face check.
     func setPortrait(_ u: UIImage) {
@@ -221,11 +308,17 @@ extension Store {
             return ph[p.file?.uuidString ?? ""] == nil ? nil : Note(kind: .pap, letter: l.id, pap: p, photos: ph)
         case .ask: return Note(kind: .ask, letter: l.id, ref: l.ref, sig: identity.vouch(for: to))
         case .answer, .gone, .nudge: return Note(kind: Note.Kind(rawValue: l.kind.rawValue)!, letter: l.id, ref: l.ref, text: l.text)
-        case .remark: return data.remarks?.first { $0.id == l.ref }.map { Note(kind: .remark, letter: l.id, remark: $0) }
+        case .remark:
+            return data.remarks?.first { $0.id == l.ref }.map {
+                Note(kind: .remark, letter: l.id, jpeg: $0.art?.file.flatMap(raw), remark: $0)
+            }
         case .chat:
             return chat(to).first { $0.id == l.ref }.map { Note(kind: .chat, letter: l.id, jpeg: $0.file.flatMap(raw), message: $0) }
-        case .touch: return Note(kind: .touch, letter: l.id, date: .now, ref: l.ref, text: l.text)
-        case .me: return Note(kind: .me, letter: l.id, facts: facts(faces: l.text == "faces"))
+        case .touch:
+            return Note(
+                kind: .touch, letter: l.id, jpeg: Message.art(String(l.text.dropFirst(5)))?.cut.flatMap(raw), date: .now, ref: l.ref,
+                text: l.text)
+        case .me: return Note(kind: .me, letter: l.id, facts: facts(faces: l.text.contains("faces"), now: l.text.contains("now")))
         case .wave: return Note(kind: .wave, letter: l.id)
         default: return nil
         }
@@ -264,25 +357,40 @@ extension Store {
                 if a == .down { data.pleas = (data.pleas ?? [:]).merging([r.uuidString: [f.name]]) { Array(Set($0 + $1)) } }
             }
         case .remark:
-            guard var r = n.remark, !r.text.isEmpty, r.text.count <= 500, data.remarks?.contains(where: { $0.id == r.id }) != true,
+            guard var r = n.remark, !r.text.isEmpty, r.text.count <= 500,
+                (data.remarks?.first { $0.id == r.id }).map({
+                    $0.byID == r.byID && ($0.edited ?? .distantPast) < (r.edited ?? .distantPast)
+                }) != false,
                 let p = pap(r.pap),
                 !isBlocked(r.byID), (data.remarks ?? []).filter({ $0.pap == r.pap }).count < 500
             else { return }
-            r.by = String(r.by.prefix(40)); r.date = min(r.date, .now)
+            r.by = String(r.by.prefix(40)); r.date = min(r.date, .now); let sent = r.art; r.art?.file = nil
+            /// Puts it in, or puts the new words in its place.
+            func put(_ r: Remark) {
+                var r = r
+                if let i = data.remarks?.firstIndex(where: { $0.id == r.id }) { r.art = data.remarks?[i].art; data.remarks?[i] = r; return }
+                if let a = sent {
+                    let f = UUID(); r.art?.file = nil
+                    if let d = n.jpeg, Art.hash(d) == a.hash, Flip.frames(d, count: a.count, small: true) != nil, write(d, f) {
+                        r.art?.file = f
+                    }
+                }
+                data.remarks = (data.remarks ?? []) + [r]
+            }
             if isMine(p) {
                 guard r.byID == id, let c = f.card, Identity.signer(c)?.isValidSignature(r.sig, for: r.signed) == true else { return }
-                r.by = f.name; data.remarks = (data.remarks ?? []) + [r]; pass(r, on: p, except: id)
+                r.by = f.name; put(r); pass(r, on: p, except: id)
             } else if p.owner == id, r.byID != identity.id {
                 // The owner passes on what others said, but can't put words in the mouth of anyone you know.
                 if let c = card(of: r.byID), Identity.signer(c)?.isValidSignature(r.sig, for: r.signed) != true { return }
                 if r.byID == id { r.by = f.name }
-                data.remarks = (data.remarks ?? []) + [r]
+                put(r)
             }
         case .gone:
             guard let r = n.ref else { return }
             if let p = data.paps?.first(where: { $0.id == r && $0.owner == id }) { hidePap(p); return }
             guard let m = data.remarks?.first(where: { $0.id == r }), let p = pap(m.pap), m.byID == id || p.owner == id else { return }
-            data.remarks?.removeAll { $0.id == r }
+            clear { $0.id == r }
             if isMine(p) { for o in friends where o.id != id { post([Letter(kind: .gone, ref: r)], to: o.id) } }
         case .chat: hear(n, in: id, mine: false)
         case .touch: touched(n, in: id, mine: false)
@@ -302,6 +410,20 @@ extension Store {
                 } else if x.flip == nil {
                     [f.flip?.cut, f.flip?.room].compactMap { $0 }.forEach(erase); g.flip = nil
                 }
+                f.cover.map(erase); g.cover = nil
+                if let d = x.cover, d.count < 6_000_000, let u = UIImage(data: d) {
+                    let new = UUID(); if write(d, new, u) { g.cover = new }
+                }
+            }
+            if let w = x.now, w.isOn {
+                if w.id != f.now?.id {
+                    f.now?.file.map(erase); g.now = Now(id: w.id, text: String(w.text.prefix(Now.most)), date: min(w.date, .now))
+                }
+                if g.now?.file == nil, let d = x.nowPhoto, d.count < 5_000_000, let u = UIImage(data: d) {
+                    let new = UUID(); if write(d, new, u) { g.now?.file = new }
+                }
+            } else {
+                f.now?.file.map(erase); g.now = nil
             }
             data.friends?[i] = g
         case .wave: post([Letter(kind: .me, ref: UUID(), text: "faces")], to: id)

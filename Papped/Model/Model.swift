@@ -93,7 +93,9 @@ struct Pap: Codable, Hashable, Identifiable {
 /// Something waiting to be handed to a friend, phone to phone.
 struct Letter: Codable, Hashable, Identifiable {
     enum Kind: String, Codable {
-        case photo, pap, issue, circle
+        case photo, pap, issue
+        /// No longer sent. Kept so older saves still open.
+        case circle
         case edit, ask, answer, nudge, gone, remark, chat, me
         /// "I'm on a new phone. Send me your picture again."
         case wave

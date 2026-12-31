@@ -6,60 +6,41 @@ extension String {
     var isEmoji: Bool { count == 1 && Message(text: self).isLoud }
 }
 
-/// Somebody you know, and the last thing they did.
-struct Moment: Identifiable, Equatable {
-    enum To: Equatable { case chat, post(Pap) }
-    var id: String { who }
-    let who: String, words: String, date: Date, to: To
-    var friend: Friend?, new = false
-}
 /// A friend with your chat open right now.
 struct Presence: Equatable { var until: Date; var typing: Bool }
 
 extension Store {
     // MARK: Faces on photos
     /// One reaction for each person, the latest one.
-    func stuck(on p: Pap) -> [Remark] {
-        var seen = Set<String>();
-        return remarks(on: p).reversed().filter { $0.text.isEmoji && seen.insert($0.byID + $0.by).inserted }.reversed()
+    func stuck(on p: Pap) -> [Remark] { latest(remarks(on: p).filter { $0.re == nil }) }
+    /// What people stuck on one comment.
+    func stuck(to r: Remark, on p: Pap) -> [Remark] { latest(remarks(on: p).filter { $0.re == r.id }) }
+    private func latest(_ r: [Remark]) -> [Remark] {
+        var seen = Set<String>(); return r.reversed().filter { $0.text.isEmoji && seen.insert($0.byID + $0.by).inserted }.reversed()
     }
     /// Everything else people said.
     func said(on p: Pap) -> [Remark] { remarks(on: p).filter { !$0.text.isEmoji } }
+    /// Comments, each with its answers under it.
+    func threads(on p: Pap) -> [(top: Remark, answers: [Remark])] {
+        let all = said(on: p), by = Dictionary(all.map { ($0.id, $0) }) { a, _ in a }
+        // An answer to an answer belongs under the same comment.
+        func root(_ r: Remark) -> UUID {
+            var r = r, n = 0; while n < 20, let up = r.re.flatMap({ by[$0] }) { r = up; n += 1 }; return r.id
+        }
+        let roots = all.map { ($0, root($0)) }
+        return roots.filter { $0.0.id == $0.1 }.map { t in (t.0, roots.filter { $0.1 == t.0.id && $0.0.id != t.0.id }.map(\.0)) }
+    }
     func mine(on p: Pap) -> Remark? { stuck(on: p).last { $0.byID == identity.id } }
     /// Sticks your face on it with this emoji. The same one again takes it off.
-    func stick(_ e: String, on p: Pap) {
-        guard e.isEmoji else { return }; let was = remarks(on: p).filter { $0.byID == identity.id && $0.text.isEmoji }
-        was.forEach(unsay); if was.last?.text != e { remark(e, on: p) }
+    func stick(_ e: String, on p: Pap, re: UUID? = nil) {
+        guard e.isEmoji else { return }; let was = remarks(on: p).filter { $0.byID == identity.id && $0.text.isEmoji && $0.re == re }
+        was.forEach(unsay); if was.last?.text != e || was.last?.art != nil { remark(e, on: p, re: re) }
     }
-
-    // MARK: What everyone's doing
-    var moments: [Moment] {
-        var out = friends.compactMap { f -> Moment? in
-            let new = unread(f.id), m = chat(f.id).last { !$0.mine },
-                p = (data.paps ?? []).filter { $0.owner == f.id }.max { $0.date < $1.date }
-            let r = own.flatMap { q in remarks(on: q).filter { $0.byID == f.id }.map { ($0, q) } }.max { $0.0.date < $1.0.date }
-            if let h = present[f.id], h.until > .now {
-                return Moment(who: f.name, words: h.typing ? "typing…" : "in your chat", date: h.until, to: .chat, friend: f, new: true)
-            }
-            if new > 0, let m { return Moment(who: f.name, words: m.short, date: m.date, to: .chat, friend: f, new: true) }
-            let week = Date.now.addingTimeInterval(-7 * 86400)
-            if let r, r.0.date > (p?.date ?? week) {
-                return Moment(
-                    who: f.name, words: r.0.text.isEmoji ? "\(r.0.text) your photo" : r.0.text, date: r.0.date, to: .post(r.1), friend: f)
-            }
-            if let p, p.date > week {
-                return Moment(who: f.name, words: p.text?.isEmpty == false ? p.text! : "new photo", date: p.date, to: .post(p), friend: f)
-            }
-            return Moment(who: f.name, words: "say hi", date: f.since, to: .chat, friend: f)
-        }
-        if examples, data.cast != true, friends.count < 3 {
-            let have = Set(out.map(\.who)); var seen = have
-            out += Pap.examples(data.night ?? .now).filter { seen.insert($0.who).inserted }.compactMap { p in
-                guard let r = Remark.examples(on: p).first(where: { $0.by != p.who }) else { return nil }
-                return Moment(who: p.who, words: Pap.exampleWords[p.asset ?? ""] ?? r.text, date: p.date, to: .post(p))
-            }
-        }
-        return out.sorted { ($0.new ? 1 : 0, $0.date) > ($1.new ? 1 : 0, $1.date) }
+    /// The same with a sticker, or one of your moving pictures.
+    func stick(_ f: Flip, on p: Pap, re: UUID? = nil) {
+        guard let d = art(f) else { return }
+        remarks(on: p).filter { $0.byID == identity.id && $0.text.isEmoji && $0.re == re }.forEach(unsay)
+        remark(Art.emoji, on: p, re: re, art: d, count: f.count)
     }
 
     // MARK: Emoji
@@ -78,12 +59,6 @@ extension Store {
     func isHere(_ id: String) -> Presence? { present[id].flatMap { $0.until > .now ? $0 : nil } }
 }
 
-extension Pap {
-    static let exampleWords = [
-        "saree": "I was mid bite.", "redcup": "it was one drink", "trees": "do NOT post this", "seaside": "breakfast at 2pm",
-        "hills": "worth the 5am", "shore": "didn't know you were there",
-    ]
-}
 extension Remark {
     /// What the example people say to each other.
     static func examples(on p: Pap) -> [Remark] {
