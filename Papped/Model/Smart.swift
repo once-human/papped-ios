@@ -154,3 +154,44 @@ enum Judge {
         return out.sorted { $0.date < $1.date }
     }
 }
+
+/// A night several of you were at, put together from everybody's photos.
+struct Evening: Identifiable, Equatable {
+    /// The day it started on. One in the morning still belongs to the night before.
+    let id: Date
+    /// In the order they happened.
+    var paps: [Pap]
+    /// Everybody in them and everybody who took them. You aren't in this list, but you may have been there.
+    var people: [String], mine: Bool
+    /// "Last night", "Saturday", "12 December".
+    func title(now: Date = .now) -> String {
+        let c = Calendar.current, days = c.dateComponents([.day], from: id, to: Evening.start(now)).day ?? 0
+        return days <= 0
+            ? "Tonight"
+            : days == 1 && c.component(.hour, from: now) < 18
+                ? "Last night" : days < 7 ? id.formatted(.dateTime.weekday(.wide)) : id.formatted(.dateTime.day().month(.wide))
+    }
+    /// Six in the evening to five in the morning. Nothing for a photo taken in the day.
+    static func night(_ d: Date) -> Date? {
+        let h = Calendar.current.component(.hour, from: d); return h >= 18 || h < 5 ? start(d) : nil
+    }
+    static func start(_ d: Date) -> Date { Calendar.current.startOfDay(for: d.addingTimeInterval(-5 * 3600)) }
+}
+extension Store {
+    /// The last few nights with at least three photos from at least two of you.
+    func evenings(now: Date = .now) -> [Evening] {
+        var by: [Date: [Pap]] = [:]
+        for p in feed where p.asset == nil && now.timeIntervalSince(p.date) < 45 * 86400 {
+            if let n = Evening.night(p.date) { by[n, default: []].append(p) }
+        }
+        return by.compactMap { d, all in
+            guard all.reduce(0, { $0 + max(1, $1.files.count) }) >= 3 else { return nil }
+            let people = all.flatMap { p in [p.who, p.by] + (p.tags ?? []).filter(\.ok).map(\.name) }.filter { !$0.isEmpty }
+            let set = Set(people); guard set.count >= 2 else { return nil }
+            // Whoever's in the most of it first.
+            let often = Dictionary(people.map { ($0, 1) }, uniquingKeysWith: +)
+            let names = set.subtracting([data.name, "You"]).sorted { often[$0]! == often[$1]! ? $0 < $1 : often[$0]! > often[$1]! }
+            return Evening(id: d, paps: all.sorted { $0.date < $1.date }, people: names, mine: names.count < set.count)
+        }.sorted { $0.id > $1.id }.prefix(5).map { $0 }
+    }
+}

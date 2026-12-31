@@ -17,6 +17,7 @@ struct NightsScreen: View {
                     Text("Nights").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
                     FindBox(text: $find, prompt: "Beach, Kabir, last Saturday").padding(.horizontal, 20).padding(.top, 8)
                     if find.trimmed.isEmpty {
+                        ForEach(nights.prefix(3)) { EveningCard(night: $0) }
                         good
                         if let t = eye.then { NightCard(night: t, note: "This week, back then.").padding(.top, 20) }
                         people
@@ -38,11 +39,12 @@ struct NightsScreen: View {
             .task { if Camera.isTest, Camera.testScreen == "find" { try? await Task.sleep(for: .milliseconds(300)); find = "beach" } }
         #endif
     }
+    private var nights: [Evening] { store.evenings() }
     @ViewBuilder private var good: some View {
         if allowed == .authorized || allowed == .limited || Camera.isTest {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(store.data.noNights == true ? [] : eye.nights) { NightCard(night: $0) }
-                if eye.nights.isEmpty {
+                if eye.nights.isEmpty, eye.busy || nights.isEmpty {
                     Text(
                         eye.busy
                             ? "Going through your last few weeks"
@@ -80,14 +82,12 @@ struct NightsScreen: View {
                         WhoButton(id: k.id, name: k.name) { FaceStamp(.name(k.name), size: 52) }
                         VStack(alignment: .leading, spacing: 0) {
                             Text(k.name).font(.fig(20)).lineLimit(1)
-                            Text(
-                                "\(k.through.prefix(2).map(\.name).formatted(.list(type: .and))) \(k.through.count == 1 ? "knows" : "know") them"
-                            ).font(.fig(15, .regular))
-                                .foregroundStyle(Color.soft).lineLimit(1)
+                            Text("Knows \(k.through.prefix(2).map(\.name).formatted(.list(type: .and)))").font(.fig(15, .regular))
+                                .foregroundStyle(Color.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer()
                         if let f = k.through.first {
-                            Button("Message \(f.name)") {
+                            Button("Ask \(f.name)") {
                                 // Written for you, and sent only if you send it.
                                 router.write = "can you introduce me to \(k.name)? my link: \(Invite.link(store).absoluteString)";
                                 router.go(.chat(f.id))
@@ -124,6 +124,52 @@ struct NightsScreen: View {
     }
 }
 
+/// A night you and your friends were at, from everybody's photos, in the order it happened.
+struct EveningCard: View {
+    @Environment(Router.self) private var router
+    @Environment(Store.self) private var store
+    let night: Evening
+    var body: some View {
+        let n = night.people.count, some = night.people.prefix(3)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom) {
+                Text(night.title()).font(.fig(46)).tracking(-1.9).lineLimit(1).minimumScaleFactor(0.7); Spacer(minLength: 12)
+                HStack(spacing: -12) {
+                    ForEach(Array(some.enumerated()), id: \.element) { i, p in
+                        FaceStamp(.name(p), size: 40).rotationEffect(.degrees([-5, 4, -2][i])).zIndex(Double(3 - i))
+                    }
+                }
+            }.padding(.horizontal, 22)
+            Text(
+                (night.mine ? "You, " : "") + (n > 4 ? Array(some) + ["\(n - 3) more"] : night.people).formatted(.list(type: .and))
+            ).font(.fig(18, .regular)).foregroundStyle(Color.soft).lineLimit(2).padding(.horizontal, 22).padding(.top, 2)
+            Sideways {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Array(night.paps.enumerated()), id: \.element.id) { i, p in
+                        Button {
+                            router.go(.pap(p))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Photo(print: p.pic.print()).frame(width: 164, height: 206)
+                                Text(p.date.clock).font(.pen(27)).foregroundStyle(Color.ink).padding(.leading, 3)
+                            }.padding([.horizontal, .top], 8).padding(.bottom, 4).background {
+                                Stock(.card).shadow(color: .ink.opacity(0.26), radius: 7, y: 5)
+                            }.rotationEffect(.degrees([-1.8, 1.4, -0.8, 2][i % 4])).offset(y: i % 2 == 0 ? 0 : 10)
+                        }.buttonStyle(Dips()).zoomFrom("pap-" + p.id.uuidString).floatIn(Double(min(i, 3)) * 0.06, x: 60, y: 0, turn: 3)
+                            .accessibilityLabel("\(store.isMine(p) ? "You" : p.who), \(p.date.clock)")
+                    }
+                    Button {
+                        router.home(.make)
+                    } label: {
+                        VStack(spacing: 8) {
+                            Slot(width: 130, height: 206); Text("Add yours").font(.fig(16)).foregroundStyle(Color.ink)
+                        }
+                    }.buttonStyle(Pop()).padding(.top, 8).padding(.leading, 4)
+                }.padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 26)
+            }.scrollIndicators(.hidden)
+        }.padding(.top, 28)
+    }
+}
 /// One night, with the photos it picked. Take any out, then post the rest.
 struct NightCard: View {
     @Environment(Router.self) private var router
