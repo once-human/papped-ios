@@ -175,7 +175,8 @@ struct ProfileCover: View {
             if photo != nil {
                 LinearGradient(
                     stops: [
-                        .init(color: .black.opacity(0.28), location: 0), .init(color: .clear, location: 0.3),
+                        .init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.4), location: 0.14),
+                        .init(color: .clear, location: 0.34),
                         .init(color: .clear, location: 0.36), .init(color: .black.opacity(0.8), location: 0.8),
                     ], startPoint: .top, endPoint: .bottom)
             }
