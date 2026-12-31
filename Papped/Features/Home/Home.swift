@@ -290,7 +290,7 @@ struct PapCard: View {
                 photo(w, w * 1.25).burnIn(); words(.ink).padding(.horizontal, 20)
             case 1:
                 VStack(alignment: .leading, spacing: 0) {
-                    photo(w * 0.8 - 22, w * 0.95).padding([.horizontal, .top], 11); words(.ink).padding(.leading, 13).padding(.bottom, 6)
+                    photo(w * 0.8 - 22, w * 0.95).padding([.horizontal, .top], 11); words(.ink).padding(.horizontal, 13).padding(.bottom, 6)
                 }.frame(width: w * 0.8).background {
                     Stock(.card).shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
                 }
