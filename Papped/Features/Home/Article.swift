@@ -41,7 +41,7 @@ struct ArticleCover: View {
                     ], startPoint: .top, endPoint: .bottom
                 ).allowsHitTesting(false)
             }
-            if !titled {
+            if !titled || issue.lightText && issue.cover != nil && issue.layout != .high {
                 // The same shade on every photo, so the title reads as well on a white sky as on a dark street.
                 LinearGradient(
                     stops: [
@@ -57,11 +57,13 @@ struct ArticleCover: View {
                 ).foregroundStyle(issue.ink.color).frame(maxWidth: .infinity).frame(height: 108).opacity(titled ? 1 : 0)
                 HStack {
                     Text(note ?? issue.byline); Spacer();
-                    if note == nil, issue.shooters > 0 {
-                        Text(issue.shooters == 1 ? "Shot by one person" : "Shot by \(issue.shooters) people")
+                    if note == nil, issue.shooters > 1 {
+                        Text("Shot by \(issue.shooters) people")
                     }
                 }.font(.fig(15)).foregroundStyle(topInk)
-                word(\.line, prompts ? "A line under the title" : "", .fig(21)).foregroundStyle(topInk).padding(.top, 28).frame(
+                word(\.line, prompts ? "A line under the title" : "", .fig(21)).foregroundStyle(topInk).shadow(
+                    color: .black.opacity(issue.lightText && issue.cover != nil ? 0.55 : 0), radius: 7
+                ).padding(.top, 28).frame(
                     maxWidth: s.width * 0.72, alignment: .leading)
                 if issue.layout == .high { head(tone).padding(.top, 20) }
             }.padding(.horizontal, 18).padding(.top, screen.top + 6 + drop)
@@ -77,9 +79,11 @@ struct ArticleCover: View {
     }
     private func head(_ c: Color) -> some View {
         VStack(alignment: issue.layout == .centre ? .center : .leading, spacing: 12) {
-            word(\.headline, prompts ? "Your headline" : "", .fig(56)).tracking(-2).lineSpacing(-8).multilineTextAlignment(
+            word(\.headline, prompts ? "Your headline" : "", .fig(56)).tracking(-2).lineHeight(
+                edit == nil ? .multiple(factor: 0.98) : .normal
+            ).multilineTextAlignment(
                 issue.layout == .centre ? .center : .leading)
-            if note == nil, let by = issue.cover?.by, !by.isEmpty { Text("Cover by \(by)").font(.fig(17)) }
+            if note == nil, let by = issue.cover?.by, !by.isEmpty, by != issue.owner { Text("Cover by \(by)").font(.fig(17)) }
         }.foregroundStyle(issue.cover == nil ? .ink : c)
     }
     @ViewBuilder private func word(_ k: WritableKeyPath<Article, String>, _ prompt: String, _ f: Font) -> some View {
@@ -91,7 +95,7 @@ struct ArticleCover: View {
         } else if !issue[keyPath: k].isEmpty {
             Text(issue[keyPath: k]).font(f).fixedSize(horizontal: false, vertical: k != \.masthead)
         } else if !prompt.isEmpty {
-            Text(prompt).font(f).opacity(0.55)
+            Text(prompt).font(f).opacity(0.8)
         }
     }
 }
@@ -146,7 +150,7 @@ struct StoryView: View {
                         show(p.print())
                     } label: {
                         Photo(print: p.print()).frame(height: w * 1.32)
-                    }.buttonStyle(.plain).burnIn()
+                    }.buttonStyle(Dips()).burnIn()
                 }
                 words(44).padding(.vertical, 34)
             case .roll:
@@ -168,7 +172,7 @@ struct StoryView: View {
                         show(pr)
                     } label: {
                         PrintCard(print: pr, height: (pw - 20) * 1.25)
-                    }.buttonStyle(.plain).zoomFrom(pr.id).frame(width: pw)
+                    }.buttonStyle(Dips()).zoomFrom(pr.id).frame(width: pw)
                         .rotationEffect(.degrees([-1.6, 1.8, -0.8][i % 3])).floatIn(
                             x: [-34, 34, 0][i % 3], y: 44, turn: [-3, 3, 1.5][i % 3]
                         )
@@ -183,7 +187,7 @@ struct StoryView: View {
         VStack(alignment: .leading, spacing: 0) {
             if let first { first }
             if !story.title.isEmpty {
-                Text(story.title).font(.fig(s)).tracking(-s * 0.034).lineSpacing(-s * 0.12).padding(.horizontal, 22).floatIn()
+                Text(story.title).font(.fig(s)).tracking(-s * 0.034).lineHeight(.multiple(factor: 0.98)).padding(.horizontal, 22).floatIn()
             }
             if !story.text.isEmpty {
                 Text(story.text).font(.fig(story.title.isEmpty ? 25 : 20)).padding(.horizontal, 22).padding(
@@ -248,7 +252,7 @@ struct Shelf: View {
                                 i.byline
                             ).font(.fig(17))
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).zoomFrom(i.id.uuidString)
+                    }.buttonStyle(Dips()).zoomFrom(i.id.uuidString)
                         .scrollTransition(.interactive, axis: .horizontal) { v, t in
                             v.scaleEffect(1 - abs(t.value) * 0.08).brightness(-abs(t.value) * 0.22)
                         }
@@ -265,8 +269,6 @@ struct Reader: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     let id: UUID
-    @State private var file: URL?
-    @State private var front: Image?
     @State private var reporting = false
     @State private var replacing = false
     @State private var deleting = false
@@ -277,10 +279,11 @@ struct Reader: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ArticleCover(issue: i, drop: 40)
                         ForEach(i.stories) { s in
-                            StoryView(story: s, show: { router.go(.photo($0)) }, sheet: { router.go(.sheet(s.title, s.pics)) })
+                            StoryView(story: s, show: { router.go(.photo($0)) }, sheet: { router.go(.sheet(s.title, s.pics)) }).modifier(
+                                TurnsOver())
                         }
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("The end.").font(.fig(64)).tracking(-2.8).lineSpacing(-10)
+                            Text("The end.").font(.fig(64)).tracking(-2.8).lineHeight(.multiple(factor: 0.98))
                             Text(
                                 i.isExample
                                     ? "An example, so you can see how one reads."
@@ -294,25 +297,29 @@ struct Reader: View {
                 EmptyView()
             }
             .toolbar {
-                if let file {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            if let front {
-                                ShareLink(item: front, preview: SharePreview(i.masthead, image: front)) {
-                                    Label("Just the cover", systemImage: "photo")
-                                }
-                            }
-                            ShareLink(item: file) { Label("The whole article, as a PDF", systemImage: "book.pages") }
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                        }.accessibilityLabel("Send this article")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ShareLink(
+                            item: Later(name: "\(i.masthead).jpg") {
+                                Darkcloth.file(ArticleCover(issue: i), i.masthead, store: store, screen: screen)
+                            },
+                            preview: SharePreview(i.masthead)
+                        ) { Label("Just the cover", systemImage: "photo") }
+                        ShareLink(
+                            item: Later(name: "\(i.headline.isEmpty ? i.masthead : i.headline).pdf") {
+                                Press.pdf(i, store: store, screen: screen)
+                            },
+                            preview: SharePreview(i.headline.isEmpty ? i.masthead : i.headline)
+                        ) { Label("The whole article, as a PDF", systemImage: "book.pages") }
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }.accessibilityLabel("Send this article")
                 }
                 if !i.isExample {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             if i.ownerID.isEmpty {
-                                Button("Edit it again", systemImage: "pencil") { store.draft.isBlank ? copy(i) : (replacing = true) }
+                                Button("Edit it again", systemImage: "pencil") { copy(i) }
                             } else {
                                 Button("Report", systemImage: "flag") { reporting = true }
                             }; Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
@@ -322,7 +329,7 @@ struct Reader: View {
                     }
                 }
             }
-            .confirmationDialog("This replaces the article you're writing now.", isPresented: $replacing, titleVisibility: .visible) {
+            .confirmationDialog("This replaces the article you’re writing now.", isPresented: $replacing, titleVisibility: .visible) {
                 Button("Replace it", role: .destructive) { copy(i) }
             }
             .confirmationDialog("Delete this article for good?", isPresented: $deleting, titleVisibility: .visible) {
@@ -330,19 +337,20 @@ struct Reader: View {
                     router.back(); store.drop(i)
                 }
             }
-            .task {
-                try? await Task.sleep(for: .milliseconds(700));
-                front = Darkcloth.image(ArticleCover(issue: i), store: store, screen: screen);
-                file = Press.pdf(i, store: store, screen: screen)
-            }
             .modifier(
-                Reporting(on: $reporting, friend: store.friends.first { $0.id == i.ownerID }, about: i.owner, ref: i.id.uuidString) {
+                Reporting(
+                    on: $reporting, friend: store.friends.first { $0.id == i.ownerID }, about: i.owner, ref: i.id.uuidString,
+                    words: i.stories.map { $0.title + " " + $0.text }.joined(separator: "\n"),
+                    kind: "article", photo: i.cover?.file
+                ) {
                     router.back(); store.drop(i)
                 })
         }
     }
     private func copy(_ i: Article) {
-        if i.isExample, !store.draft.isBlank, !replacing { replacing = true; return }; router.back(); store.editAgain(i); router.home(.make)
+        if !store.draft.isBlank, !replacing { replacing = true; return }
+        // Posting opens first, and the article you're changing is the page on top of it.
+        router.back(); store.editAgain(i); router.home(.make); router.go(.make)
     }
 }
 
@@ -366,5 +374,13 @@ enum Press {
             }
         }
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+}
+
+/// Each part of an article is a page. You feel it go over the first time you reach it.
+private struct TurnsOver: ViewModifier {
+    @State private var read = false
+    func body(content: Content) -> some View {
+        content.onScrollVisibilityChange(threshold: 0.2) { if $0, !read { read = true; Feel.play(.page) } }
     }
 }

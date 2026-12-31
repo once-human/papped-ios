@@ -38,7 +38,7 @@ struct MakeScreen: View {
                     Text("Article").font(.fig(84)).tracking(-4.6)
                     Text(
                         d.isBlank
-                            ? "For when one photo isn't enough. Start with a photo and a headline."
+                            ? "For when one photo isn’t enough. Start with a photo and a headline."
                             : "Tap anything to change it."
                     ).font(.fig(18, .regular)).foregroundStyle(Color.soft)
                 }.plainRow().padding(.top, 8)
@@ -53,14 +53,14 @@ struct MakeScreen: View {
                             .regular.interactive(), in: .circle
                         ).offset(x: 18, y: 14)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 20).plainRow().accessibilityLabel("Edit the cover")
-                if !d.stories.isEmpty { Text("What's in it").font(.fig(34)).tracking(-0.9).plainRow().padding(.top, 18) }
+                }.buttonStyle(Dips()).frame(maxWidth: .infinity).padding(.vertical, 20).plainRow().accessibilityLabel("Edit the cover")
+                if !d.stories.isEmpty { Text("What’s in it").font(.fig(34)).tracking(-0.9).plainRow().padding(.top, 18) }
                 ForEach(d.stories) { s in
                     Button {
                         router.go(.story(s.id))
                     } label: {
                         StoryRow(story: s)
-                    }.buttonStyle(.plain).plainRow()
+                    }.buttonStyle(Dips()).plainRow()
                         .swipeActions {
                             Button("Delete", systemImage: "trash", role: .destructive) {
                                 withAnimation(.settle) { store.draft.stories.removeAll { $0.id == s.id } }
@@ -146,7 +146,7 @@ struct StoryRow: View {
                 }
             }.frame(width: 62, height: 78).overlay {
                 if story.pics.isEmpty { Image(systemName: story.kind.icon).foregroundStyle(story.tone.text.opacity(0.7)) }
-            }.padding(5).background { Stock(.card) }.shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+            }.padding(5).background { Stock(.card).shadow(color: .black.opacity(0.22), radius: 5, y: 3) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(!story.title.isEmpty ? story.title : !story.text.isEmpty ? story.text : story.kind.name).font(.fig(22)).tracking(-0.4)
                     .lineLimit(2)
@@ -211,9 +211,9 @@ struct CoverEditor: View {
                                         withAnimation(.easeInOut(duration: 0.4)) { self.store.draft.ink = k }
                                     } label: {
                                         Circle().fill(k.color).overlay(Circle().stroke(.black.opacity(0.2))).padding(4).overlay(
-                                            Circle().stroke(Color.ink, lineWidth: d.ink == k ? 2.5 : 0)
+                                            GreaseRing(on: d.ink == k, width: 3).padding(-3)
                                         ).frame(width: 40, height: 40)
-                                    }.buttonStyle(.plain).accessibilityLabel("\(k.rawValue) title").accessibilityAddTraits(
+                                    }.buttonStyle(Dips()).accessibilityLabel("\(k.rawValue) title").accessibilityAddTraits(
                                         d.ink == k ? .isSelected : [])
                                 }
                             }.padding(.horizontal, 7).frame(height: 54).glassEffect(.regular, in: .capsule)
@@ -250,7 +250,7 @@ struct CoverEditor: View {
             }.animation(.easeInOut(duration: 0.3), value: typing)
         }
         .sheet(isPresented: $picking) { Picker(limit: 1, chosen: d.cover.map { [$0] } ?? []) { p in self.store.draft.cover = p.first } }
-        .feel(.tick, d.ink).feel(.tick, d.layout)
+        .feel(.tick, d.layout)
     }
 }
 
@@ -291,11 +291,11 @@ struct StoryEditor: View {
                         }
                         VStack(alignment: .leading, spacing: 14) {
                             TextField(
-                                "", text: bind(\.title), prompt: Text("Title").foregroundStyle(s.tone.text.opacity(0.4)), axis: .vertical
-                            ).font(.fig(s.kind == .words ? 56 : s.kind == .prints ? 62 : 44)).tracking(-1.8).lineSpacing(-6)
+                                "", text: bind(\.title), prompt: Text("Title").foregroundStyle(s.tone.text.opacity(0.75)), axis: .vertical
+                            ).font(.fig(s.kind == .words ? 56 : s.kind == .prints ? 62 : 44)).tracking(-1.8)
                             TextField(
                                 "", text: bind(\.text),
-                                prompt: Text("Tell people what happened").foregroundStyle(s.tone.text.opacity(0.45)), axis: .vertical
+                                prompt: Text("Tell people what happened").foregroundStyle(s.tone.text.opacity(0.8)), axis: .vertical
                             ).font(.fig(21))
                         }.padding(.horizontal, 22).padding(.top, s.kind == .words || s.kind == .prints ? 60 : 0)
                         HStack(spacing: 12) {
@@ -306,7 +306,7 @@ struct StoryEditor: View {
                                     Circle().fill(t.color).overlay(Circle().stroke(s.tone.text.opacity(0.35))).padding(4).overlay(
                                         Circle().stroke(s.tone.text, lineWidth: s.tone == t ? 2.5 : 0)
                                     ).frame(width: 44, height: 44)
-                                }.buttonStyle(.plain).accessibilityLabel("\(t.rawValue) page").accessibilityAddTraits(
+                                }.buttonStyle(Dips()).accessibilityLabel("\(t.rawValue) page").accessibilityAddTraits(
                                     s.tone == t ? .isSelected : [])
                             }
                         }.padding(.horizontal, 20)
@@ -322,16 +322,16 @@ struct StoryEditor: View {
                                                 set: { t in set { if $0.pics.indices.contains(i) { $0.pics[i].caption = t } } }),
                                             prompt: Text("write on it").foregroundStyle(Color.soft)
                                         ).font(.pen(27)).foregroundStyle(Color.ink).frame(height: 46).padding(.horizontal, 4)
-                                    }.padding([.horizontal, .top], 9).background { Stock(.card) }.shadow(
-                                        color: .black.opacity(0.22), radius: 8, y: 5
-                                    )
+                                    }.padding([.horizontal, .top], 9).background {
+                                        Stock(.card).shadow(color: .black.opacity(0.22), radius: 8, y: 5)
+                                    }
                                     .overlay(alignment: .topTrailing) {
                                         Button {
                                             withAnimation(.settle) { set { $0.pics.remove(at: i) } }
                                         } label: {
                                             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.ink)
                                                 .frame(width: 34, height: 34)
-                                        }.glassEffect(.regular.interactive(), in: .circle).padding(14).accessibilityLabel(
+                                        }.glassEffect(.regular.interactive(), in: .circle).offset(x: 9, y: -9).accessibilityLabel(
                                             "Take it off the page")
                                     }
                                 }
@@ -370,7 +370,7 @@ struct StoryEditor: View {
                 Image(systemName: "plus").font(.system(size: 26)); Text("Add photos").font(.fig(17))
             }.frame(maxWidth: .infinity).frame(height: h).overlay(Rectangle().strokeBorder(style: .init(lineWidth: 1.5, dash: [6, 5])))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(Dips())
     }
     private func set(_ f: (inout Story) -> Void) {
         guard let i = store.draft.stories.firstIndex(where: { $0.id == id }) else { return }; var d = store.draft; f(&d.stories[i]);
@@ -386,6 +386,7 @@ extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? sel
 struct Picker: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
+    @Environment(Pull.self) private var pull
     @Environment(\.dismiss) private var dismiss
     let limit: Int
     @State var chosen: [Pic]
@@ -400,9 +401,10 @@ struct Picker: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if own.isEmpty {
-                            Text("You haven't printed any photos yet.").font(.fig(24))
+                            Text("Nothing here yet. Articles are made from photos taken in Papped.").font(.fig(24))
                             Button("Open the camera") {
-                                dismiss(); router.open(.camera(nil))
+                                // The camera is under posting, so posting has to get out of the way first.
+                                dismiss(); router.hidePhotos(pull); if router.capture == nil { router.open(.camera(nil)) }
                             }.buttonStyle(InkButton())
                             if !ex.isEmpty { Text("or try it with the example photos").font(.pen(30)).foregroundStyle(Color.pencil) }
                         }
@@ -413,7 +415,7 @@ struct Picker: View {
                                     tap(p, on)
                                 } label: {
                                     Photo(print: p.print()).frame(height: 148).overlay { GreaseRing(on: on, width: 5).padding(6) }
-                                }.buttonStyle(.plain).accessibilityLabel(p.caption).accessibilityAddTraits(on ? .isSelected : [])
+                                }.buttonStyle(Dips()).accessibilityLabel(p.caption).accessibilityAddTraits(on ? .isSelected : [])
                             }
                         }
                     }.padding(18).foregroundStyle(Color.ink)
@@ -483,7 +485,7 @@ struct Out: View {
             ZStack {
                 Tone.red.color
                 VStack(spacing: 34) {
-                    Text("It's out.").font(.fig(46)).tracking(-1.6).foregroundStyle(Color.card).expose(0.2)
+                    Text("It’s out.").font(.fig(46)).tracking(-1.6).foregroundStyle(Color.card).expose(0.2)
                     MiniCover(issue: issue, width: screen.size.width * 0.58).shadow(color: .black.opacity(0.45), radius: 22, y: 14)
                         .rotationEffect(.degrees(up ? -2.5 : 0)).offset(y: up ? 0 : 70).opacity(up ? 1 : 0).brightness(up ? 0 : 0.35)
                 }.padding(.bottom, 150)
@@ -506,9 +508,9 @@ struct Out: View {
         }
         .onAppear { withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.6).delay(0.5)) { up = true } }
         .task {
-            try? await Task.sleep(for: .seconds(2.2)); let f = Press.pdf(issue, store: store, screen: screen);
+            try? await Task.sleep(for: .seconds(1.4)); let f = Press.pdf(issue, store: store, screen: screen);
             withAnimation(.easeInOut) { file = f }
         }
-        .feel(.send, up)
+        .feel(.print, up)
     }
 }
