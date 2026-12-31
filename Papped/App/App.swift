@@ -68,7 +68,7 @@ struct Root: View {
     @State private var pull = Pull()
     /// The photo drawer is there whenever the camera is just the camera.
     private var drawer: Bool { router.capture == .camera(nil) && router.event == nil }
-    static func peek(_ s: Screen) -> CGFloat { 74 + s.bottom * 0.7 }
+    static func peek(_ s: Screen) -> CGFloat { 68 + s.bottom * 0.7 }
     @State private var screen = Screen()
     @State private var step = 0
 
@@ -202,9 +202,6 @@ struct Root: View {
     }
     private var wantsCamera: Bool { if phase == .active, !router.posting, case .camera = router.capture { return true }; return false }
 
-    private func word(_ t: String, _ v: Router.Tab, _ n: Int = 0) -> some View {
-        Image(uiImage: MenuIcon.word(t, router.tab == v, n)).accessibilityLabel(n > 0 ? "\(t), \(n) new" : t)
-    }
     private var tabs: some View {
         TabView(
             selection: Binding(
@@ -222,30 +219,32 @@ struct Root: View {
             Tab(value: Router.Tab.issue) {
                 Stack(tab: .issue, nearby: nearby) { HomeScreen() }
             } label: {
-                word("Home", .issue)
+                Image(MenuIcon.home).accessibilityLabel("Home")
             }
             Tab(value: Router.Tab.people) {
                 Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
             } label: {
-                word("Friends", .people, store.unreadChats + online.asks.count)
-            }
+                Image(MenuIcon.friends).accessibilityLabel("Friends")
+            }.badge(store.unreadChats + online.asks.count)
             Tab(value: Router.Tab.camera) {
                 Color.film.ignoresSafeArea()
             } label: {
-                Image(uiImage: MenuIcon.post).accessibilityLabel("Post, opens the camera")
+                Image(MenuIcon.post).accessibilityLabel("Post, opens the camera")
             }
             Tab(value: Router.Tab.nights) {
                 Stack(tab: .nights, nearby: nearby) { NightsScreen() }
             } label: {
-                word("Nights", .nights)
+                Image(MenuIcon.nights).accessibilityLabel("Nights")
             }
             Tab(value: Router.Tab.you) {
                 Stack(tab: .you, nearby: nearby) { YouScreen() }
             } label: {
-                word("You", .you, store.waiting.count)
-            }
+                Image(uiImage: MenuIcon.you(store, router.tab == .you)).accessibilityLabel("You")
+            }.badge(store.waiting.count)
         }
-        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown).feel(.scribble, router.tab)
+        .tint(.ink)
+        // Out of the way as you scroll down, and back as soon as you scroll up.
+        .tabBarMinimizeBehavior(.onScrollDown).feel(.scribble, router.tab)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
@@ -299,6 +298,7 @@ struct Root: View {
                     try? i.jpegData(compressionQuality: 0.85)?.write(to: dir.appending(path: g + ".jpg"))
                     w.rootViewController?.presentedViewController?.dismiss(animated: false)
                 }
+                try? "\(screen)".write(to: dir.appending(path: "screen.txt"), atomically: true, encoding: .utf8)
                 if let i = store.stand.first, let u = Press.pdf(i, store: store, screen: screen) {
                     try? FileManager.default.copyItem(at: u, to: dir.appending(path: "article.pdf"))
                 }
@@ -535,7 +535,9 @@ struct Stack<C: View>: View {
     @ObservedObject var nearby: Nearby
     @ViewBuilder var root: C
     @Namespace private var ns
-    var body: some View {
+    // The menu itself is ink, so the red flash is the only red in it. Inside the pages, red means what it always has.
+    var body: some View { pages.tint(.flashRed) }
+    private var pages: some View {
         NavigationStack(path: Binding(get: { router.paths[tab] ?? [] }, set: { router.paths[tab] = $0 })) {
             root.navigationDestination(for: Route.self) { r in
                 Group {
