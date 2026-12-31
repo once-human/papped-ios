@@ -53,7 +53,7 @@ struct NightsScreen: View {
             }.padding(.top, 28)
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                Text("The good ones,\nalready found.").font(.fig(44)).tracking(-1.8).lineSpacing(-7)
+                Text("The good ones,\nalready found.").font(.fig(44)).tracking(-1.8).lineHeight(.multiple(factor: 0.98))
                 Text(
                     "Papped can go through your last few weeks and find up to eight worth posting from each night. It happens on this phone. Nothing is sent anywhere."
                 ).font(
@@ -73,7 +73,7 @@ struct NightsScreen: View {
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text("You might know").font(.fig(34)).tracking(-0.9)
-                Text("From your friends' photos. Ask a friend to introduce you.").font(.fig(17, .regular)).foregroundStyle(Color.soft)
+                Text("From your friends’ photos. Ask a friend to introduce you.").font(.fig(17, .regular)).foregroundStyle(Color.soft)
                     .padding(.bottom, 10)
                 ForEach(all) { k in
                     HStack(spacing: 14) {
@@ -115,7 +115,7 @@ struct NightsScreen: View {
                         router.go(.pap(p))
                     } label: {
                         Photo(print: p.pic.print()).frame(width: w, height: w * 1.25)
-                    }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString).accessibilityLabel(p.text ?? p.who)
+                    }.buttonStyle(Dips()).zoomFrom("pap-" + p.id.uuidString).accessibilityLabel(p.text ?? p.who)
                 }
             }.padding(.top, 16)
         } else if who.isEmpty {
@@ -132,6 +132,7 @@ struct NightCard: View {
     var note: String?
     @State private var out: Set<String> = []
     @State private var busy = false
+    @State private var trouble: String?
     var body: some View {
         let on = night.picks.filter { !out.contains($0) }
         VStack(alignment: .leading, spacing: 0) {
@@ -153,7 +154,7 @@ struct NightCard: View {
                                     ).padding(5)
                                 }.shadow(color: .ink.opacity(0.26), radius: 7, y: 5).opacity(gone ? 0.45 : 1).rotationEffect(
                                     .degrees(i % 2 == 0 ? -1.6 : 1.5))
-                        }.buttonStyle(.plain).accessibilityLabel(gone ? "Left out" : "Chosen").accessibilityAddTraits(
+                        }.buttonStyle(Dips()).accessibilityLabel(gone ? "Left out" : "Chosen").accessibilityAddTraits(
                             gone ? [] : .isSelected)
                     }
                 }.padding(.horizontal, 22).padding(.vertical, 18)
@@ -166,19 +167,24 @@ struct NightCard: View {
                     if busy { ProgressView().tint(.white) }
                 }
             }.buttonStyle(InkButton()).disabled(on.isEmpty || busy).padding(.horizontal, 22)
+            if let trouble { Text(trouble).font(.fig(16)).foregroundStyle(Color.pencil).padding(.horizontal, 22).padding(.top, 10) }
         }.padding(.bottom, 40)
     }
     private func post(_ ids: [String]) {
         busy = true
         Task { @MainActor in
-            defer { busy = false }; var all: [Pick] = []
+            defer { busy = false }; var all: [Pick] = [], lost = 0, made = 0
             for id in ids {
-                guard let d = await Gallery.data(id), !PostScreen.isMade(d),
-                    let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value
+                guard let d = await Gallery.data(id) else { lost += 1; continue }; if PostScreen.isMade(d) { made += 1; continue }
+                guard let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value
                 else { continue }
                 all.append(Pick(id: id, image: u, taken: false, faces: await Task.detached { PostScreen.faces(u) }.value))
             }
-            if !all.isEmpty { router.home(.make); router.picks = all; router.go(.compose) }
+            trouble =
+                made > 0
+                ? "Photos made by AI were left out."
+                : lost > 0 ? "\(lost == 1 ? "One photo" : "\(lost) photos") didn’t open. Try again when you have a signal." : nil
+            if all.isEmpty { Feel.play(.no) } else { router.home(.make); router.picks = all; router.go(.compose) }
         }
     }
     private struct Kept: View {
@@ -221,10 +227,9 @@ struct Together: View {
                             } label: {
                                 Photo(print: p.pic.print()).frame(width: 128, height: 160).padding([.horizontal, .top], 7).padding(
                                     .bottom, 22
-                                ).background { Stock(.card) }.shadow(
-                                    color: .ink.opacity(0.24), radius: 6, y: 4
-                                ).rotationEffect(.degrees(i % 2 == 0 ? -1.5 : 1.6))
-                            }.buttonStyle(.plain).accessibilityLabel(p.date.spoken)
+                                ).background { Stock(.card).shadow(color: .ink.opacity(0.24), radius: 6, y: 4) }.rotationEffect(
+                                    .degrees(i % 2 == 0 ? -1.5 : 1.6))
+                            }.buttonStyle(Dips()).accessibilityLabel(p.date.spoken)
                         }
                     }.padding(.horizontal, 22).padding(.vertical, 16)
                 }.scrollIndicators(.hidden)

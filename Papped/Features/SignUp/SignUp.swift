@@ -84,7 +84,7 @@ struct SignUp: View {
     // MARK: Pages
     private func page<F: View>(_ title: String, _ sub: String, @ViewBuilder field: () -> F) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.fig(58)).tracking(-2.6).lineSpacing(-10)
+            Text(title).font(.fig(58)).tracking(-2.6).lineHeight(.multiple(factor: 0.98))
             Text(sub).font(.fig(18, .regular)).foregroundStyle(Color.soft).padding(.top, 16).fixedSize(horizontal: false, vertical: true)
             field().padding(.top, 34)
         }.foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, screen.top + 74)
@@ -95,7 +95,7 @@ struct SignUp: View {
             waiting ? "Listening\nfor it." : "One text\nfrom you.",
             waiting
                 ? "This takes a few seconds. You can stay right here."
-                : "Send us the text on the next screen. It proves your number is yours, so there's one account for each person. Nobody on Papped sees your number."
+                : "Send us the text on the next screen. It proves your number is yours, so there’s one account for each person. Nobody on Papped sees your number."
         ) {
             VStack(alignment: .leading, spacing: 18) {
                 if waiting {
@@ -110,7 +110,7 @@ struct SignUp: View {
                         "Your carrier may charge for one text. Never send a Papped text because somebody else asked you to: it would sign them in as you."
                     ).font(.fig(15, .regular)).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
                     if !online.exists {
-                        Text("Texting isn't switched on in this test version, so you can carry on without it.").font(.fig(17))
+                        Text("Texting isn’t switched on in this test version, so you can carry on without it.").font(.fig(17))
                             .foregroundStyle(Color.pencil).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -150,9 +150,9 @@ struct SignUp: View {
                     ZStack {
                         RoundedRectangle(cornerRadius: 5).stroke(Color.ink, lineWidth: 1.5); GreaseRing(on: adult, width: 4).padding(-5)
                     }.frame(width: 26, height: 26)
-                    Text("I'm 18 or older").font(.fig(18)); Spacer()
+                    Text("I’m 18 or older").font(.fig(18)); Spacer()
                 }.foregroundStyle(Color.ink).frame(minHeight: 52).contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.top, 20).accessibilityAddTraits(adult ? .isSelected : [])
+            }.buttonStyle(Dips()).padding(.top, 20).accessibilityAddTraits(adult ? .isSelected : [])
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }.foregroundStyle(Color.ink).padding(.horizontal, 24).padding(.top, screen.top + 58).expose(0.1)
     }
@@ -166,10 +166,10 @@ struct SignUp: View {
     }
     private var queue: some View {
         page(
-            "You're in\nthe line.",
+            "You’re in\nthe line.",
             (online.me?.ahead ?? 0) > 0
-                ? "\(online.me?.ahead ?? 0) people are ahead of you. We're letting one college in at a time, so your friends are here when you are."
-                : "You're next. We're letting one college in at a time, so your friends are here when you are."
+                ? "\(online.me?.ahead ?? 0) people are ahead of you. We’re letting one college in at a time, so your friends are here when you are."
+                : "You’re next. We’re letting one college in at a time, so your friends are here when you are."
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Got a code from your college?").font(.fig(20))
@@ -199,7 +199,7 @@ struct SignUp: View {
                 quiet("Look around first") { done(true) }
             case .phone:
                 if waiting {
-                    quiet("It didn't send") { waiting = false }
+                    quiet("It didn’t send") { waiting = false }
                 } else if online.exists {
                     big("Write the text") { ask() }
                 } else {
@@ -245,7 +245,7 @@ struct SignUp: View {
             if MFMessageComposeViewController.canSendText() {
                 composing = true
             } else {
-                trouble = "This iPhone can't send texts right now. Check that it has a SIM and signal."
+                trouble = "This iPhone can’t send texts right now. Check that it has a SIM and signal."
             }
         }
     }
@@ -253,7 +253,7 @@ struct SignUp: View {
         withAnimation { waiting = true }
         Task { @MainActor in
             let ok = (try? await online.waitForText()) == true; guard waiting else { return }; waiting = false
-            if ok { go(.name) } else { trouble = "We didn't get it. If your phone is out of balance or signal, fix that and try again." }
+            if ok { go(.name) } else { trouble = "We didn’t get it. If your phone is out of balance or signal, fix that and try again." }
         }
     }
     static func clean(_ v: String) -> String {
@@ -264,7 +264,7 @@ struct SignUp: View {
             ? "Somebody has that one."
             : username.isEmpty
                 ? "Letters, numbers, dots and underscores."
-                : username.count < 3 ? "At least three letters." : free == true ? "It's yours." : " "
+                : username.count < 3 ? "At least three letters." : free == true ? "It’s yours." : " "
     }
     private func look() async {
         free = nil; guard step == .name, online.exists, username.count >= 3, username != store.data.username else { return }
@@ -312,7 +312,7 @@ struct Welcome: View {
             Wheel().padding(.top, screen.top + 14)
             VStack(spacing: 0) {
                 Text("Papped").font(.fig(22, .semibold)).tracking(-0.8).foregroundStyle(Color.flashRed).padding(.bottom, 4)
-                Text("You're famous to\ntwelve people.").font(.fig(42)).tracking(-1.5).lineSpacing(-6).fixedSize(
+                Text("You’re famous to\ntwelve people.").font(.fig(42)).tracking(-1.5).lineHeight(.multiple(factor: 0.98)).fixedSize(
                     horizontal: false, vertical: true)
                 Text("Real people. Real photos.\nNobody pretending.").font(.fig(18, .regular)).foregroundStyle(Color.soft)
                     .padding(.top, 9)

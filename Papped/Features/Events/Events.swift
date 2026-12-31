@@ -36,7 +36,7 @@ struct Ticket: View {
                     Text(event.when).font(.fig(15))
                 }
                 Spacer(minLength: 8)
-                Text(event.title).font(.fig(40)).tracking(-1.8).lineSpacing(-7).lineLimit(2).minimumScaleFactor(0.7)
+                Text(event.title).font(.fig(40)).tracking(-1.8).lineHeight(.multiple(factor: 0.98)).lineLimit(2).minimumScaleFactor(0.7)
                 Text(event.place).font(.fig(15, .regular)).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 5)
             }.padding(18).frame(width: tear, alignment: .leading)
             ZStack(alignment: .bottomLeading) {
@@ -75,7 +75,7 @@ struct WhatsOn: View {
     @Environment(\.screen) private var screen
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("What's on").font(.fig(46)).tracking(-1.8).padding(.horizontal, 22).floatIn()
+            Text("What’s on").font(.fig(46)).tracking(-1.8).padding(.horizontal, 22).floatIn()
             Text("Look in on a night while it happens.").font(.fig(18, .regular)).foregroundStyle(Color.soft).padding(.horizontal, 22)
                 .padding(.top, 4).floatIn(0.08)
             ScrollView(.horizontal) {
@@ -85,7 +85,7 @@ struct WhatsOn: View {
                             router.go(.event(e.id))
                         } label: {
                             Ticket(event: e, width: screen.size.width * 0.84)
-                        }.buttonStyle(.plain).zoomFrom("event-" + e.id)
+                        }.buttonStyle(Dips()).zoomFrom("event-" + e.id)
                     }
                 }.scrollTargetLayout().padding(.vertical, 24)
             }.contentMargins(.horizontal, 22, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
@@ -115,8 +115,10 @@ struct EventScreen: View {
                         ForEach(Array(e.frames.enumerated()), id: \.element.id) { i, f in
                             VStack(alignment: .leading, spacing: 0) {
                                 if let c = f.chapter {
-                                    Text(c).font(.fig(58)).tracking(-2.7).lineSpacing(-10).fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 20).padding(.top, 58).padding(.bottom, 24).floatIn()
+                                    Text(c).font(.fig(58)).tracking(-2.7).lineHeight(.multiple(factor: 0.98)).fixedSize(
+                                        horizontal: false, vertical: true
+                                    )
+                                    .padding(.horizontal, 20).padding(.top, 58).padding(.bottom, 24).floatIn()
                                 }
                                 shown(f, i)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -176,11 +178,11 @@ struct EventScreen: View {
                 HStack(spacing: 8) {
                     if e.state == .live { Pulse() }; Text(e.when)
                 }.font(.fig(18))
-                Text(e.title).font(.fig(84)).tracking(-4.6).lineSpacing(-16).lineLimit(2).minimumScaleFactor(0.6)
+                Text(e.title).font(.fig(84)).tracking(-4.6).lineHeight(.multiple(factor: 0.98)).lineLimit(2).minimumScaleFactor(0.6)
                 Text(e.place).font(.fig(19))
                 Text(
                     e.state == .soon
-                        ? "Nobody's there yet. Come back when it starts."
+                        ? "Nobody’s there yet. Come back when it starts."
                         : "Shot by \(e.shooters) people\(e.state == .live ? " so far" : "")."
                 ).font(.pen(35)).foregroundStyle(Color.envelope)
             }.padding(.horizontal, 20).padding(.bottom, e.frames.isEmpty ? 40 : 185).expose(0.2)
@@ -200,7 +202,7 @@ struct EventScreen: View {
                     Text(f.shot == nil ? f.by : "you").font(.pen(29)).lineLimit(1)
                 }.padding(.horizontal, k == 0 ? 20 : 2)
             }.frame(width: fw, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).zoomFrom(f.id).accessibilityLabel("Photo by \(f.shot == nil ? f.by : "you"), \(f.at.clock)")
+        }.buttonStyle(Dips()).zoomFrom(f.id).accessibilityLabel("Photo by \(f.shot == nil ? f.by : "you"), \(f.at.clock)")
             .frame(maxWidth: .infinity, alignment: [.center, .trailing, .leading][k]).padding(.horizontal, k == 0 ? 0 : 20).padding(
                 .bottom, 34
             ).burnIn()
@@ -210,11 +212,13 @@ struct EventScreen: View {
         if !e.frames.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 WhoWasThere(event: e).padding(.horizontal, -20).padding(.bottom, 50)
-                Text(e.state == .live ? "Still going." : "That was\nthe night.").font(.fig(58)).tracking(-2.7).lineSpacing(-10).floatIn()
+                Text(e.state == .live ? "Still going." : "That was\nthe night.").font(.fig(58)).tracking(-2.7).lineHeight(
+                    .multiple(factor: 0.98)
+                ).floatIn()
                 Text(
                     e.state == .live
                         ? "New photos land here until \(e.end.clock)."
-                        : "It's closed to new people. If you took photos there, you can still add them."
+                        : "It’s closed to new people. If you took photos there, you can still add them."
                 ).font(.fig(19, .regular)).opacity(0.8).floatIn(0.1)
                 Text("An example night, with made-up names. Your photos show up on your iPhone only, and nobody checks where you are yet.")
                     .font(.fig(15, .regular)).opacity(0.6).padding(.top, 10)
@@ -291,7 +295,7 @@ struct FrameScreen: View {
                                 HStack(spacing: 10) {
                                     FaceStamp(.name(f.by), size: 40); Text("by \(f.by)").font(.pen(40)).lineLimit(1).underline()
                                 }
-                            }.buttonStyle(.plain).accessibilityHint("See what else they shot")
+                            }.buttonStyle(Dips()).accessibilityHint("See what else they shot")
                         } else {
                             Text("by you").font(.pen(40))
                         }
@@ -312,7 +316,7 @@ struct FrameScreen: View {
                                 router.back(); store.unpost(s, from: event)
                             }
                         } else {
-                            Button("That's me, remove it", systemImage: "person.crop.circle.badge.xmark") { removing = true };
+                            Button("That’s me, remove it", systemImage: "person.crop.circle.badge.xmark") { removing = true };
                             Button("Report", systemImage: "flag") { reporting = true }
                         }
                     } label: {
@@ -323,7 +327,7 @@ struct FrameScreen: View {
             .confirmationDialog("Take this photo down?", isPresented: $removing, titleVisibility: .visible) {
                 Button("Remove it", role: .destructive) { gone(f) }
             } message: {
-                Text("You don't need a reason. It goes straight away, and \(f.by) isn't told who asked.")
+                Text("You don’t need a reason. It goes straight away, and \(f.by) isn’t told who asked.")
             }
             .modifier(Reporting(on: $reporting, friend: nil, about: f.by, ref: f.id) { gone(f) })
         }
@@ -354,7 +358,7 @@ struct WhoWasThere: View {
                                 Text(n).font(.pen(32)).lineLimit(1)
                                 Text(f.count == 1 ? "1 photo" : "\(f.count) photos").font(.fig(14, .regular)).opacity(0.7)
                             }.frame(width: 118, alignment: .leading)
-                        }.buttonStyle(.plain).accessibilityElement(children: .combine)
+                        }.buttonStyle(Dips()).accessibilityElement(children: .combine)
                     }
                 }
             }.contentMargins(.horizontal, 20, for: .scrollContent).scrollIndicators(.hidden)
@@ -374,10 +378,10 @@ struct PersonScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).font(.fig(96, .semibold)).tracking(-5.6).lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Color.flashRed)
-                    Text(shot.isEmpty ? "You're not friends yet." : "You haven't met. This is what they saw.").font(.fig(20)).padding(
+                    Text(shot.isEmpty ? "You’re not friends yet." : "You haven’t met. This is what they saw.").font(.fig(20)).padding(
                         .top, 4)
                     if shot.isEmpty {
-                        Text("Nothing of theirs here yet. When a friend of yours posts with them, you'll see it on Home.").font(
+                        Text("Nothing of theirs here yet. When a friend of yours posts with them, you’ll see it on Home.").font(
                             .fig(18, .regular)
                         )
                         .foregroundStyle(Color.soft).padding(.top, 14)
@@ -390,7 +394,7 @@ struct PersonScreen: View {
                                 Text(e.title).font(.fig(32)).tracking(-0.8); Spacer();
                                 Text(e.when).font(.fig(15, .regular)).foregroundStyle(Color.soft)
                             }
-                        }.buttonStyle(.plain).padding(.top, 48).padding(.bottom, 18)
+                        }.buttonStyle(Dips()).padding(.top, 48).padding(.bottom, 18)
                         ForEach(Array(frames.enumerated()), id: \.element.id) { i, f in
                             Button {
                                 router.go(.frame(e.id, f.id))
@@ -399,7 +403,7 @@ struct PersonScreen: View {
                                     print: Print(
                                         id: f.id, asset: f.pic.asset, file: f.pic.file, caption: f.at.clock,
                                         focus: .init(x: f.pic.x, y: f.pic.y)), height: 330)
-                            }.buttonStyle(.plain).rotationEffect(.degrees(i % 2 == 0 ? -1.2 : 1.3)).floatIn().padding(.bottom, 30)
+                            }.buttonStyle(Dips()).rotationEffect(.degrees(i % 2 == 0 ? -1.2 : 1.3)).floatIn().padding(.bottom, 30)
                         }
                     }
                 }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, screen.top + 58).padding(.bottom, 110)
@@ -429,9 +433,9 @@ struct AddYours: View {
                             ready.isEmpty
                                 ? (e.state == .live
                                     ? "Take a photo here and it joins the night at the minute you took it."
-                                    : "Only photos you took there, with Papped's camera, can be added now.")
+                                    : "Only photos you took there, with Papped’s camera, can be added now.")
                                 : left == 0
-                                    ? "That's all ten. Tap one to swap it out."
+                                    ? "That’s all ten. Tap one to swap it out."
                                     : "Tap the ones you want in. \(left) of \(Event.limit) left."
                         )
                         .font(.fig(18, .regular)).foregroundStyle(Color.soft).padding(.top, 8).contentTransition(.numericText())
@@ -444,7 +448,7 @@ struct AddYours: View {
                                     Image(systemName: "chevron.right")
                                 }.font(.fig(18)).foregroundStyle(Color.card).padding(.horizontal, 20).frame(minHeight: 58).background(
                                     Tone.red.color)
-                            }.buttonStyle(.plain).padding(.top, 22)
+                            }.buttonStyle(Dips()).padding(.top, 22)
                         }
                         LazyVGrid(columns: [.init(spacing: 14), .init(spacing: 14), .init()], spacing: 14) {
                             ForEach(ready) { s in
@@ -456,7 +460,7 @@ struct AddYours: View {
                                         .background { Stock(.card) }.overlay { GreaseRing(on: on, width: 5).padding(4) }.shadow(
                                             color: .ink.opacity(0.22), radius: 5, y: 3
                                         ).opacity(!on && left == 0 ? 0.45 : 1)
-                                }.buttonStyle(.plain).disabled(!on && left == 0).accessibilityLabel("\(s.who), \(s.date.clock)")
+                                }.buttonStyle(Dips()).disabled(!on && left == 0).accessibilityLabel("\(s.who), \(s.date.clock)")
                                     .accessibilityAddTraits(on ? .isSelected : [])
                             }
                         }.padding(.top, 24)

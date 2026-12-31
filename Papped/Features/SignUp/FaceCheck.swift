@@ -245,7 +245,7 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
     private var diary = Diary()
     var asks: Int { quiz.steps.count }
     func session(_ s: ARSession, didFailWithError e: Error) { state = (e as? ARError)?.code == .cameraUnauthorized ? .denied : .missing }
-    func sessionInterruptionEnded(_ s: ARSession) { if state != .done { restart("Let's start again.") } }
+    func sessionInterruptionEnded(_ s: ARSession) { if state != .done { restart("Let’s start again.") } }
 
     func session(_ s: ARSession, didUpdate f: ARFrame) {
         guard ![.done, .denied, .missing].contains(state) else { return }
@@ -281,8 +281,8 @@ final class FaceCheck: NSObject, ObservableObject, ARSessionDelegate {
             switch e {
             case .passed, .finished: hint = nil; stepped = t
             case .swapped: hint = "Never mind. Try this one."
-            case .jumped, .wrong: restart("That didn't look right. Let's go again."); return
-            case .slow: restart("Take your time. Let's go again."); return
+            case .jumped, .wrong: restart("That didn’t look right. Let’s go again."); return
+            case .slow: restart("Take your time. Let’s go again."); return
             case .wait: break
             }
             if passed != quiz.at { passed = quiz.at; diary.add("passed \(passed), solid \(solid), flat \(flat)") }
@@ -478,9 +478,10 @@ struct FaceCheckScreen: View {
     var body: some View {
         let w = min(screen.size.width - 96, (screen.size.height - 420) / 1.25)
         VStack(spacing: 0) {
-            Text(title).font(.fig(46)).tracking(-1.9).lineSpacing(-8).multilineTextAlignment(.center).minimumScaleFactor(0.7).fixedSize(
-                horizontal: false, vertical: true
-            ).frame(minHeight: 116, alignment: .bottom).contentTransition(.opacity).animation(.easeInOut(duration: 0.2), value: title)
+            Text(title).font(.fig(46)).tracking(-1.9).lineHeight(.multiple(factor: 0.98)).multilineTextAlignment(.center)
+                .minimumScaleFactor(0.7).fixedSize(
+                    horizontal: false, vertical: true
+                ).frame(minHeight: 116, alignment: .bottom).contentTransition(.opacity).animation(.easeInOut(duration: 0.2), value: title)
             ZStack {
                 Color.film
                 if check.state == .done, let p = check.portrait {
@@ -558,8 +559,8 @@ struct FaceCheckScreen: View {
         case .asking(let s): s.words;
         case .hold: "Now look\nstraight at it.";
         case .film: check.count > 0 ? "Get ready." : "Now do\nanything.";
-        case .done: "That's you.";
-        case .denied: "Papped can't\nsee you.";
+        case .done: "That’s you.";
+        case .denied: "Papped can’t\nsee you.";
         case .missing: "Not on\nthis iPhone."
         }
     }
@@ -572,7 +573,7 @@ struct FaceCheckScreen: View {
         case .asking(.light): "Your screen changes colour, and we look for it on your face.";
         case .done: "Cutting you out.";
         default:
-            check.hint ?? "This checks there's a real person here. It doesn't work out who you are, and the photo never leaves your iPhone."
+            check.hint ?? "This checks there’s a real person here. It doesn’t work out who you are, and the photo never leaves your iPhone."
         }
     }
 }
