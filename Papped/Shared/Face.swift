@@ -90,7 +90,7 @@ struct FaceStamp: View {
                 [.horizontal, .top], edge
             ).padding(.bottom, rim).background(Color.card).frame(width: w, height: h).shadow(color: .ink.opacity(0.28), radius: 2, y: 1)
             FlipView(flip: f, width: size).frame(width: size * 1.02, height: size * 1.275).clipShape(
-                PopOut(card: w - edge * 2)
+                PopOut(card: w - edge * 2, chin: f.chin ?? 0.52, hands: f.hands ?? 0)
             )
             .padding(.bottom, rim)
             Color.card.frame(width: w, height: rim)
@@ -98,16 +98,34 @@ struct FaceStamp: View {
     }
 }
 
-/// Somebody in front of a postcard: over its top and its sides, then tucked in behind its bottom edge.
+/// Somebody in front of a postcard: their head is over its top and its sides, and their shoulders go in behind its edges.
 private struct PopOut: Shape {
     let card: CGFloat
-    func path(in r: CGRect) -> Path { Bust.path(r, foot: card) }
+    /// How far down their chin is, from 0 to 1. Nothing above it is ever cut.
+    let chin: Double
+    /// A side with a hand up on it stays inside the card all the way, because only a head may come out.
+    let hands: Int
+    func path(in r: CGRect) -> Path {
+        let l = r.midX - card / 2, e = r.midX + card / 2, y = r.minY + r.height * min(0.8, max(0.42, chin)),
+            z = min(r.maxY, y + r.height * 0.17), t = r.width * 0.24
+        let a = hands & 1 != 0 ? l : r.minX, b = hands & 2 != 0 ? e : r.maxX
+        return Path { p in
+            p.move(to: CGPoint(x: a, y: r.minY + t))
+            p.addQuadCurve(to: CGPoint(x: a + t, y: r.minY), control: CGPoint(x: a, y: r.minY))
+            p.addLine(to: CGPoint(x: b - t, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: b, y: r.minY + t), control: CGPoint(x: b, y: r.minY))
+            p.addLine(to: CGPoint(x: b, y: y))
+            p.addCurve(to: CGPoint(x: e, y: z), control1: CGPoint(x: b, y: (y + z) / 2), control2: CGPoint(x: e, y: (y + z) / 2))
+            p.addLine(to: CGPoint(x: e, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: r.maxY)); p.addLine(to: CGPoint(x: l, y: z))
+            p.addCurve(to: CGPoint(x: a, y: y), control1: CGPoint(x: l, y: (y + z) / 2), control2: CGPoint(x: a, y: (y + z) / 2))
+            p.closeSubpath()
+        }
+    }
 }
 /// Straight sides and a round bottom. The top corners are only seen when somebody was so close to the camera that they didn't fit.
 private struct Bust: Shape {
-    func path(in r: CGRect) -> Path { Bust.path(r, foot: 0) }
-    static func path(_ r: CGRect, foot: CGFloat) -> Path {
-        let c = r.width * 0.42, t = r.width * 0.24, l = r.midX - foot / 2, e = r.midX + foot / 2, pull = foot > 0 ? 0 : r.width * 0.3
+    func path(in r: CGRect) -> Path {
+        let c = r.width * 0.42, t = r.width * 0.24
         return Path { p in
             p.move(to: CGPoint(x: r.minX, y: r.minY + t))
             p.addQuadCurve(to: CGPoint(x: r.minX + t, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
@@ -115,10 +133,10 @@ private struct Bust: Shape {
             p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + t), control: CGPoint(x: r.maxX, y: r.minY))
             p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
             p.addCurve(
-                to: CGPoint(x: e, y: r.maxY), control1: CGPoint(x: r.maxX, y: r.maxY - c * 0.4), control2: CGPoint(x: e + pull, y: r.maxY))
-            p.addLine(to: CGPoint(x: l, y: r.maxY))
+                to: CGPoint(x: r.midX, y: r.maxY), control1: CGPoint(x: r.maxX, y: r.maxY - c * 0.4),
+                control2: CGPoint(x: r.maxX - r.width * 0.2, y: r.maxY))
             p.addCurve(
-                to: CGPoint(x: r.minX, y: r.maxY - c), control1: CGPoint(x: l - pull, y: r.maxY),
+                to: CGPoint(x: r.minX, y: r.maxY - c), control1: CGPoint(x: r.minX + r.width * 0.2, y: r.maxY),
                 control2: CGPoint(x: r.minX, y: r.maxY - c * 0.4))
             p.closeSubpath()
         }
@@ -289,23 +307,5 @@ struct FaceFlow: View {
         #if DEBUG
             .onAppear { if Camera.testScreen == "picture" { show = true } }
         #endif
-    }
-}
-
-/// Your face, small enough for the tab bar.
-@MainActor enum TabFace {
-    private static var last: (UUID, UIImage)?, back: Flip.Back?
-    static func image(_ s: Store) -> UIImage? {
-        guard let f = s.data.flip, let id = f.file else { return nil }; if let l = last, l.0 == id, back == f.back { return l.1 }
-        guard let g = Reels.now(f, 0.4, s)?.first else { return nil }
-        let r = CGRect(x: 0, y: 0, width: 26, height: 31), at = CGRect(x: 0, y: -1, width: 26, height: 32.5)
-        let u = UIGraphicsImageRenderer(size: r.size).image { c in
-            UIBezierPath(roundedRect: r, cornerRadius: 2).addClip()
-            if f.back == .room { UIImage(cgImage: g).draw(in: at); return }
-            if f.back != .none { UIColor(f.paper(s.data.name)).setFill(); c.fill(r) }
-            UIImage(cgImage: g).draw(in: at)
-        }
-        .withRenderingMode(.alwaysOriginal)
-        last = (id, u); back = f.back; return u
     }
 }

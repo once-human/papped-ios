@@ -22,6 +22,10 @@ struct Flip: Codable, Hashable {
     var live = false
     /// Something they cut out themselves, rather than their face.
     var sticker: Bool?
+    /// Where their chin gets to, from 0 at the top to 1 at the bottom, so nobody's face is ever cut off.
+    var chin: Double?
+    /// The sides they're holding a hand up on: 1 for the left, 2 for the right, 3 for both.
+    var hands: Int?
     var file: UUID? { back == .room ? room : cut }
 
     /// The first version had sixteen frames, four to a row. The second had thirty, five to a row.
@@ -81,6 +85,11 @@ struct Flip: Codable, Hashable {
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: Int((Double(max(w, h)) * scale).rounded()),
             ] as CFDictionary)
+    }
+    /// The same sheet, squeezed harder, for sticking on things.
+    static func lighter(_ d: Data, count n: Int) -> Data? {
+        guard let s = sheet(d, count: n, scale: 1) else { return nil }
+        return UIImage(cgImage: s).heicData().flatMap { $0.count < d.count ? $0 : Scissors.pack(s, 0.45) }
     }
     static func frames(_ d: Data, count n: Int, small: Bool) -> [CGImage]? {
         // Three fifths of a frame is a whole number of dots. Anything else and the frames don't line up.
@@ -168,7 +177,23 @@ enum Scissors {
         for y in stride(from: 0, to: h, by: 8) { for x in stride(from: 0, to: w, by: 8) { n += 1; if p[y * row + x] > 127 { on += 1 } } }
         return Double(on) / Double(max(1, n))
     }
-    private static func pack(_ i: CGImage, _ q: CGFloat) -> Data? {
+    /// The lowest the chin gets, looking at a few moments of the film.
+    static func chin(_ d: Data, _ n: Int) -> (chin: Double, hands: Int)? {
+        guard let f = Flip.frames(d, count: n, small: true) else { return nil }; var low: Double?, side = 0
+        for i in stride(from: 0, to: n, by: max(1, n / 5)) {
+            let look = VNDetectFaceRectanglesRequest(), hand = VNDetectHumanHandPoseRequest(), h = VNImageRequestHandler(cgImage: f[i])
+            try? h.perform([look]); try? h.perform([hand])
+            guard let b = look.results?.map(\.boundingBox).max(by: { $0.width < $1.width }) else { continue };
+            low = max(low ?? 0, 1 - b.minY)
+            for o in hand.results ?? [] {
+                let x = ((try? o.recognizedPoints(.all))?.values.filter { $0.confidence > 0.3 }.map(\.location.x) ?? []).sorted()
+                if x.count > 4 { let m = x[x.count / 2]; if m < b.minX { side |= 1 } else if m > b.maxX { side |= 2 } }
+            }
+        }
+        // The box stops at the lips on some faces, so a little more.
+        return low.map { (min(1, $0 + 0.03), side) }
+    }
+    static func pack(_ i: CGImage, _ q: CGFloat) -> Data? {
         let d = NSMutableData(); guard let to = CGImageDestinationCreateWithData(d, "public.heic" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(to, i, [kCGImageDestinationLossyCompressionQuality: q] as CFDictionary)
         return CGImageDestinationFinalize(to) ? d as Data : nil
@@ -193,6 +218,7 @@ extension Store {
         kept = Array(kept.prefix(Store.faces - 1))
         d.flips = kept; d.flip = Flip(cut: a, room: b, count: count, back: d.flip?.back ?? Flip.Back.none, live: live); data = d
         gone.flatMap { [$0.cut, $0.room] }.compactMap { $0 }.forEach(scrap); announce(faces: true)
+        Task { @MainActor in await chins() }
     }
     /// Just your letter. The picture you were wearing goes back with the others.
     func bare() { guard let f = data.flip else { return }; var d = data; d.flips = [f] + (d.flips ?? []); d.flip = nil; data = d }
@@ -213,6 +239,18 @@ extension Store {
             if data.flip?.cut == old { data.flip?.cut = id }
             if let i = data.flips?.firstIndex(where: { $0.cut == old }) { data.flips?[i].cut = id }
             scrap(old)
+        }
+    }
+    /// Finds the chin in every picture that doesn't say where it is.
+    func chins() async {
+        for f in [data.flip].compactMap({ $0 }) + (data.flips ?? []) + friends.compactMap(\.flip) where f.chin == nil {
+            guard let id = f.file, let d = raw(id) else { continue }; let n = f.count
+            let c = await Task.detached(priority: .utility) { Scissors.chin(d, n) ?? (0.52, 0) }.value
+            if data.flip?.file == id { data.flip?.chin = c.chin; data.flip?.hands = c.hands }
+            if let i = data.flips?.firstIndex(where: { $0.file == id }) { data.flips?[i].chin = c.chin; data.flips?[i].hands = c.hands }
+            if let i = data.friends?.firstIndex(where: { $0.flip?.file == id }) {
+                data.friends?[i].flip?.chin = c.chin; data.friends?[i].flip?.hands = c.hands
+            }
         }
     }
     func back(_ b: Flip.Back) { guard data.flip != nil, data.flip?.back != b else { return }; data.flip?.back = b }
