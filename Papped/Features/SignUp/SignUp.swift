@@ -31,7 +31,7 @@ struct SignUp: View {
     var body: some View {
         Page {
             ZStack(alignment: .top) {
-                Color.paper
+                Stock(.paper)
                 switch step {
                 case .welcome: Welcome().transition(.opacity)
                 case .phone: phone.transition(.opacity)
@@ -141,7 +141,7 @@ struct SignUp: View {
                     Text(usernameNote).font(.fig(15, .regular)).foregroundStyle(free == false ? Color.pencil : Color.soft).frame(
                         minHeight: 20)
                 }.padding(18)
-            }.background(Color.card).clipShape(RoundedRectangle(cornerRadius: 10)).shadow(color: .ink.opacity(0.28), radius: 14, y: 9)
+            }.background { Stock(.card) }.clipShape(RoundedRectangle(cornerRadius: 10)).shadow(color: .ink.opacity(0.28), radius: 14, y: 9)
                 .rotationEffect(.degrees(-1.2))
             Button {
                 withAnimation(.easeInOut(duration: 0.25)) { adult.toggle() }
@@ -275,7 +275,7 @@ struct SignUp: View {
         work {
             if online.exists { try await online.save(name: name.trimmed, username: username) } else { store.data.username = username }
             store.data.name = name.trimmed; store.data.adult = true; if store.data.joined { store.announce() }
-            if store.data.portrait != nil { try? await online.sendPortrait(); next() } else { go(.face) }
+            if store.data.portrait != nil { try? await online.sendPicture(MenuFace.still(store)); next() } else { go(.face) }
         }
     }
     private func next() { if online.exists, online.me?.inside == false { go(.line) } else { finish() } }
@@ -322,8 +322,8 @@ struct Welcome: View {
         }
     }
 }
-/// Three prints, always three, and always moving: each one drifts in from the right, stops being shy for a moment, and leaves to the left.
-/// Eighteen of them go round for ever. Drag it and it goes with you.
+/// Prints fixed to the rim of a wheel that's mostly below the screen. It turns at one speed and never stops, and nothing passes in front of
+/// anything else. Eighteen of them, then round again. Push it and it goes with you.
 struct Wheel: View {
     @Environment(\.screen) private var screen
     @Environment(\.accessibilityReduceMotion) private var calm
@@ -336,64 +336,61 @@ struct Wheel: View {
         ("petals", "off the floor"), ("drinks", "it was one drink"), ("hills", "caught by Meera"), ("keys", "in the fridge"),
         ("crowd", "somewhere in here"), ("redhands", "last song"),
     ]
-    private static let each = 2.6
+    /// Seconds for one photo to take the place of the next.
+    private static let each = 3.4, slows = 2.4
+    /// How far round the rim one photo is from the next, and how big the wheel is, in widths of the screen.
+    private static let step = 0.262, rim = 2.2
     @State private var start = Date.now
+    /// Where it's been pushed to, how hard, and when it was let go. It slows down by itself, worked out from the time and nothing else.
     @State private var turned = 0.0
-    @State private var held: Double?
+    @State private var speed = 0.0
+    @State private var freed = Date.distantPast
+    @State private var grip: Double?
     @State private var strobe = 0.0
     @State private var out = 0.0
     var body: some View {
+        let w = screen.size.width
         TimelineView(.animation(paused: calm || phase != .active)) { c in
-            let t = place(c.date), n = Int(t.rounded(.down))
+            let t = place(c.date), n = Int(t.rounded())
             ZStack {
-                ForEach((n - 2)...(n + 3), id: \.self) { i in
-                    let d = Double(i) - t, a = abs(d)
-                    if a < 2.3 {
-                        let p = Self.photos[((i % Self.photos.count) + Self.photos.count) % Self.photos.count]
-                        Card(photo: p.0, words: p.1, width: screen.size.width * 0.58).equatable().overlay {
-                            Color.white.opacity(i == 0 ? strobe : 0)
-                        }
-                        .modifier(Spot(d: d, w: screen.size.width, out: out)).zIndex(10 - a)
-                    }
+                ForEach((n - 2)...(n + 2), id: \.self) { i in
+                    let p = Self.photos[((i % Self.photos.count) + Self.photos.count) % Self.photos.count], d = Double(i) - t
+                    // Whichever comes later lies on the one before it, all the way across. That's why nothing jumps in front.
+                    Card(photo: p.0, words: p.1, width: w * 0.54).equatable().overlay { Color.white.opacity(i == 0 ? strobe : 0) }
+                        .modifier(Rim(d: d, w: w, step: Self.step, rim: Self.rim, out: out)).zIndex(Double(i))
                 }
+            }.onChange(of: n) { _, _ in
+                if grip != nil || abs(speed) * exp(-Self.slows * c.date.timeIntervalSince(freed)) > 0.5 { Feel.play(.tick) }
             }
-        }.frame(width: screen.size.width).contentShape(Rectangle()).gesture(
-            DragGesture(minimumDistance: 8).onChanged { g in
-                if held == nil { held = turned; Feel.warm() }; let was = place(.now).rounded();
-                turned = (held ?? 0) - g.translation.width / (screen.size.width * 0.42)
-                if place(.now).rounded() != was { Feel.play(.tick) }
+        }.frame(width: w).contentShape(Rectangle()).gesture(
+            DragGesture(minimumDistance: 6).onChanged { g in
+                if grip == nil { grip = pushed(.now); speed = 0; Feel.warm() }
+                turned = (grip ?? 0) - g.translation.width / (w * Self.step * Self.rim)
             }.onEnded { g in
-                // Let go and it keeps going the way you threw it.
-                let more = -(g.predictedEndTranslation.width - g.translation.width) / (screen.size.width * 0.42); held = nil
-                withAnimation(.spring(duration: 0.8, bounce: 0.1)) { turned += max(-3, min(3, more)) }
+                grip = nil; freed = .now; speed = max(-9, min(9, -g.velocity.width / (w * Self.step * Self.rim)))
             }
         ).accessibilityElement().accessibilityLabel("Photos of friends, taken by friends")
             .task {
-                start = .now.addingTimeInterval(1.6); withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.5).delay(0.25)) { out = 1 }
-                guard !calm else { return }; try? await Task.sleep(for: .seconds(1.4)); strobe = 0.95; Feel.play(.focus)
+                start = .now; withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.5).delay(0.2)) { out = 1 }
+                guard !calm else { return }; try? await Task.sleep(for: .seconds(1.3)); strobe = 0.9; Feel.play(.focus)
                 withAnimation(.easeOut(duration: 1)) { strobe = 0 }
             }
     }
-    /// Which photo is in the middle, and how far along. It never stops, but it lingers on each.
-    private func place(_ now: Date) -> Double {
-        let x = calm ? 0 : max(0, now.timeIntervalSince(start)) / Self.each, f = x - x.rounded(.down)
-        return x.rounded(.down) + f - sin(2 * .pi * f) / (2 * .pi) * 0.82 + turned
+    private func pushed(_ now: Date) -> Double {
+        turned + speed / Self.slows * (1 - exp(-Self.slows * max(0, now.timeIntervalSince(freed))))
     }
-    /// The left, middle and right places, and everything in between.
-    private struct Spot: ViewModifier, Animatable {
-        var d: Double; let w: CGFloat; var out: Double
+    /// Which photo is at the top of the wheel. One speed, for ever.
+    private func place(_ now: Date) -> Double { (calm ? 0 : max(0, now.timeIntervalSince(start)) / Self.each) + pushed(now) }
+    /// A place on the rim. They start in one pile and are dealt out.
+    private struct Rim: ViewModifier, Animatable {
+        var d: Double; let w: CGFloat, step: Double, rim: Double; var out: Double
         var animatableData: Double {
             get { out }
             set { out = newValue }
         }
         func body(content: Content) -> some View {
-            let stops: [(x: Double, y: Double, turn: Double, size: Double)] = [
-                (-0.98, 64, -19, 0.78), (-0.33, 20, -9, 0.828), (0, 0, -2, 1), (0.34, 6, 10, 0.828), (0.99, 52, 20, 0.78),
-            ]
-            let k = max(0, min(3.999, d + 2)), i = Int(k), f = k - Double(i), a = stops[i], b = stops[i + 1]
-            func mix(_ p: Double, _ q: Double) -> Double { p + (q - p) * f }
-            return content.scaleEffect(mix(a.size, b.size)).rotationEffect(.degrees(-2 + (mix(a.turn, b.turn) + 2) * out)).offset(
-                x: w * mix(a.x, b.x) * out, y: mix(a.y, b.y))
+            let a = d * step * out
+            content.rotationEffect(.radians(a)).offset(x: w * rim * sin(a), y: w * rim * (1 - cos(a)))
         }
     }
     private struct Card: View, Equatable {
