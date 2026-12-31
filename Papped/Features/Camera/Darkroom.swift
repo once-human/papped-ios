@@ -50,7 +50,7 @@ struct Darkroom: View {
         Group {
             Page {
                 ZStack(alignment: .top) {
-                    Color.paper
+                    Stock(.paper)
                     ZStack {
                         RadialGradient(
                             colors: [
@@ -116,7 +116,7 @@ struct Darkroom: View {
             Text(p.caption).font(.pen(32)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6).opacity(lit ? 1 : 0).padding(
                 .horizontal, 6
             ).frame(width: w, height: 54, alignment: .leading)
-        }.padding([.horizontal, .top], 12).background(Color.card).overlay {
+        }.padding([.horizontal, .top], 12).background { Stock(.card) }.overlay {
             lamp.blendMode(.multiply).opacity(lit ? 0 : 1).allowsHitTesting(false)
         }.compositingGroup()
         return ZStack {
@@ -327,6 +327,6 @@ struct ContactSheet: View {
                     Holes().frame(height: 18)
                 }.frame(height: rowH)
             }
-        }.padding(.vertical, 8).frame(width: width).background(Color.film)
+        }.padding(.vertical, 8).frame(width: width).background { Stock(.film) }
     }
 }

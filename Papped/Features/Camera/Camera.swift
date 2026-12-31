@@ -192,7 +192,7 @@ struct Shutter: ButtonStyle {
                     colors: [Color(red: 0.98, green: 0.36, blue: 0.27), .flashRed, Color(red: 0.62, green: 0.08, blue: 0.05)],
                     center: .init(x: 0.42, y: 0.32), startRadius: 0, endRadius: 52)
             ).padding(12).scaleEffect(c.isPressed ? 0.93 : 1).brightness(c.isPressed ? -0.08 : 0)
-        }.frame(width: 100, height: 100).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
+        }.frame(width: 94, height: 94).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
     }
 }
 
@@ -235,10 +235,12 @@ struct CameraScreen: View {
     private var canShoot: Bool { !busy && camera.status == .ready }
 
     var body: some View {
-        let w = screen.size.width, h = w * 1.2725
+        let w = screen.size.width, h = w * 1.2725, foot = plain ? Root.peek(screen) + 8 : max(20, screen.bottom + 4)
+        // Whatever room is left goes above the photo, so everything your thumb needs sits together at the bottom.
+        let top = max(8, screen.size.height - foot - (event == nil ? 142 : 178) - h - 52)
         Page(live: true) {
             VStack(spacing: 0) {
-                Color.clear.frame(height: screen.top)
+                Color.clear.frame(height: top)
                 VStack(spacing: 0) {
                     Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
                     ZStack {
@@ -258,9 +260,9 @@ struct CameraScreen: View {
                         Color.black.opacity(shut ? 1 : 0)
                     }.frame(width: w, height: h).clipped()
                     Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
-                }.background(Color.film)
+                }.background { Stock(.film) }
                 Spacer(minLength: 0)
-            }.frame(width: w, height: screen.size.height).background(Color(red: 0.07, green: 0.06, blue: 0.055)).physical()
+            }.frame(width: w, height: screen.size.height).background { Stock(Color(red: 0.07, green: 0.06, blue: 0.055)) }.physical()
         } glass: {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -282,18 +284,17 @@ struct CameraScreen: View {
                             }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
                         }.buttonStyle(.glass(.clear))
                     }
-                }.font(.fig(15)).padding(.horizontal, 16).padding(.top, screen.top + 36)
+                }.font(.fig(15)).padding(.horizontal, 16).padding(.top, top + 36)
                 Spacer().frame(height: h - 118); lenses
                 Spacer(minLength: 0)
                 controls
-                Spacer(minLength: 0)
                 if catcher == nil, let event {
                     Text("at \(event.title)").font(.pen(27))
                         .foregroundStyle(Color.envelope).lineLimit(
                             1
                         ).minimumScaleFactor(0.7).padding(.horizontal, 24)
                 }
-                Color.clear.frame(height: plain ? Root.peek(screen) - 18 : max(8, screen.bottom - 14))
+                Color.clear.frame(height: foot)
             }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
         }
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
@@ -359,10 +360,10 @@ struct CameraScreen: View {
                 Text("Papped can't see anyone.").font(.fig(28)); Text("Allow the camera in Settings.").font(.fig(17, .regular))
                 Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(
                     .glass(.clear))
-            }.foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.film)
+            }.foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background { Stock(.film) }
         case .unavailable:
-            Text("No camera here.").font(.fig(24)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background(
-                Color.film)
+            Text("No camera here.").font(.fig(24)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background
+            { Stock(.film) }
         default:
             if Camera.isTest {
                 Photo(print: Print(id: "t", asset: ["Kabir": "redcup", "Aisha": "trees"][subject] ?? "hiding"))
@@ -382,7 +383,7 @@ struct CameraScreen: View {
     /// Whoever is lit is who you're after.
     private var dial: some View {
         ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
+            Sideways {
                 HStack(spacing: 4) {
                     ForEach(names, id: \.self) { n in
                         Button {
@@ -423,7 +424,7 @@ struct CameraScreen: View {
         }.padding(.horizontal, 4).glassEffect(.clear, in: .capsule)
     }
     private var controls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 4) {
             if let catcher {
                 Text("\(catcher), catch \(store.data.name).").font(.fig(26)).multilineTextAlignment(.center).padding(.horizontal, 24).frame(
                     minHeight: 44)
@@ -469,14 +470,15 @@ struct CameraScreen: View {
                         Button {
                             openLast(last)
                         } label: {
-                            Photo(print: store.print(last)).frame(width: 48, height: 60).padding(4).background(Color.card).rotationEffect(
-                                .degrees(2))
+                            Photo(print: store.print(last)).frame(width: 48, height: 60).padding(4).background { Stock(.card) }
+                                .rotationEffect(
+                                    .degrees(2))
                         }.buttonStyle(.plain).transition(.opacity).accessibilityLabel("The last photo you took")
                     } else {
                         Color.clear
                     }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
-            }.frame(height: 100).padding(.horizontal, 20)
+            }.frame(height: 94).padding(.horizontal, 20)
         }
     }
 
