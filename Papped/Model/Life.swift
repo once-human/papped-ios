@@ -71,7 +71,7 @@ extension Remark {
             "saree": [("Dev", "😂"), ("Kabir", "🔥"), ("Dev", "got you"), ("Neel", "frame this one")],
             "redcup": [("Aisha", "💀"), ("Aisha", "it was not one drink"), ("Kabir", "😭")],
             "trees": [("Aisha", "👀"), ("Dev", "already sent it to everyone")],
-            "seaside": [("Aisha", "❤️"), ("Kabir", "that's lunch"), ("Neel", "😂")],
+            "seaside": [("Aisha", "❤️"), ("Kabir", "that’s lunch"), ("Neel", "😂")],
             "hills": [("Dev", "🔥"), ("Aisha", "take me next time")], "shore": [("Aisha", "❤️"), ("Dev", "who is that")],
         ]
         return (all[p.asset ?? ""] ?? []).enumerated().map { i, r in

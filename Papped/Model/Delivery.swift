@@ -10,6 +10,7 @@ extension Store: Desk {
     private func box(_ l: UUID) -> URL { safe.appending(path: l.uuidString) }
 
     var myName: String { data.name }
+    var showsName: Bool { data.hidden == false || adding }
     var friendIDs: [String] { friends.filter { $0.card != nil }.map(\.id) }
     func card(of id: String) -> Data? { friends.first { $0.id == id }?.card }
 

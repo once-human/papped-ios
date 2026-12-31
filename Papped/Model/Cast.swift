@@ -19,11 +19,11 @@ enum Cast {
         ("Aisha", "Meera", ["saree"], 0.6, "", []),
         ("Tara", "", ["thali", "tikki"], 2, "third plate. no regrets", ["Meera"]),
         ("Dev", "Kabir", ["redcup"], 5, "", []),
-        ("Meera", "", ["petals"], 9, "found this on the floor and now it's my whole personality", []),
+        ("Meera", "", ["petals"], 9, "found this on the floor and now it’s my whole personality", []),
         ("Kabir", "Aisha", ["trees"], 20, "", []),
         ("Zoya", "", ["street", "market", "gate"], 27, "got lost on purpose", ["Aisha", "Neel"]),
         ("Dev", "Tara", ["seaside"], 31, "", []), ("Neel", "Meera", ["hills"], 50, "", []),
-        ("Tara", "", ["pizza"], 55, "Dev said he wasn't hungry", ["Dev"]), ("Kabir", "Zoya", ["shore"], 74, "", []),
+        ("Tara", "", ["pizza"], 55, "Dev said he wasn’t hungry", ["Dev"]), ("Kabir", "Zoya", ["shore"], 74, "", []),
     ]
     /// What they're up to, how many hours ago, and a photo if there is one.
     static let nows: [(String, String, Double, String?)] = [
@@ -37,7 +37,7 @@ enum Cast {
         ("saree", "frame this one", "Meera", "already did"),
         ("saree", "frame this one", "Aisha", "❤️"), ("redcup", "it was not one drink", "Dev", "it was a big one"),
         ("redcup", "it was not one drink", "Kabir", "💀"),
-        ("thali", "not telling you", "Kabir", "I'll find it myself"), ("thali", "where is this", "Dev", "👀"),
+        ("thali", "not telling you", "Kabir", "I’ll find it myself"), ("thali", "where is this", "Dev", "👀"),
         ("pizza", "I had ONE slice", "Tara", "one slice of each"),
         ("hills", "take me next time", "Neel", "you said that last time"),
         // Friends of theirs, who you don't know yet.
@@ -51,7 +51,7 @@ enum Cast {
         "thali": [("Dev", "🤤"), ("Kabir", "where is this"), ("Tara", "not telling you")],
         "redcup": [("Aisha", "💀"), ("Aisha", "it was not one drink"), ("Kabir", "😭")], "petals": [("Zoya", "❤️"), ("Neel", "ok poet")],
         "trees": [("Aisha", "👀"), ("Dev", "already sent it to everyone")], "street": [("Neel", "you were 10 minutes from home")],
-        "seaside": [("Aisha", "❤️"), ("Kabir", "that's lunch"), ("Neel", "😂")], "hills": [("Dev", "🔥"), ("Aisha", "take me next time")],
+        "seaside": [("Aisha", "❤️"), ("Kabir", "that’s lunch"), ("Neel", "😂")], "hills": [("Dev", "🔥"), ("Aisha", "take me next time")],
         "pizza": [("Dev", "I had ONE slice"), ("Meera", "💀")], "shore": [("Aisha", "❤️"), ("Dev", "who is that")],
     ]
 }
@@ -107,16 +107,16 @@ extension Store {
         var photo = m("", 58); photo.file = file("keys", side: 1200)
         var chats = d.chats ?? [:]
         chats[Cast.id("Aisha")] = [
-            m("I'm one of the example people. I live on your phone and nothing you send me goes anywhere.", 70),
+            m("I’m one of the example people. I live on your phone and nothing you send me goes anywhere.", 70),
             m("so say whatever", 69, false, ["me": "😂"]), m("ok did you see the photo", 66, true), which,
-            m("the one where you're mid bite", 61, true, ["them": "💀"], reply: which.id), m("delete it", 4), m("👀", 3),
+            m("the one where you’re mid bite", 61, true, ["them": "💀"], reply: which.id), m("delete it", 4), m("👀", 3),
         ]
         chats[Cast.id("Kabir")] = [
             m("found your keys", 59), photo, m("where were they", 50, true), m("in the fridge", 49, false, ["me": "😭"]), m("🔥🔥", 48, true),
         ]
-        chats[Cast.id("Dev")] = [m("this one's going on the wall", 200, true, nil, pap: dev), m("it was ONE drink", 190)]
+        chats[Cast.id("Dev")] = [m("this one’s going on the wall", 200, true, nil, pap: dev), m("it was ONE drink", 190)]
         chats[Cast.id("Zoya")] = [
-            m("are you coming saturday", 1500), m("only if there's food", 1490, true, ["them": "❤️"]), m("there's always food", 1480),
+            m("are you coming saturday", 1500), m("only if there’s food", 1490, true, ["them": "❤️"]), m("there’s always food", 1480),
         ]
         chats[Cast.id("Meera")] = [m("Sunday?", 2900, true), m("sunday.", 2890)]
         d.chats = chats
@@ -130,7 +130,7 @@ extension Store {
         for id in yours.suffix(3) {
             d.remarks =
                 (d.remarks ?? [])
-                + [("Aisha", "❤️"), ("Dev", "😂"), ("Zoya", "who took this, it's so good")].enumerated().map { i, r in
+                + [("Aisha", "❤️"), ("Dev", "😂"), ("Zoya", "who took this, it’s so good")].enumerated().map { i, r in
                     Remark(pap: id, byID: Cast.id(r.0), by: r.0, text: r.1, date: now.addingTimeInterval(Double(i) * 60 - 1200))
                 }
         }
@@ -142,7 +142,7 @@ extension Store {
             if write(j, s.id) { d.shots = data.shots + [s] }
         }
         data = d; answerCast(); freshenNows(now: now)
-        if let f = friend(named: "Zoya") { tell(.said, f, on: yours.last, "who took this, it's so good") }
+        if let f = friend(named: "Zoya") { tell(.said, f, on: yours.last, "who took this, it’s so good") }
     }
     func dropCast() {
         data.news?.removeAll { $0.who.hasPrefix(Cast.mark) }
@@ -233,7 +233,7 @@ extension Store {
                         let p = pap(r.pap), p.owner == f.id
                     else { continue }
                     // They answer you under your own words, and like them first.
-                    var a = remark(f, p.id, ["stop", "you're next", "I know", "says you"][Int(r.id.uuid.3) % 4]), b = remark(f, p.id, "❤️")
+                    var a = remark(f, p.id, ["stop", "you’re next", "I know", "says you"][Int(r.id.uuid.3) % 4]), b = remark(f, p.id, "❤️")
                     a.remark?.re = r.re ?? r.id; b.remark?.re = r.id; out.append((f, b, false)); out.append((f, a, false))
                 case .answer:
                     // You said it's you, so your name goes on their photo.
@@ -252,7 +252,7 @@ extension Store {
                                 pap: Pap(id: UUID(), who: f.name, owner: f.id, by: data.name, byID: identity.id, date: s.date, taken: true)),
                             false
                         ));
-                    say(["WHEN did you take this", "ok that one's going up", "I look SO tired"][Int(x.ref.uuid.5) % 3])
+                    say(["WHEN did you take this", "ok that one’s going up", "I look SO tired"][Int(x.ref.uuid.5) % 3])
                 case .issue: say("ok I read the whole thing")
                 default: break
                 }
@@ -271,7 +271,7 @@ extension Store {
         if m.isLoud { return one(["😂", "👀", "real"]) }
         if ["hi", "hey", "hello", "yo", "hii", "sup"].contains(t) { return one(["hiii", "hey you", "finally"]) }
         if t.hasSuffix("?") { return one(["obviously", "absolutely not", "ask Kabir", "give me ten minutes"]) }
-        return one(["no way", "hahaha ok", "you're not serious", "tell me everything", "I'm screenshotting this", "say less"])
+        return one(["no way", "hahaha ok", "you’re not serious", "tell me everything", "I’m screenshotting this", "say less"])
     }
     /// They have no key to sign with, so their comments are written in directly.
     func hearCast(_ n: Note, from f: Friend) {

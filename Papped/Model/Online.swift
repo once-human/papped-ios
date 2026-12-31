@@ -42,9 +42,9 @@ import UIKit
     var exists: Bool { server != nil }
     var isOn: Bool { me?.phone == true && me?.inside == true }
     private func need() throws -> (Server, Store, Identity) {
-        guard let server, let store else { throw Trouble.refused(0, "Papped isn't online yet.") }
+        guard let server, let store else { throw Trouble.refused(0, "Papped isn’t online yet.") }
         guard !store.keyless else {
-            throw Trouble.refused(0, "Your key hasn't come from iCloud Keychain yet. Check that it's on, then try again.")
+            throw Trouble.refused(0, "Your key hasn’t come from iCloud Keychain yet. Check that it’s on, then try again.")
         }
         return (server, store, store.identity)
     }
@@ -93,7 +93,7 @@ import UIKit
     func find(_ username: String) async throws -> Person {
         let (s, _, i) = try need(), p = try await s.json(Person.self, "GET", "/v1/people/\(Self.path(username))", as: i)
         // The server can't hand over somebody else's keys under this id.
-        guard Identity.id(of: p.card) == p.id else { throw Trouble.refused(500, "Something's wrong with that account.") }; return p
+        guard Identity.id(of: p.card) == p.id else { throw Trouble.refused(500, "Something’s wrong with that account.") }; return p
     }
     func face(_ p: Person) async -> UIImage? {
         if let f = faces[p.id] { return f }; guard p.portrait, let (s, _, i) = try? need() else { return nil }
@@ -346,7 +346,7 @@ import UIKit
         // It's there and it won't open. That isn't the same as having none, so nothing here may replace it.
         guard let j = try? ChaChaPoly.open(ChaChaPoly.SealedBox(combined: d), using: i.vaultKey),
             var v = (try? Store.reader.decode(Store.Saved.self, from: j)) ?? Store.rescue(j)
-        else { throw Trouble.refused(0, "Your backup is there, but it won't open on this iPhone yet. Update Papped and try again.") }
+        else { throw Trouble.refused(0, "Your backup is there, but it won’t open on this iPhone yet. Update Papped and try again.") }
         // `whole` comes last. If the connection drops halfway, the next round carries on from here.
         v.joined = true; v.seeded = true; v.cast = true; v.seen = nil; v.whole = nil; st.restore(v); doors = ""
         // A month of chats, both sides.

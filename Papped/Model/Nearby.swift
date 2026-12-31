@@ -5,6 +5,8 @@ import MultipeerConnectivity
 protocol Desk: AnyObject {
     var identity: Identity { get }
     var myName: String { get }
+    /// Whether strangers nearby may read your name. Friends find each other either way.
+    var showsName: Bool { get }
     var friendIDs: [String] { get }
     func card(of id: String) -> Data?
     func isBlocked(_ id: String) -> Bool
@@ -90,9 +92,18 @@ final class Nearby: NSObject, ObservableObject {
     func start() {
         guard advertiser == nil, let desk else { return }
         let a = MCNearbyServiceAdvertiser(
-            peer: mine, discoveryInfo: ["id": desk.identity.id, "name": String(desk.myName.prefix(40))], serviceType: "papped")
+            peer: mine, discoveryInfo: ["id": desk.identity.id, "name": desk.showsName ? String(desk.myName.prefix(40)) : ""],
+            serviceType: "papped")
         let b = MCNearbyServiceBrowser(peer: mine, serviceType: "papped")
         a.delegate = self; b.delegate = self; a.startAdvertisingPeer(); b.startBrowsingForPeers(); advertiser = a; browser = b
+    }
+    /// Whether your name may be read has changed.
+    func rename() {
+        guard let old = advertiser, let desk else { return }; old.stopAdvertisingPeer()
+        let a = MCNearbyServiceAdvertiser(
+            peer: mine, discoveryInfo: ["id": desk.identity.id, "name": desk.showsName ? String(desk.myName.prefix(40)) : ""],
+            serviceType: "papped")
+        a.delegate = self; a.startAdvertisingPeer(); advertiser = a
     }
     func stop() {
         advertiser?.stopAdvertisingPeer(); browser?.stopBrowsingForPeers(); advertiser = nil; browser = nil
