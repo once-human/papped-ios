@@ -21,7 +21,7 @@ struct HomeScreen: View {
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
-    @State private var bar = false
+    @State private var rise = Rise()
     /// The post it opened on, chosen again whenever you come back after a while.
     @State private var front: UUID?
     @State private var left: Date?
@@ -58,24 +58,20 @@ struct HomeScreen: View {
                 .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
                 .onScrollGeometryChange(for: CGFloat.self) {
                     $0.contentOffset.y
-                } action: { old, y in
-                    let show = y > 380 && (y < old - 2 || (bar && y < old + 2))
-                    if show != bar { withAnimation(.settle) { bar = show } }
+                } action: { _, y in
+                    // Past this it's in place, so there's nothing left to move.
+                    rise.to(min(Rise.far + 1, y))
                 }
                 .task {
+                    if Camera.isTest, let g = Camera.testScreen, g.hasPrefix("mast"), let y = Double(g.dropFirst(4)) {
+                        try? await Task.sleep(for: .milliseconds(500)); rise.to(y)
+                    }
                     guard Camera.isTest, let g = Camera.testScreen, g.hasPrefix("at-") || g.hasPrefix("ex-") else { return }
                     try? await Task.sleep(for: .milliseconds(600)); let k = String(g.dropFirst(3))
                     let list = items(store.feed, but: front); proxy.scrollTo(Int(k).flatMap { list[safe: $0]?.id } ?? k, anchor: .top)
                 }
             } glass: {
-                Button {
-                    withAnimation(.settle) { proxy.scrollTo("cover", anchor: .top) }
-                } label: {
-                    Text("Papped").font(.fig(25, .semibold)).tracking(-1.2).foregroundStyle(Color.flashRed).padding(.horizontal, 6).frame(
-                        minHeight: 34)
-                }.buttonStyle(.glass).accessibilityLabel("Papped, back to the top").padding(.top, 4).offset(y: bar ? 0 : -150).opacity(
-                    bar ? 1 : 0
-                ).frame(maxHeight: .infinity, alignment: .top)
+                Masthead(rise: rise) { withAnimation(.spring(duration: 0.7, bounce: 0.05)) { proxy.scrollTo("cover", anchor: .top) } }
             }
         }
         .toolbarVisibility(.hidden, for: .navigationBar)
@@ -96,8 +92,8 @@ struct HomeScreen: View {
         return Button {
             router.go(.pap(p))
         } label: {
-            ArticleCover(issue: i, note: "\(who), \(p.date.spoken)").overlay(alignment: .bottomTrailing) {
-                StuckOn(pap: p, size: 60).padding(.trailing, 22).padding(.bottom, 118)
+            ArticleCover(issue: i, note: "\(who), \(p.date.spoken)", titled: false).overlay(alignment: .bottomLeading) {
+                StuckOn(pap: p, size: 60).padding(.leading, 18).padding(.bottom, 112)
             }
         }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
     }
@@ -105,7 +101,7 @@ struct HomeScreen: View {
         ZStack(alignment: .bottomLeading) {
             Color.envelope
             VStack(alignment: .leading, spacing: 16) {
-                Text("Papped").font(.fig(112, .semibold)).tracking(-8).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Color.flashRed)
+                Color.clear.frame(height: 108)
                 Spacer()
                 Text("Nothing here. Yet.").font(.fig(50)).tracking(-1.8).lineSpacing(-6)
                 Text("Post something, or add the friends you'd show it to.").font(.fig(20))
@@ -129,6 +125,45 @@ struct HomeScreen: View {
                 .floatIn(0.1)
             Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton()).floatIn(0.2)
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
+    }
+}
+
+/// How far Home has moved, for the title and nothing else.
+@MainActor @Observable final class Rise {
+    static let far: CGFloat = 190
+    private(set) var y: CGFloat = 0
+    @ObservationIgnored private var home = false
+    func to(_ v: CGFloat) {
+        if v != y { y = v }
+        // It clicks into place at the top, and comes loose again without a sound.
+        if !home, v >= Self.far { home = true; Feel.play(.tick) } else if home, v < Self.far * 0.8 { home = false; Feel.notch(0) }
+    }
+}
+/// "Papped", once. Large across the photo, and as you scroll the same letters travel up and shrink until they're the header.
+struct Masthead: View {
+    @Environment(\.screen) private var screen
+    let rise: Rise
+    var top: () -> Void
+    var body: some View {
+        let t = min(1, max(0, rise.y / Rise.far)), p = t * t * (3 - 2 * t)
+        // Where it starts and ends, and it leaves more slowly than the photo does.
+        let big = screen.top + 6 + 54, small = screen.top + 25, size = 1 + (0.27 - 1) * p, pulled = max(0, -rise.y) * 0.5
+        let back = max(0, min(1, (t - 0.72) / 0.28))
+        ZStack {
+            Capsule().fill(.clear).frame(width: 118, height: 42).glassEffect(.regular, in: .capsule).opacity(back).scaleEffect(
+                0.86 + 0.14 * back)
+            Text("Papped").font(.fig(112, .semibold)).tracking(-8).lineLimit(1).minimumScaleFactor(0.3).foregroundStyle(Color.flashRed)
+                .frame(
+                    width: screen.size.width - 36, height: 108
+                ).scaleEffect(size * (1 + pulled / 900)).frame(width: 118, height: 42)
+        }.contentShape(Capsule()).onTapGesture {
+            Feel.play(.press); top()
+        }.allowsHitTesting(t > 0.9)
+            .position(x: screen.size.width / 2, y: big + (small - big) * p + pulled).frame(
+                width: screen.size.width, height: screen.size.height
+            ).physical()
+            .accessibilityElement().accessibilityLabel("Papped, back to the top").accessibilityAddTraits(.isButton).accessibilityAction(
+                .default, top)
     }
 }
 
@@ -219,7 +254,7 @@ struct PapCard: View {
                 Text("1 of \(pap.files.count)").font(.pen(29)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.7), radius: 4)
                     .padding(16)
             }
-        }.modifier(HeartBurst(pap: pap) { router.go(.pap(pap)) }).zoomFrom("pap-" + pap.id.uuidString)
+        }.modifier(Slap(pap: pap) { router.go(.pap(pap)) }).zoomFrom("pap-" + pap.id.uuidString)
             .accessibilityElement().accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)").accessibilityAddTraits(
                 .isButton
             )
@@ -227,7 +262,7 @@ struct PapCard: View {
     }
     private func words(_ ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            PapActions(pap: pap, ink: ink).padding(.top, store.stuck(on: pap).isEmpty ? 4 : 24).zIndex(2)
+            Color.clear.frame(height: store.stuck(on: pap).isEmpty && store.isMine(pap) ? 12 : 30)
             WhoButton(id: store.isMine(pap) ? store.identity.id : pap.owner, name: pap.who) {
                 HStack(spacing: 10) {
                     FaceStamp(pap, store, size: 44)
@@ -339,6 +374,6 @@ struct Envelope: View {
             withAnimation(calm ? nil : .timingCurve(0.16, 0.7, 0.1, 1, duration: 1.7).delay(0.45)) { up = true }
             if !calm { withAnimation(.easeInOut(duration: 1.5).delay(1)) { sweep = 1.4 } }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: up)
+        .feel(.press, up)
     }
 }

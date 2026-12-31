@@ -20,6 +20,8 @@ struct ArticleCover: View {
     var drop: CGFloat = 0
     /// What to say under the title instead of who wrote it.
     var note: String?
+    /// Home draws its own title, because that one doesn't leave when the photo does.
+    var titled = true
 
     var body: some View {
         let s = screen.size, tone = issue.lightText ? Color.card : Color.ink
@@ -39,10 +41,20 @@ struct ArticleCover: View {
                     ], startPoint: .top, endPoint: .bottom
                 ).allowsHitTesting(false)
             }
+            if !titled {
+                // The same shade on every photo, so the title reads as well on a white sky as on a dark street.
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.66), location: 0), .init(color: .black.opacity(0.5), location: 0.1),
+                        .init(color: .black.opacity(0.22), location: 0.22),
+                        .init(color: .clear, location: 0.38),
+                    ], startPoint: .top, endPoint: .bottom
+                ).allowsHitTesting(false)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 word(\.masthead, "Papped", .fig(112, .semibold)).tracking(-8).lineLimit(1).minimumScaleFactor(0.3).multilineTextAlignment(
                     .center
-                ).foregroundStyle(issue.ink.color).frame(maxWidth: .infinity).frame(height: 108)
+                ).foregroundStyle(issue.ink.color).frame(maxWidth: .infinity).frame(height: 108).opacity(titled ? 1 : 0)
                 HStack {
                     Text(note ?? issue.byline); Spacer();
                     if note == nil, issue.shooters > 0 {
@@ -54,7 +66,7 @@ struct ArticleCover: View {
                 if issue.layout == .high { head(tone).padding(.top, 20) }
             }.padding(.horizontal, 18).padding(.top, screen.top + 6 + drop)
             if issue.layout != .high {
-                head(tone).padding(.horizontal, 20).padding(.bottom, edit == nil ? 128 : 178).frame(
+                head(tone).padding(.horizontal, 20).padding(.bottom, !titled ? 196 : edit == nil ? 128 : 178).frame(
                     maxWidth: .infinity, maxHeight: .infinity, alignment: issue.layout == .low ? .bottomLeading : .bottom)
             }
         }.frame(width: s.width, height: s.height).clipped()
