@@ -57,8 +57,10 @@ extension Store {
     /// The feed, in the order it happened, except that somebody you're close to can move up by as much as three hours. Nothing is left out and
     /// nothing is put in.
     var ranked: [Pap] {
+        let all = feed; if let byCloseness { return byCloseness }
         let c = closeness(), top = max(1, c.values.max() ?? 1)
-        return feed.map { ($0, $0.date.addingTimeInterval((c[$0.owner] ?? 0) / top * 3 * 3600)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        let out = all.map { ($0, $0.date.addingTimeInterval((c[$0.owner] ?? 0) / top * 3 * 3600)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        byCloseness = out; return out
     }
 
     /// Somebody you aren't friends with, who your friends are.

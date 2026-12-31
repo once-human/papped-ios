@@ -43,21 +43,39 @@ struct Page<Content: View, Glass: View>: View {
 }
 
 /// Draws a photo cropped the way it was placed. Loads a small copy when it is shown small.
+///
+/// Opening a photo takes long enough to make a scroll stutter, so it happens somewhere else. Until it's here there's blank paper, or the
+/// small copy if that one is already open.
 struct Photo: View {
     @Environment(Store.self) private var store
     @Environment(\.printed) private var printed
+    @Environment(\.still) private var still
+    @State private var late: Late?
+    private struct Late { let id: UUID, image: UIImage }
+    private struct Want: Hashable { let id: UUID?, small: Bool }
     let print: Print
+    private func now(_ small: Bool) -> UIImage? {
+        if let a = print.asset { return UIImage(named: a) }; guard let f = print.file else { return nil }
+        if still { return small ? store.thumb(f) : store.image(f) }
+        return store.ready(f, small: small) ?? (late?.id == f ? late?.image : nil) ?? store.ready(f, small: !small)
+    }
     var body: some View {
         GeometryReader { g in
-            if let ui = print.asset.flatMap({ UIImage(named: $0) })
-                ?? print.file.flatMap({ g.size.width < 230 ? store.thumb($0) : store.image($0) })
-            {
-                let k = max(g.size.width / ui.size.width, g.size.height / ui.size.height) * print.zoom
-                let w = ui.size.width * k, h = ui.size.height * k
-                Image(uiImage: ui).resizable().frame(width: w, height: h)
-                    .offset(x: (g.size.width - w) * print.focus.x, y: (g.size.height - h) * print.focus.y)
-            } else {
-                Color.film
+            let small = g.size.width < 230
+            ZStack(alignment: .topLeading) {
+                if let ui = now(small) {
+                    let k = max(g.size.width / ui.size.width, g.size.height / ui.size.height) * print.zoom
+                    let w = ui.size.width * k, h = ui.size.height * k
+                    Image(uiImage: ui).resizable().frame(width: w, height: h)
+                        .offset(x: (g.size.width - w) * print.focus.x, y: (g.size.height - h) * print.focus.y).transition(.opacity)
+                } else {
+                    Color(red: 0.86, green: 0.83, blue: 0.77)
+                }
+            }.frame(width: g.size.width, height: g.size.height, alignment: .topLeading).task(id: Want(id: print.file, small: small)) {
+                guard let f = print.file, print.asset == nil, store.ready(f, small: small) == nil,
+                    let u = await store.load(f, small: small)
+                else { return }
+                withAnimation(.easeOut(duration: 0.22)) { late = Late(id: f, image: u) }
             }
         }
         .overlay { if printed { Paper() } }.clipped().contentShape(Rectangle())
@@ -75,8 +93,9 @@ struct PrintCard: View {
             Text(print.caption).font(.pen(pen)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 5)
                 .frame(height: pen * 1.75)
         }
-        .padding([.horizontal, .top], 10).background { Stock(.card) }
-        .shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
+        .padding([.horizontal, .top], 10).background {
+            Stock(.card).shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
+        }
     }
 }
 
@@ -142,10 +161,31 @@ extension View {
 /// The one solid button.
 struct InkButton: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 58).background(Color.ink, in: Capsule())
+        c.label.font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 56).background(Color.ink, in: Capsule())
             .scaleEffect(c.isPressed ? 0.97 : 1).opacity(c.isPressed ? 0.85 : 1).animation(
                 .spring(duration: 0.25, bounce: 0.4), value: c.isPressed
             ).feel(c.isPressed, on: .press)
+    }
+}
+
+/// The one next to it: the same size and the same answer under a thumb, drawn in pen instead of filled in.
+struct LineButton: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.font(.fig(18)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 10).frame(
+            maxWidth: .infinity, minHeight: 56
+        ).background(Color.ink.opacity(c.isPressed ? 0.08 : 0), in: Capsule()).overlay(Capsule().stroke(Color.ink, lineWidth: 1.5))
+            .contentShape(Capsule()).scaleEffect(c.isPressed ? 0.97 : 1).animation(.spring(duration: 0.25, bounce: 0.4), value: c.isPressed)
+            .feel(c.isPressed, on: .press)
+    }
+}
+/// A picture or a PDF that's only made when somebody actually sends it. Making one takes a moment, and most pages are never sent.
+struct Later: Transferable {
+    let name: String
+    let make: @MainActor () -> URL?
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .item) { l in
+            guard let u = await l.make() else { throw CocoaError(.fileWriteUnknown) }; return SentTransferredFile(u)
+        }.suggestedFileName { $0.name }
     }
 }
 

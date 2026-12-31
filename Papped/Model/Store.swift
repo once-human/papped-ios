@@ -110,7 +110,14 @@ extension Pic {
         /// Things friends took back, remembered in case the thing itself is still on its way.
         var withdrawn: [String]?
     }
-    var data = Saved() { didSet { save() } }
+    var data = Saved() { didSet { sorted = nil; byCloseness = nil; byPhoto = nil; save() } }
+    /// "Add a friend" is open, which is as good as saying who you are.
+    @ObservationIgnored var adding = false
+    /// The feed, in both orders, and what was said under each photo. Worked out once, and again only when something changes.
+    @ObservationIgnored var sorted: [Pap]?
+    @ObservationIgnored var byCloseness: [Pap]?
+    @ObservationIgnored var byPhoto: [UUID: [Remark]]?
+    @ObservationIgnored private var shapes: [UUID: CGSize] = [:]
     /// There was no room to save something. The person is told, because anything after it could be lost.
     @ObservationIgnored var full = false { didSet { if full { noRoom = true } } }
     var noRoom = false
@@ -275,6 +282,30 @@ extension Pic {
         guard let i = UIImage(contentsOfFile: dir.appending(path: f).path) else { return nil }
         cache.setObject(i, forKey: f as NSString); return i
     }
+    /// How big a photo is, read from the front of the file without opening the rest.
+    func shape(_ id: UUID) -> CGSize? {
+        if let s = shapes[id] { return s }
+        guard let s = CGImageSourceCreateWithURL(dir.appending(path: id.uuidString + ".jpg") as CFURL, nil),
+            let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? CGFloat,
+            let h = p[kCGImagePropertyPixelHeight] as? CGFloat
+        else { return nil }
+        let z = CGSize(width: w, height: h); shapes[id] = z; return z
+    }
+    /// The one that's already open, if there is one.
+    func ready(_ id: UUID, small: Bool) -> UIImage? {
+        cache.object(forKey: (small ? "t" + id.uuidString : id.uuidString + ".jpg") as NSString)
+    }
+    /// Opens a photo without holding anything up.
+    func load(_ id: UUID, small: Bool) async -> UIImage? {
+        if let u = ready(id, small: small) { return u }
+        return await Task.detached(priority: .userInitiated) { [self] in
+            if small { return thumb(id) }
+            guard let u = UIImage(contentsOfFile: dir.appending(path: id.uuidString + ".jpg").path)?.preparingForDisplay() else {
+                return nil
+            }
+            cache.setObject(u, forKey: (id.uuidString + ".jpg") as NSString); return u
+        }.value
+    }
     /// Small enough to show a hundred at once.
     func thumb(_ id: UUID) -> UIImage? {
         let k = "t" + id.uuidString
@@ -416,6 +447,10 @@ extension Pic {
     // MARK: Feed
     /// Photos your friends kept of themselves, and yours, newest first.
     var feed: [Pap] {
+        // Asked for even when it isn't needed, so the screen knows to look again when anything changes.
+        let on = examples; _ = data.night; if let sorted { return sorted }; let all = gather(on); sorted = all; return all
+    }
+    private func gather(_ examples: Bool) -> [Pap] {
         let mine = ofMe.map { Pap(id: $0.id, who: data.name, by: $0.by, byID: $0.from, date: $0.date, file: $0.id) }
         return (mine + (data.own ?? []) + (data.paps ?? []) + (examples && data.cast != true ? Pap.examples(data.night ?? Date()) : []))
             .sorted {

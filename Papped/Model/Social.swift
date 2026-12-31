@@ -88,6 +88,10 @@ struct Facts: Codable, Hashable {
 /// How a photo is saved: big enough to look perfect on any phone, small enough to send, and without where it was taken.
 enum Negative {
     static let side: CGFloat = 2560, quality: CGFloat = 0.92, most = 8
+    typealias Packed = (UIImage, Data, Bool)
+    static func pack(_ all: [(UIImage, Bool)]) -> [Packed] {
+        all.prefix(most).compactMap { u, inApp in autoreleasepool { save(u).map { ($0.0, $0.1, inApp) } } }
+    }
     static func save(_ u: UIImage, side: CGFloat = side) -> (UIImage, Data)? {
         let long = max(u.size.width * u.scale, u.size.height * u.scale), k = min(1, side / long)
         let size = CGSize(width: (u.size.width * u.scale * k).rounded(), height: (u.size.height * u.scale * k).rounded())
@@ -110,9 +114,12 @@ extension Store {
     var own: [Pap] { (data.own ?? []).sorted { $0.date > $1.date } }
     /// Posts photos you picked or took. Friends you name are asked first, and nobody sees their name until they say yes.
     @discardableResult func share(_ images: [(UIImage, Bool)], text: String, with: [Friend]) -> Pap? {
+        share(packed: Negative.pack(images), text: text, with: with)
+    }
+    /// The same, with the slow part already done somewhere else.
+    @discardableResult func share(packed images: [Negative.Packed], text: String, with: [Friend]) -> Pap? {
         var files: [UUID] = [], taken = !images.isEmpty
-        for (u, inApp) in images.prefix(Negative.most) {
-            guard let (flat, d) = Negative.save(u) else { continue }
+        for (flat, d, inApp) in images {
             let id = UUID(); guard write(d, id, flat) else { continue }
             files.append(id); taken = taken && inApp
         }
@@ -222,7 +229,9 @@ extension Store {
 
     // MARK: Talking
     func remarks(on p: Pap) -> [Remark] {
-        ((data.remarks ?? []) + (p.asset != nil ? Remark.examples(on: p) : [])).filter { $0.pap == p.id && !isBlocked($0.byID) }.sorted {
+        let all = data.remarks ?? []
+        if byPhoto == nil { byPhoto = Dictionary(grouping: all.filter { !isBlocked($0.byID) }, by: \.pap) }
+        return ((byPhoto?[p.id] ?? []) + (p.asset != nil ? Remark.examples(on: p).filter { $0.pap == p.id } : [])).sorted {
             $0.date < $1.date
         }
     }
@@ -443,7 +452,7 @@ extension Store {
                 if r.byID == id {
                     r.by = f.name
                 } else if card(of: r.byID) == nil, friends.contains(where: { $0.name == r.by }) {
-                    r.by = "\(r.by), \(f.name)'s friend"
+                    r.by = "\(r.by), \(f.name)’s friend"
                 }
                 let new = data.remarks?.contains { $0.id == r.id } != true; put(r)
                 if new, let w = friends.first(where: { $0.id == r.byID }) { heard(of: r, from: w) }
