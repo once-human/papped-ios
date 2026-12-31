@@ -23,7 +23,43 @@ import SwiftUI
         case develop
         /// A focus lock: two light clicks close together.
         case focus
+        /// A switch going over, and a sticker let go of over a photo.
+        case snap, drop
+        /// The end of a page, and something with weight in it bouncing twice.
+        case edge, bounce
+        /// Turning a print over, and drawing round something in grease pencil.
+        case flip, scribble
+        /// What it's called in Settings.
+        var words: String {
+            switch self {
+            case .press: "Press";
+            case .tick: "Next one";
+            case .stick: "Stick";
+            case .peel: "Peel";
+            case .shutter: "Shutter";
+            case .open: "Drawer open";
+            case .shut: "Drawer shut"
+            case .send: "Sent";
+            case .arrive: "For you";
+            case .lift: "Pick up";
+            case .done: "It worked";
+            case .gone: "Gone";
+            case .no: "Can't";
+            case .develop: "Develop";
+            case .focus: "Focus"
+            case .snap: "Switch";
+            case .drop: "Let go";
+            case .edge: "The end";
+            case .bounce: "Bounce";
+            case .flip: "Turn over";
+            case .scribble: "Pencil"
+            }
+        }
     }
+    /// Set in Settings. One is how it was made, nothing is off.
+    static var strength: Swift.Float = 1
+    /// Whether pages have a grain to them as they go by.
+    static var scrolling = true
     private static var engine: CHHapticEngine?
     private static let able = CHHapticEngine.capabilitiesForHardware().supportsHaptics
     private static var running = false
@@ -43,20 +79,25 @@ import SwiftUI
         running = (try? engine?.start()) != nil
     }
     private static func play(_ e: [CHHapticEvent], _ curves: [CHHapticParameterCurve] = []) {
-        warm(); guard let engine, let p = try? CHHapticPattern(events: e, parameterCurves: curves) else { return }
+        guard strength > 0.01 else { return }; warm();
+        guard let engine, let p = try? CHHapticPattern(events: e, parameterCurves: curves) else { return }
         try? engine.makePlayer(with: p).start(atTime: CHHapticTimeImmediate)
     }
     /// One knock: when, how strong, and how sharp.
     private static func hit(_ t: Double, _ strong: Swift.Float, _ sharp: Swift.Float) -> CHHapticEvent {
         CHHapticEvent(
             eventType: .hapticTransient,
-            parameters: [.init(parameterID: .hapticIntensity, value: strong), .init(parameterID: .hapticSharpness, value: sharp)],
+            parameters: [
+                .init(parameterID: .hapticIntensity, value: min(1, strong * strength)), .init(parameterID: .hapticSharpness, value: sharp),
+            ],
             relativeTime: t)
     }
     private static func hum(_ t: Double, _ long: Double, _ strong: Swift.Float, _ sharp: Swift.Float) -> CHHapticEvent {
         CHHapticEvent(
             eventType: .hapticContinuous,
-            parameters: [.init(parameterID: .hapticIntensity, value: strong), .init(parameterID: .hapticSharpness, value: sharp)],
+            parameters: [
+                .init(parameterID: .hapticIntensity, value: min(1, strong * strength)), .init(parameterID: .hapticSharpness, value: sharp),
+            ],
             relativeTime: t, duration: long)
     }
     private static func swell(_ p: [(Double, Swift.Float)]) -> CHHapticParameterCurve {
@@ -85,7 +126,35 @@ import SwiftUI
         case .no: play([hit(0, 0.9, 0.3), hit(0.1, 0.9, 0.3), hit(0.2, 0.9, 0.3)])
         case .develop: play([hum(0, 0.62, 0.65, 0.12), hit(0.64, 1, 0.8)], [swell([(0, 0.05), (0.6, 1)])])
         case .focus: play([hit(0, 0.45, 0.9), hit(0.07, 0.7, 0.9)])
+        case .snap: play([hit(0, 0.35, 0.5), hit(0.045, 0.95, 0.65)])
+        case .drop:
+            play(
+                [hum(0, 0.05, 0.3, 0.1), hit(0.05, 1, 0.18), hum(0.055, 0.1, 0.5, 0.08), hit(0.17, 0.3, 0.4)],
+                [swell([(0, 0.4), (0.05, 1), (0.16, 0.2)])])
+        case .edge: play([hit(0, 0.6, 0.08), hum(0.01, 0.06, 0.25, 0.05)])
+        case .bounce: play([hum(0, 0.2, 0.35, 0.2), hit(0.52, 0.85, 0.2), hit(0.9, 0.4, 0.2)], [swell([(0, 0.1), (0.2, 1)])])
+        case .flip: play([hum(0, 0.34, 0.5, 0.3), hit(0.4, 0.35, 0.7), hit(0.62, 0.75, 0.25)], [swell([(0, 0.1), (0.2, 1), (0.34, 0)])])
+        case .scribble:
+            // Wax on glossy paper: it drags, skips, and stops where it started.
+            guard Date.now.timeIntervalSince(drew) > 0.12 else { return }; drew = .now
+            play(
+                [hum(0, 0.26, 0.42, 0.6)]
+                    + [0.03, 0.08, 0.12, 0.17, 0.22].enumerated().map { hit($1, [0.35, 0.2, 0.4, 0.25, 0.3][$0], 0.9) } + [
+                        hit(0.28, 0.6, 0.4)
+                    ], [swell([(0, 0.5), (0.13, 1), (0.26, 0.4)])])
         }
+    }
+    private static var drew = Date.distantPast, passed = Date.distantPast
+    /// Three, two, one. Each has as many knocks as it says, and they get harder.
+    static func count(_ n: Int) {
+        if able { play((0..<max(1, min(3, n))).map { hit(Double($0) * 0.085, 1 - Swift.Float(n - 1) * 0.2, 0.55) }) }
+    }
+    /// The grain of the paper, very faint.
+    static func rub() { if able { play([hit(0, 0.2, 0.35)]) } }
+    /// A photo coming into view. Never two at once, so a fast scroll doesn't rattle.
+    static func passing() {
+        guard able, scrolling, Date.now.timeIntervalSince(passed) > 0.35 else { return }; passed = .now;
+        play([hum(0, 0.05, 0.3, 0.1), hit(0.05, 0.45, 0.3)])
     }
     /// A click as a hole in the film goes by. The further you've pulled, the firmer it is.
     static func notch(_ how: Double) { if able { let s = Swift.Float(min(1, max(0, how))); play([hit(0, 0.3 + 0.5 * s, 0.85 - 0.4 * s)]) } }
