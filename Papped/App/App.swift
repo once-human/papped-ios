@@ -19,12 +19,13 @@ enum Route: Hashable {
 
 /// Where you are: the selected tab, a path for each tab, and anything covering the whole screen.
 @Observable final class Router {
-    enum Tab: Hashable { case issue, people, make, you, camera }
+    enum Tab: Hashable { case issue, people, nights, you, camera, make }
     enum Capture: Equatable { case camera(String?), darkroom([Shot]) }
     var tab = Tab.issue
+    /// Posting comes up over everything, from the camera or on its own. While it's up, that's where you are.
+    var posting = false
+    private var at: Tab { posting ? .make : tab }
     var paths: [Tab: [Route]] = [:]
-    /// Whether the menu at the bottom should be open whatever iOS thinks, because somebody is scrolling back up.
-    var menu = false
     var capture: Capture?
     var out: Article?
     /// The event the camera is open at, if there is one, and whether its "Add yours" sheet is up.
@@ -40,10 +41,20 @@ enum Route: Hashable {
     /// Photos on their way to being a post, and how many have been posted, so the picker knows to empty itself.
     var picks: [Pick] = []
     var composed = 0
-    func go(_ r: Route) { paths[tab, default: []].append(r) }
-    func back() { _ = paths[tab]?.popLast() }
+    var here: Route? { paths[at]?.last }
+    func go(_ r: Route) { paths[at, default: []].append(r) }
+    func back() { _ = paths[at]?.popLast() }
     func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
-    func home(_ t: Tab) { paths[t] = []; tab = t }
+    func home(_ t: Tab) {
+        paths[t] = []; if t == .make { withAnimation(.settle) { posting = true }; return }
+        // Posting is over, so the camera under it is too.
+        if posting {
+            withAnimation(.settle) {
+                posting = false; capture = nil
+            }
+        }; tab = t
+    }
+    func stopPosting() { withAnimation(.settle) { posting = false }; paths[.make] = [] }
 }
 
 /// Wires the camera, nearby friends and saved data together, and decides between sign-up and the tabs.
@@ -54,6 +65,7 @@ struct Root: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var camera = Camera()
     @StateObject private var nearby = Nearby()
+    @State private var eye = Eye()
     @State private var screen = Screen()
     @State private var step = 0
 
@@ -69,6 +81,8 @@ struct Root: View {
                 if $0.bottom < 120 { screen = $0 }
             }
             #if DEBUG
+                if let f = Camera.testScreen, f.hasPrefix("flat-") { SheetSheet(which: f).id(step).zIndex(9) }
+                if Camera.testScreen == "icons" { IconSheet().zIndex(9) }
                 if Camera.testScreen == "widget" { WidgetPreview().zIndex(9) }
             #endif
             if store.data.joined {
@@ -86,9 +100,14 @@ struct Root: View {
                 }.transition(.opacity)
             }
             if let c = router.capture { capture(c).transition(.opacity).zIndex(2) }
+            if router.posting {
+                Stack(tab: .make, nearby: nearby) { PostScreen() }.background(Color.paper.ignoresSafeArea()).transition(
+                    .move(edge: .bottom)
+                ).zIndex(2.5)
+            }
             if let i = router.out { Out(issue: i).transition(.opacity).zIndex(3) }
         }.id(step)
-            .environment(\.screen, screen).statusBarHidden()
+            .environment(\.screen, screen).environment(eye).statusBarHidden()
             .onAppear {
                 #if DEBUG
                     openForTest()
@@ -104,7 +123,7 @@ struct Root: View {
                 guard store.data.joined, !Camera.isTest else { return }
                 // While it's being tried out, everyone starts with company. Once.
                 if store.data.cast != true { withAnimation { store.bringCast() } }
-                await store.recut(); await store.dressCast()
+                await store.recut(); await store.dressCast(); await store.chins()
             }
             .onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
             .onChange(of: wantsOnline, initial: true) { _, on in on ? online.start() : online.stop() }
@@ -173,8 +192,15 @@ struct Root: View {
         phase == .active && store.data.joined && !Camera.isTest && store.data.hidden != true
             && (router.tab == .people || !store.friends.isEmpty || store.data.pending?.isEmpty == false)
     }
-    private var wantsCamera: Bool { if phase == .active, case .camera = router.capture { return true }; return false }
+    private var wantsCamera: Bool { if phase == .active, !router.posting, case .camera = router.capture { return true }; return false }
 
+    private func icon(_ t: String, _ i: UIImage) -> some View {
+        Label {
+            Text(t)
+        } icon: {
+            Image(uiImage: i)
+        }
+    }
     private var tabs: some View {
         TabView(
             selection: Binding(
@@ -183,24 +209,33 @@ struct Root: View {
                     if t == .camera { router.open(.camera(nil)) } else if t == router.tab { router.paths[t] = [] } else { router.tab = t }
                 })
         ) {
-            Tab("Home", systemImage: "house", value: Router.Tab.issue) { Stack(tab: .issue, nearby: nearby) { HomeScreen() } }
-            Tab("Friends", systemImage: "bubble.left.and.bubble.right", value: Router.Tab.people) {
+            Tab(value: Router.Tab.issue) {
+                Stack(tab: .issue, nearby: nearby) { HomeScreen() }
+            } label: {
+                icon("Home", MenuIcon.home(store, router.tab == .issue))
+            }
+            Tab(value: Router.Tab.people) {
                 Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
+            } label: {
+                icon("Friends", MenuIcon.friends(store, router.tab == .people))
             }.badge(store.unreadChats + online.asks.count)
-            Tab("Post", systemImage: "plus.app", value: Router.Tab.make) { Stack(tab: .make, nearby: nearby) { PostScreen() } }
+            Tab(value: Router.Tab.nights) {
+                Stack(tab: .nights, nearby: nearby) { NightsScreen() }
+            } label: {
+                icon("Nights", MenuIcon.nights(router.tab == .nights))
+            }
             Tab(value: Router.Tab.you) {
                 Stack(tab: .you, nearby: nearby) { YouScreen() }
             } label: {
-                Label {
-                    Text("You")
-                } icon: {
-                    if let f = TabFace.image(store) { Image(uiImage: f) } else { Image(systemName: "person.crop.circle") }
-                }
+                icon("You", MenuIcon.you(store, router.tab == .you))
+            }.badge(store.waiting.count)
+            Tab(value: Router.Tab.camera, role: .search) {
+                Color.film.ignoresSafeArea()
+            } label: {
+                icon("Camera and post", MenuIcon.camera())
             }
-            .badge(store.waiting.count)
-            Tab("Camera", systemImage: "camera.fill", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
         }
-        .tint(.flashRed).tabBarMinimizeBehavior(router.menu ? .never : .onScrollDown)
+        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
@@ -211,13 +246,13 @@ struct Root: View {
                 cancel: { router.open(nil) },
                 openLast: { s in
                     router.home(.you); router.go(.photo(store.print(s))); router.open(nil)
-                })
+                }, photos: { router.home(.make) })
         case .darkroom(let shots):
             Darkroom(
                 shots: shots, finish: { router.open(nil) },
                 toArticle: {
                     if router.event == nil {
-                        router.home(.make); router.go(.make); router.open(nil)
+                        router.home(.make); router.go(.make)
                     } else {
                         router.open(nil);
                         Task { @MainActor in
@@ -236,11 +271,12 @@ struct Root: View {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             Task { @MainActor in
                 for (n, g) in list.enumerated() {
-                    store.startOver(); router.paths = [:]; router.tab = .issue; router.capture = nil; router.out = nil; router.adder = nil;
+                    store.startOver(); router.paths = [:]; router.tab = .issue; router.posting = false; router.capture = nil;
+                    router.out = nil; router.adder = nil;
                     router.picks = []
                     Camera.testScreen = g; openForTest(); step = n + 1
-                    try? await Task.sleep(for: .milliseconds(g == "published" ? 3600 : 2600))
-                    if g == "cast1" || g == "cast" { await rollMenu(g, dir) }
+                    try? await Task.sleep(
+                        for: .milliseconds(["published", "maker", "icons", "cast3", "cast4", "cast6"].contains(g) ? 4600 : 2900))
                     guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else {
                         continue
                     }
@@ -256,42 +292,6 @@ struct Root: View {
                 }
                 try? Rehearsal.run().write(to: dir.appending(path: "rehearsal.txt"), atomically: true, encoding: .utf8)
                 try? Data().write(to: dir.appending(path: "done"))
-            }
-        }
-        /// Scrolls down, then a little way back, and pictures the menu at the bottom each time.
-        private func rollMenu(_ g: String, _ dir: URL) async {
-            guard let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return }
-            func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-            guard
-                let s = all(w).compactMap({ $0 as? UIScrollView }).filter({
-                    $0.contentSize.height > $0.bounds.height + 60 && $0.window != nil
-                })
-                .max(by: { $0.contentSize.height < $1.contentSize.height })
-            else { return }
-            func go(_ d: CGFloat) async {
-                for _ in 0..<30 { s.contentOffset.y += d / 30; try? await Task.sleep(for: .milliseconds(16)) }
-                try? await Task.sleep(for: .milliseconds(900))
-            }
-            for (n, d) in [("open", 0), ("down", 420), ("up", -60)] as [(String, CGFloat)] {
-                if d != 0 { await go(d) }
-                // Code can't scroll like a thumb does, so iOS has to be told to shrink the menu here. Opening it again is what's being checked.
-                let bar = all(w).compactMap { $0 as? UITabBar }.first, shrink = NSSelectorFromString("_setMinimized:"),
-                    shrunk = NSSelectorFromString("_isMinimized")
-                func isShut() -> Bool {
-                    guard let bar, bar.responds(to: shrunk) else { return false }
-                    return unsafeBitCast(bar.method(for: shrunk), to: (@convention(c) (AnyObject, Selector) -> Bool).self)(bar, shrunk)
-                }
-                if n == "down", let bar, bar.responds(to: shrink) {
-                    UIView.animate(withDuration: 0.3) {
-                        unsafeBitCast(bar.method(for: shrink), to: (@convention(c) (AnyObject, Selector, Bool) -> Void).self)(
-                            bar, shrink, true)
-                    }
-                    try? await Task.sleep(for: .milliseconds(900))
-                }
-                try? "shut \(isShut()), asked open \(router.menu)".write(
-                    to: dir.appending(path: "menu-\(g)-\(n).txt"), atomically: true, encoding: .utf8)
-                let i = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
-                try? i.jpegData(compressionQuality: 0.8)?.write(to: dir.appending(path: "menu-\(g)-\(n).jpg"))
             }
         }
         private func friendForTest() -> String {
@@ -372,7 +372,8 @@ struct Root: View {
             case "chat": router.tab = .people; router.go(.chat(t.id))
             case "alone": store.data.friends = []; store.data.paps = []; store.data.chats = nil; Camera.testScreen = "at-around"
             case "alone2": store.data.friends = []; store.data.chats = nil; router.tab = .people
-            case "cast", "cast1", "cast2", "cast3", "cast4", "cast5", "cast6", "cast7", "cast8":
+            case "cast", "cast1", "cast2", "cast3", "cast4", "cast5", "cast6", "cast7", "cast8", "cast9", "nights", "find", "said", "react",
+                "at-write", "at-note", "maker":
                 store.data.friends = []; store.data.paps = []; store.data.chats = nil; store.data.remarks = nil; store.data.issues = nil
                 store.bringCast()
                 for a in ["redcup", "petals", "keys"] { if let u = UIImage(named: a), let d = Scissors.sticker(u) { store.addSticker(d) } }
@@ -384,6 +385,11 @@ struct Root: View {
                 }
                 switch go {
                 case "cast": Camera.testScreen = "at-around"
+                case "nights", "find": router.tab = .nights
+                case "said", "react":
+                    if let p = store.feed.first(where: { $0.owner == Cast.id(go == "said" ? "Aisha" : "Dev") }) { router.go(.pap(p)) }
+                case "maker": Camera.testScreen = "maker"; router.tab = .you; router.go(.stickers)
+                case "cast9": store.data.chats = (store.data.chats ?? [:]); router.tab = .people; Camera.testScreen = "everyone"
                 case "cast1": router.tab = .people
                 case "cast2":
                     if let s = store.stickers.first { store.send(s, to: Cast.id("Aisha")) }; router.tab = .people;
@@ -418,7 +424,7 @@ struct Root: View {
             case "home2": Camera.testScreen = "at-1"
             case "picture": store.data.joined = false
             default:
-                router.tab = .make; let u = UIImage(named: "saree")!, v = UIImage(named: "thali")!
+                router.home(.make); let u = UIImage(named: "saree")!, v = UIImage(named: "thali")!
                 router.picks = [Pick(id: "a", image: u, taken: true, faces: PostScreen.faces(u)), Pick(id: "b", image: v, taken: false)];
                 router.go(.compose)
             }
@@ -472,13 +478,15 @@ struct Root: View {
             case "you2": router.tab = .you
             case "people", "wanted": _ = friendForTest(); router.tab = .people
             case "friend": router.tab = .people; router.go(.friend(store.friends.first?.id ?? ""))
-            case "make", "make0", "cover", "picker": router.tab = .make; router.go(.make)
-            case "post": router.tab = .make
-            case "compose", "alone", "alone2", "cast", "cast1", "cast2", "cast3", "cast4", "cast5", "cast6", "cast7", "cast8", "around",
+            case "make", "make0", "cover", "picker": router.home(.make); router.go(.make)
+            case "post": router.home(.make)
+            case "icons", "flat-write", "flat-read", "flat-react", "flat-send", "flat-tag": social("cast"); Camera.testScreen = go
+            case "nights", "find", "react", "said", "at-write", "at-note", "maker", "cast9", "compose", "alone", "alone2", "cast", "cast1",
+                "cast2", "cast3", "cast4", "cast5", "cast6", "cast7", "cast8", "around",
                 "chat", "chat2", "hold", "friends", "asked", "talk", "add", "invite", "you3", "you4", "friend2", "set2",
                 "mypic", "home2", "picture":
                 social(go)
-            case "story": router.tab = .make; router.go(.make); if let s = store.draft.stories.first { router.go(.story(s.id)) }
+            case "story": router.home(.make); router.go(.make); if let s = store.draft.stories.first { router.go(.story(s.id)) }
             case "photo": if let s = store.printed.first { router.go(.photo(store.print(s))) }
             case "sheet": router.go(.sheet("What we ate", Article.example.stories[1].pics))
             case "read": if let i = store.mine.first { router.go(.read(i.id)) }
