@@ -12,6 +12,11 @@ struct ChatScreen: View {
     @State private var clearing = false
     /// The message you're holding, answering, changing, or passing on.
     @State private var held: Message?
+    @State private var spot = CGRect.zero
+    @State private var lifting: Message?
+    /// A photo that came along with you. It goes with whatever you write, or on its own.
+    @State private var enclosed: UUID?
+    @State private var reporting: Message?
     @State private var reply: Message?
     @State private var edit: Message?
     @State private var passing: Message?
@@ -51,8 +56,18 @@ struct ChatScreen: View {
             EmptyView()
         }
         .safeAreaBar(edge: .bottom) { composer(friend?.name ?? "them") }
-        .overlay { if let held { Lifted(message: held, id: id, name: friend?.name ?? "") { act($0, held) } } }
-        .animation(.settle, value: held)
+        .overlay { if let held { Lifted(message: held, id: id, name: friend?.name ?? "", from: spot) { act($0, held) } } }
+        .modifier(
+            Reporting(
+                on: Binding(get: { reporting != nil }, set: { _ in }), friend: friend, about: friend?.name ?? "",
+                ref: reporting?.id.uuidString ?? "",
+                words: reporting?.text, kind: "chat", photo: reporting?.file
+            ) {
+                if let r = reporting { withAnimation(.settle) { store.forget(r, in: id) } }; reporting = nil
+            } cancel: {
+                reporting = nil
+            }
+        )
         .toolbar(.hidden, for: .tabBar).toolbar(held == nil ? .automatic : .hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -77,7 +92,9 @@ struct ChatScreen: View {
                 }.accessibilityLabel("More")
             }
         }
-        .confirmationDialog("Clear this chat from your phone? They keep theirs.", isPresented: $clearing, titleVisibility: .visible) {
+        .confirmationDialog(
+            "Clear this chat from your iPhone? \(friend?.name ?? "They") keeps theirs.", isPresented: $clearing, titleVisibility: .visible
+        ) {
             Button("Clear it", role: .destructive) { withAnimation { store.forgetChat(id) } }
         }
         .sheet(item: $passing) { m in SendSheet(skip: [id]) { store.forward(m, to: $0.id) } }
@@ -90,6 +107,7 @@ struct ChatScreen: View {
         .onChange(of: picked) { _, p in if !p.isEmpty { send(p) } }
         .onAppear {
             store.saw(id)
+            if let e = router.enclose { enclosed = e; router.enclose = nil }; if let w = router.write { text = w; router.write = nil }
             #if DEBUG
                 if Camera.testScreen == "hold" { held = all.first { $0.mine && $0.reply != nil } }
                 if Camera.testScreen == "tray" { faces = true }
@@ -119,7 +137,7 @@ struct ChatScreen: View {
                 HStack(spacing: 10) {
                     Capsule().fill(Color.flashRed).frame(width: 3, height: 34)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(edit != nil ? "Changing your words" : m.mine ? "Answering yourself" : "Answering \(n)").font(.fig(14))
+                        Text(edit != nil ? "Changing your words" : m.mine ? "Replying to yourself" : "Replying to \(n)").font(.fig(14))
                             .foregroundStyle(
                                 Color.pencil)
                         Text(m.short).font(.fig(15, .regular)).foregroundStyle(Color.soft).lineLimit(1)
@@ -134,6 +152,20 @@ struct ChatScreen: View {
                             width: 40, height: 40)
                     }.buttonStyle(.plain).accessibilityLabel("Cancel")
                 }.padding(.leading, 10).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let e = enclosed {
+                HStack(alignment: .top, spacing: 0) {
+                    Photo(print: Print(id: e.uuidString, file: e)).frame(width: 74, height: 92).padding(5).padding(.bottom, 9).background {
+                        Stock(.card)
+                    }.shadow(color: .ink.opacity(0.3), radius: 6, y: 3).rotationEffect(.degrees(-3))
+                    Button {
+                        Feel.play(.peel); withAnimation(.quick) { enclosed = nil }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 22)).foregroundStyle(Color.card, Color.ink.opacity(0.7))
+                            .frame(
+                                width: 44, height: 44)
+                    }.buttonStyle(.plain).offset(x: -20, y: -14).accessibilityLabel("Take the photo off")
+                }.padding(.leading, 14).padding(.bottom, 4).transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             }
             if faces { tray }
             HStack(alignment: .bottom, spacing: 8) {
@@ -156,7 +188,12 @@ struct ChatScreen: View {
                         }.buttonStyle(Pop()).accessibilityLabel("Stickers")
                     }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
                 Button {
-                    if let e = edit { store.reword(e, text, in: id) } else { store.say(text, to: id, reply: reply?.id) }
+                    if let e = edit {
+                        store.reword(e, text, in: id)
+                    } else {
+                        store.say(text, to: id, photo: enclosed.flatMap(store.raw), reply: reply?.id);
+                        withAnimation(.quick) { enclosed = nil }
+                    }
                     text = "";
                     withAnimation(.settle) {
                         edit = nil; reply = nil
@@ -166,7 +203,8 @@ struct ChatScreen: View {
                         Color.paper
                     ).frame(width: 30, height: 32)
                 }
-                .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(.flashRed).disabled(text.trimmed.isEmpty).accessibilityLabel(
+                .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(.flashRed).disabled(text.trimmed.isEmpty && enclosed == nil)
+                .accessibilityLabel(
                     edit == nil ? "Send" : "Save")
             }
         }.padding(.horizontal, 12).padding(.bottom, 8).background {
@@ -213,7 +251,8 @@ struct ChatScreen: View {
             case .face: store.mark(m, "face", in: id)
             case .art(let f): store.mark(m, f, in: id)
             }
-        case .reply: edit = nil; reply = m; typing = true
+        case .reply: if edit != nil { text = "" }; edit = nil; reply = m; typing = true
+        case .report: reporting = m
         case .copy:
             if let u = m.flip == nil ? m.file.flatMap(store.image) : nil {
                 UIPasteboard.general.image = u
@@ -252,15 +291,20 @@ struct ChatScreen: View {
                         Text(of?.short ?? "A message that's gone").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(1)
                     }
                 }.buttonStyle(.plain).padding(.horizontal, 8).padding(.top, 8).disabled(of == nil).accessibilityLabel(
-                    "Answering: \(of?.short ?? "a message that's gone")")
+                    "Replying to: \(of?.short ?? "a message that's gone")")
             }
             if let q = m.quote {
-                Text(m.mine ? "You answered: \(q)" : "Answered you: \(q)").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(2)
+                Text(m.mine ? "You replied to: \(q)" : "Replied to: \(q)").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(2)
                     .padding(
                         .horizontal, 8
                     ).padding(.top, 8)
             }
-            Bubble(message: m, last: last).scaleEffect(flash == m.id ? 1.06 : 1)
+            Bubble(message: m, last: last).opacity(held?.id == m.id ? 0 : 1).background {
+                GeometryReader { g in
+                    // Read only when it's being picked up, so scrolling costs nothing.
+                    Color.clear.onChange(of: lifting) { _, l in if l?.id == m.id { spot = g.frame(in: .global); held = l; lifting = nil } }
+                }
+            }.scaleEffect(flash == m.id ? 1.06 : 1)
                 .overlay(alignment: m.mine ? .bottomLeading : .bottomTrailing) { marks(m) }
                 .onTapGesture(count: 2) { store.mark(m, "❤️", in: id) }
                 .onTapGesture {
@@ -271,9 +315,9 @@ struct ChatScreen: View {
                     }
                 }
                 .onLongPressGesture(minimumDuration: 0.3) {
-                    typing = false; held = m
+                    typing = false; lifting = m
                 }
-                .accessibilityAction(named: "React, reply and more") { held = m }
+                .accessibilityAction(named: "React, reply and more") { lifting = m }
             if m.edited == true { Text("changed").font(.fig(12, .regular)).foregroundStyle(Color.soft).padding(.horizontal, 6) }
         }.frame(maxWidth: screen.size.width * 0.76, alignment: m.mine ? .trailing : .leading).frame(
             maxWidth: .infinity, alignment: m.mine ? .trailing : .leading
@@ -287,22 +331,29 @@ struct ChatScreen: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 24).onChanged { g in
                     let w = g.translation.width; guard w > 0, w > abs(g.translation.height) * 1.6 else { return };
-                    pull = (m.id, min(80, (w - 24) * 0.75))
+                    let was = pull?.0 == m.id ? pull?.1 ?? 0 : 0, now = min(80, (w - 24) * 0.75); pull = (m.id, now)
+                    // It gives a little click when letting go would mean something, and another if you go back.
+                    if was <= 55, now > 55 { Feel.play(.snap) } else if was > 55, now <= 55 { Feel.notch(0.1) }
                 }.onEnded { _ in
-                    if let p = pull, p.0 == m.id, p.1 > 55 { edit = nil; reply = m; typing = true }; withAnimation(.settle) { pull = nil }
+                    if let p = pull, p.0 == m.id, p.1 > 55 { if edit != nil { text = "" }; edit = nil; reply = m; typing = true };
+                    withAnimation(.settle) { pull = nil }
                 }
             ).id(m.id)
+    }
+    private func said(_ e: String, _ side: String) -> String {
+        Message.art(e) != nil ? "a sticker" : e == "face" ? (side == "me" ? "your face" : "their face") : e
     }
     private var who: FaceStamp.Who { store.friends.first { $0.id == id }.map(FaceStamp.Who.friend) ?? .name("") }
     @ViewBuilder private func marks(_ m: Message) -> some View {
         if let k = m.marks, !k.isEmpty {
             HStack(spacing: -5) {
-                ForEach([k["them"], k["me"]].compactMap { $0 }, id: \.self) { e in
+                ForEach(["them", "me"].filter { k[$0] != nil }, id: \.self) { side in
+                    let e = k[side] ?? ""
                     Group {
                         if let a = Message.art(e) {
                             FaceStamp(.flip(a), size: 44)
                         } else if e == "face" {
-                            FaceStamp(k["me"] == "face" && k["them"] != "face" ? .me : who, size: 36)
+                            FaceStamp(side == "me" ? .me : who, size: 36)
                         } else {
                             Text(e).font(.system(size: 17)).padding(5).background(Color.card, in: Circle()).shadow(
                                 color: .ink.opacity(0.22), radius: 2, y: 1)
@@ -311,7 +362,7 @@ struct ChatScreen: View {
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
                 }
             }.rotationEffect(.degrees(m.mine ? -7 : 7)).offset(x: m.mine ? -12 : 12, y: 16).allowsHitTesting(false).accessibilityLabel(
-                "Reactions: " + k.values.joined(separator: " "))
+                "Reactions: " + ["them", "me"].compactMap { s in k[s].map { said($0, s) } }.joined(separator: ", "))
         }
     }
 }
@@ -327,7 +378,7 @@ struct Bubble: View {
             if let p = m.pap.flatMap(store.pap) { print(p.pic.print(), 130) }
             if let f = m.flip {
                 FaceStamp(.flip(f), size: 132).padding(4).accessibilityElement().accessibilityLabel(
-                    f.sticker == true ? "A sticker" : "A moving picture of them")
+                    f.sticker == true ? "A sticker" : m.mine ? "A moving picture of you" : "A moving picture of them")
             } else if let f = m.file {
                 print(Print(id: f.uuidString, file: f), 190)
             }
@@ -367,23 +418,47 @@ struct Bubble: View {
 
 /// One message, held up, with everything you can do to it.
 private struct Lifted: View {
-    enum Act { case none, mark(Mark), reply, copy, pass, edit, unsend, forget }
+    enum Act { case none, mark(Mark), reply, copy, pass, edit, unsend, forget, report }
+    @Environment(\.accessibilityReduceMotion) private var calm
     @Environment(Store.self) private var store
     let message: Message
     let id: String
     let name: String
+    /// Where the message is on the page. It comes up from there, and goes back there.
+    let from: CGRect
     var act: (Act) -> Void
+    @State private var up = false
+    @State private var rest = CGRect.zero
+    @State private var ready = false
+    private func leave(_ a: Act) {
+        guard up else { return }; withAnimation(calm ? .easeOut(duration: 0.15) : .quick) { up = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (calm ? 0.15 : 0.24)) { act(a) }
+    }
     var body: some View {
-        let m = message, side: HorizontalAlignment = m.mine ? .trailing : .leading
+        let m = message, side: HorizontalAlignment = m.mine ? .trailing : .leading, corner: UnitPoint = m.mine ? .topTrailing : .topLeading
+        let away = up || !ready || calm ? 0 : from.minY - rest.minY
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).overlay(Color.paper.opacity(0.55)).ignoresSafeArea().onTapGesture { act(.none) }
-                .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+            Rectangle().fill(.ultraThinMaterial).overlay(Color.paper.opacity(0.55)).ignoresSafeArea().opacity(up ? 1 : 0).onTapGesture {
+                leave(.none)
+            }
+            .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
             VStack(alignment: side, spacing: 14) {
-                EmojiStrip(chosen: m.marks?["me"], face: true) { act(.mark($0)) }
+                EmojiStrip(chosen: m.marks?["me"], face: true) { leave(.mark($0)) }.scaleEffect(
+                    up || calm ? 1 : 0.4, anchor: m.mine ? .bottomTrailing : .bottomLeading
+                ).opacity(up ? 1 : 0)
                 Bubble(message: m).frame(maxWidth: 300, maxHeight: 300, alignment: m.mine ? .trailing : .leading).fixedSize(
                     horizontal: false, vertical: m.file == nil && m.text.count < 280
                 )
-                .clipped(antialiased: false).allowsHitTesting(false)
+                .clipped(antialiased: false).allowsHitTesting(false).background {
+                    GeometryReader { g in
+                        Color.clear.onAppear {
+                            rest = g.frame(in: .global); ready = true
+                            DispatchQueue.main.async {
+                                withAnimation(calm ? .easeOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.2)) { up = true }
+                            }
+                        }
+                    }
+                }.offset(y: away)
                 VStack(alignment: .leading, spacing: 0) {
                     item("Reply", "arrowshape.turn.up.left", .reply)
                     if m.flip == nil { item("Copy", "doc.on.doc", .copy) }
@@ -393,15 +468,18 @@ private struct Lifted: View {
                     if m.mine {
                         item("Unsend", "arrow.uturn.backward", .unsend, red: true)
                     } else {
+                        item("Report", "flag", .report)
                         item("Delete for me", "trash", .forget, red: true)
                     }
-                }.frame(width: 250).padding(.vertical, 6).glassEffect(.regular, in: .rect(cornerRadius: 24))
+                }.frame(width: 250).padding(.vertical, 6).glassEffect(.regular, in: .rect(cornerRadius: 24)).scaleEffect(
+                    up || calm ? 1 : 0.4, anchor: corner
+                ).opacity(up ? 1 : 0)
                 Text(m.date.spoken.capitalizedFirst + (m.mine ? (store.isWaiting(m, for: id) ? ", on its way" : ", delivered") : "")).font(
                     .fig(14, .regular)
                 )
-                .foregroundStyle(Color.soft).padding(.horizontal, 8)
+                .foregroundStyle(Color.soft).padding(.horizontal, 8).opacity(up ? 1 : 0)
             }.frame(maxWidth: .infinity, alignment: m.mine ? .trailing : .leading).padding(.horizontal, 18)
-        }.transition(.opacity)
+        }.transition(.identity)
     }
     @ViewBuilder private var share: some View {
         if message.flip == nil, let u = message.file.flatMap(store.image) {
@@ -414,7 +492,7 @@ private struct Lifted: View {
     }
     private func item(_ t: String, _ i: String, _ a: Act, red: Bool = false) -> some View {
         Button {
-            act(a)
+            leave(a)
         } label: {
             line(t, i, red)
         }.buttonStyle(.plain)
