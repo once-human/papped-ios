@@ -39,6 +39,12 @@ import SwiftUI
         case light
         /// A print sliding out and lying still.
         case slide
+        /// A printing press: three turns of the roller, and the sheet dropping into the tray.
+        case print
+        /// Two hearts, one after the other. Somebody is your friend now.
+        case meet
+        /// A flash going off: the whine, and the pop.
+        case flash
         /// What it's called in Settings.
         var words: String {
             switch self {
@@ -54,7 +60,7 @@ import SwiftUI
             case .lift: "Pick up";
             case .done: "It worked";
             case .gone: "Gone";
-            case .no: "Can't";
+            case .no: "Can’t";
             case .develop: "Develop";
             case .focus: "Focus"
             case .snap: "Switch";
@@ -68,7 +74,10 @@ import SwiftUI
             case .wind: "Film";
             case .tear: "Tear";
             case .light: "Lights on";
-            case .slide: "Slide"
+            case .slide: "Slide";
+            case .print: "Printing";
+            case .meet: "New friend";
+            case .flash: "Flash"
             }
         }
     }
@@ -145,6 +154,21 @@ import SwiftUI
                     + [hit(0.72, 0.5, 0.12), hit(0.84, 0.35, 0.1)], [swell([(0, 0.3), (0.3, 1), (0.45, 0.5)])])
         case .light: play([hit(0, 0.9, 0.8), hum(0.03, 0.5, 0.35, 0.05)], [swell([(0, 1), (0.03, 0.2), (0.25, 0.8), (0.53, 0)])])
         case .slide: play([hum(0, 0.2, 0.4, 0.25), hit(0.21, 0.55, 0.15)], [swell([(0, 1), (0.2, 0.15)])])
+        case .print:
+            play(
+                (0..<3).flatMap { i -> [CHHapticEvent] in
+                    let t = Double(i) * 0.24; return [hum(t, 0.17, 0.5, 0.2), hit(t + 0.17, 0.75, 0.35)]
+                } + [hum(0.74, 0.3, 0.4, 0.1), hit(1.06, 1, 0.15), hit(1.15, 0.35, 0.3)],
+                [swell([(0, 0.4), (0.17, 1), (0.24, 0.4), (0.41, 1), (0.48, 0.4), (0.65, 1), (0.8, 0.7), (1.04, 0.1)])])
+        case .meet:
+            play([
+                hit(0, 0.6, 0.15), hit(0.13, 0.9, 0.1), hum(0.14, 0.1, 0.35, 0.05), hit(0.52, 0.7, 0.15), hit(0.65, 1, 0.1),
+                hum(0.66, 0.16, 0.45, 0.05),
+            ])
+        case .flash:
+            play(
+                [hum(0, 0.14, 0.4, 0.9), hit(0.15, 1, 1), hum(0.16, 0.16, 0.35, 0.05)],
+                [swell([(0, 0.05), (0.14, 1), (0.17, 0.7), (0.32, 0)])])
         case .open: play([hum(0, 0.1, 0.5, 0.15), hit(0.09, 1, 0.3), hit(0.17, 0.35, 0.5)], [swell([(0, 0.2), (0.09, 1)])])
         case .shut: play([hit(0, 0.75, 0.25), hit(0.07, 0.35, 0.2)])
         case .send: play([hum(0, 0.13, 0.7, 0.35), hit(0.14, 0.9, 0.7)], [swell([(0, 0.1), (0.13, 1)])])

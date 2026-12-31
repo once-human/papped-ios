@@ -1,3 +1,4 @@
+import CoreMotion
 import SwiftUI
 
 extension EnvironmentValues {
@@ -96,6 +97,8 @@ private struct Weave: UIViewRepresentable {
 /// Puts a page on paper, and the paper goes up with the page.
 struct OnPaper: ViewModifier {
     let colour: Color
+    /// Off where the photos going by are felt instead.
+    var grain = true
     @State private var roll = Roll()
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden).onScrollPhaseChange { _, p in roll.live = p == .interacting || p == .decelerating }
@@ -109,7 +112,7 @@ struct OnPaper: ViewModifier {
                 if roll.live, !was.last { MenuBar.shared.moved(b - a) }
                 guard roll.live, Feel.scrolling else { return }
                 // The paper has a grain to it, and an end.
-                if a > 2, b <= 0 { Feel.play(.edge) } else if Int(a / 210) != Int(b / 210) { Feel.rub() }
+                if a > 2, b <= 0 { Feel.play(.edge) } else if grain, Int(a / 210) != Int(b / 210) { Feel.rub() }
             }.background { Behind(roll: roll, colour: colour).ignoresSafeArea() }
     }
     private struct Spot: Equatable { var y: CGFloat, last: Bool }
@@ -124,7 +127,7 @@ struct OnPaper: ViewModifier {
     }
 }
 extension View {
-    func onPaper(_ c: Color = .paper) -> some View { modifier(OnPaper(colour: c)) }
+    func onPaper(_ c: Color = .paper, grain: Bool = true) -> some View { modifier(OnPaper(colour: c, grain: grain)) }
     /// Dark enough at the top that the phone's clock has to be white. Knows by itself when it has scrolled away.
     func underClock() -> some View { modifier(UnderClock()) }
 }
@@ -177,5 +180,32 @@ private struct UnderClock: ViewModifier {
         } action: {
             over = $0; Clock.set(id, $0)
         }.onAppear { Clock.set(id, over) }.onDisappear { Clock.set(id, false) }
+    }
+}
+
+/// Which way the phone is leaning, from -1 to 1 each way, so paper can lean with it. Only runs while something is using it.
+@MainActor @Observable final class Sway {
+    private(set) var x = 0.0
+    private(set) var y = 0.0
+    @ObservationIgnored private let motion = CMMotionManager()
+    @ObservationIgnored private var rest: (Double, Double)?
+    func start() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }; rest = nil;
+        motion.deviceMotionUpdateInterval = 1 / 60
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+            guard let self, let g = m?.gravity else { return }
+            // However you're holding it when you arrive is level. That drifts slowly to how you hold it now.
+            let r = rest ?? (g.x, g.y); rest = (r.0 + (g.x - r.0) * 0.01, r.1 + (g.y - r.1) * 0.01)
+            let a = max(-1, min(1, (g.x - r.0) * 2.4)), b = max(-1, min(1, (g.y - r.1) * 2.4))
+            if abs(a - x) + abs(b - y) > 0.002 { x += (a - x) * 0.16; y += (b - y) * 0.16 }
+        }
+    }
+    func stop() {
+        motion.stopDeviceMotionUpdates();
+        if x != 0 || y != 0 {
+            withAnimation(.easeOut(duration: 0.3)) {
+                x = 0; y = 0
+            }
+        }
     }
 }
