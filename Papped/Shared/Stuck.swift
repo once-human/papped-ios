@@ -100,7 +100,7 @@ struct Reactor: View {
             } else {
                 StickerDrawer { pick(.art($0)) }
             }
-        }.background(Color.paper.ignoresSafeArea())
+        }.onPaper()
     }
     static let all = Array(
         "❤️😂😭🔥💀👀🥹😍🥰😘😎🤩🥳😅🤣😊🙃😏😌😴🤤😋🤪😜🤨🧐🤓😐😶🙄😬🫠😳🥺😢😤😡🤬🤯😱😨🥶🥵🤢🤮🤧😈👻👽🤡💩👏🙌🫶👍👎👊🤝🙏💪🤌🫡🤞✌️🤘🖕👋🫣🤭🤫🤦🤷💅🧡💛💚💙💜🖤🤍💔💯✨⭐️⚡️💥🎉🎂🍕🍔🍟🌶🍜☕️🧋🍺🍷🥂🐶🐱🐒🐍🦋🌸🌹🌻🌈☀️🌙🌊🏖🏔✈️🚗🏍🎧🎸📸🎥🏆⚽️🏏🎮💸💊🧿🪩🚩"
@@ -129,108 +129,191 @@ struct Picking: View {
 }
 /// Squashes under your thumb and springs back.
 struct Pop: ButtonStyle {
+    var by = 1.2
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.scaleEffect(c.isPressed ? 1.2 : 1).animation(.spring(duration: 0.28, bounce: 0.6), value: c.isPressed).feel(
+        c.label.scaleEffect(c.isPressed ? by : 1).animation(.spring(duration: 0.28, bounce: 0.6), value: c.isPressed).feel(
             c.isPressed, on: .press)
     }
 }
 
-/// People's faces, slapped onto the edge of a photo with what they thought of it. A sticker takes the place of the face.
-/// There's an empty place at the end for yours.
+/// What people stuck on a photo: exactly where they put it, or along the edge if they didn't choose. Lay it over the whole photo.
+///
+/// Yours comes off when you touch it, and can be dragged somewhere else. Until you've stuck one, there's one waiting, already half off its
+/// backing: drag it on, or touch it to choose another.
 struct StuckOn: View {
     @Environment(Store.self) private var store
     let pap: Pap
     var size: CGFloat = 46
+    /// How far in the row along the edge starts, and how far past the bottom of the photo it hangs.
+    var lead: CGFloat = 14, drop: CGFloat = 20
     @State private var open = false
+    @State private var lifted: Lifted?
+    @State private var rubbed = CGPoint.zero
+    private struct Lifted { var mark: Mark, at: CGPoint, from: UUID?, lean = 0.0 }
     var body: some View {
-        let all = store.stuck(on: pap).suffix(5)
-        HStack(spacing: size * 0.04) {
-            ForEach(Array(all.enumerated()), id: \.element.id) { i, r in
-                WhoButton(id: r.byID, name: r.by) {
-                    Group {
-                        if let a = r.art?.flip {
-                            FaceStamp(.flip(a), size: size * 1.25).overlay(alignment: .bottomTrailing) {
-                                FaceStamp(r, store, size: size * 0.5).offset(x: 4, y: 2)
-                            }
-                        } else {
-                            FaceStamp(r, store, size: size).overlay(alignment: .bottomTrailing) {
-                                Text(r.text).font(.system(size: size * 0.46)).offset(x: size * 0.12, y: size * 0.08).shadow(
-                                    color: .black.opacity(0.25), radius: 1, y: 1)
-                            }
-                        }
-                    }.rotationEffect(.degrees([-7, 5, -3, 8, -5][i % 5]))
-                }.accessibilityLabel("\(r.by) reacted, \(r.art == nil ? r.text : "with a sticker")").offset(y: [0, 5, -3, 4, 0][i % 5])
-                    .transition(
-                        .asymmetric(
-                            insertion: .scale(scale: 2.1).combined(with: .opacity), removal: .scale(scale: 0.3).combined(with: .opacity)))
-            }
-            if !store.isMine(pap) { place }
-        }.animation(.spring(duration: 0.42, bounce: 0.45), value: all.map(\.id)).overlay(alignment: .topLeading) {
-            if open {
-                EmojiStrip(chosen: store.mine(on: pap)?.text, face: true) { m in
-                    switch m {
-                    case .emoji(let e): store.stick(e, on: pap)
-                    case .art(let f): store.stick(f, on: pap)
-                    case .face: if let f = store.data.flip { store.stick(f, on: pap) }
+        let all = store.stuck(on: pap).suffix(16), loose = all.filter { $0.spot == nil }.suffix(5)
+        GeometryReader { g in
+            ZStack(alignment: .topLeading) {
+                ForEach(all.filter { $0.spot != nil }) { r in
+                    if let s = r.spot {
+                        stamp(r, g.size).rotationEffect(.degrees(Double((s.x + s.y) % 23) - 11)).position(
+                            x: g.size.width * Double(s.x) / 1000, y: g.size.height * Double(s.y) / 1000
+                        ).transition(.scale(scale: 1.7).combined(with: .opacity))
                     }
-                    withAnimation(.settle) { open = false }
-                }.fixedSize().offset(y: -58).transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
-            }
-        }.feel(store.mine(on: pap) != nil, on: .stick, off: .peel)
+                }
+                HStack(spacing: size * 0.04) {
+                    ForEach(Array(loose.enumerated()), id: \.element.id) { i, r in
+                        stamp(r, g.size).rotationEffect(.degrees([-7, 5, -3, 8, -5][i % 5])).offset(y: [0, 5, -3, 4, 0][i % 5]).transition(
+                            .asymmetric(
+                                insertion: .scale(scale: 2.1).combined(with: .opacity), removal: .scale(scale: 0.3).combined(with: .opacity)
+                            ))
+                    }
+                    if !store.isMine(pap), store.mine(on: pap) == nil || open { waiting(g.size) }
+                }.overlay(alignment: .topLeading) { if open { strip } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.leading, lead).offset(y: drop)
+                if let l = lifted {
+                    look(l.mark, size * 1.35).rotationEffect(.degrees(l.lean)).shadow(color: .black.opacity(0.4), radius: 14, y: 16)
+                        .position(l.at)
+                        .allowsHitTesting(false).transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }.animation(.spring(duration: 0.42, bounce: 0.45), value: all.map(\.id))
+        }.coordinateSpace(.named(pap.id))
     }
-    /// Where yours goes: the outline of a print. Once it's taken, a small smile to change it.
-    private var place: some View {
-        let taken = store.mine(on: pap) != nil
-        return Button {
-            withAnimation(.spring(duration: 0.35, bounce: 0.35)) { open.toggle() }
-        } label: {
-            Image(systemName: open ? "xmark" : "plus").font(.system(size: size * 0.3, weight: .semibold)).foregroundStyle(Color.ink)
-                .contentTransition(.symbolEffect(.replace)).frame(
-                    width: size * (taken ? 0.6 : 0.78), height: size * (taken ? 0.6 : 0.94)
-                ).background(Color.card.opacity(0.94), in: .rect(cornerRadius: taken ? size : 3)).overlay {
-                    if !taken {
-                        RoundedRectangle(cornerRadius: 1).stroke(Color.ink.opacity(0.35), style: .init(lineWidth: 1.2, dash: [3.5, 3]))
-                            .padding(4)
-                    }
-                }.shadow(color: .ink.opacity(0.25), radius: 2, y: 1).rotationEffect(.degrees(4)).padding(4).contentShape(Rectangle())
-        }.buttonStyle(Pop()).accessibilityLabel("Stick something on this")
+
+    /// One that's on. Somebody else's opens their page.
+    @ViewBuilder private func stamp(_ r: Remark, _ g: CGSize) -> some View {
+        if r.byID == store.identity.id {
+            face(r).contentShape(Rectangle()).opacity(lifted?.from == r.id ? 0 : 1).onTapGesture {
+                Feel.play(.peel); withAnimation(.spring(duration: 0.35, bounce: 0.3)) { store.unsay(r) }
+            }.highPriorityGesture(carry(r.art?.flip.map(Mark.art) ?? .emoji(r.text), g, r)).accessibilityAddTraits(.isButton)
+                .accessibilityLabel(
+                    "Yours. Take it off")
+        } else {
+            WhoButton(id: r.byID, name: r.by) { face(r) }.accessibilityLabel(
+                "\(r.by) reacted, \(r.art == nil ? r.text : "with a sticker")")
+        }
+    }
+    @ViewBuilder private func face(_ r: Remark) -> some View {
+        if let a = r.art?.flip {
+            FaceStamp(.flip(a), size: size * 1.25).overlay(alignment: .bottomTrailing) {
+                FaceStamp(r, store, size: size * 0.5).offset(x: 4, y: 2)
+            }
+        } else {
+            FaceStamp(r, store, size: size).overlay(alignment: .bottomTrailing) { emoji(r.text, size) }
+        }
+    }
+    private func emoji(_ t: String, _ s: CGFloat) -> some View {
+        Text(t).font(.system(size: s * 0.46)).offset(x: s * 0.12, y: s * 0.08).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+    }
+    @ViewBuilder private func look(_ m: Mark, _ s: CGFloat) -> some View {
+        switch m {
+        case .emoji(let e): FaceStamp(.me, size: s).overlay(alignment: .bottomTrailing) { emoji(e, s) }
+        case .art(let f): FaceStamp(.flip(f), size: s * 1.2)
+        case .face: FaceStamp(.me, size: s)
+        }
+    }
+
+    /// Yours, before it's on. One corner is already up.
+    private func waiting(_ g: CGSize) -> some View {
+        let e = store.quickMarks.first ?? "🔥"
+        return HStack(spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3).fill(Color.card.opacity(0.55)).overlay {
+                    RoundedRectangle(cornerRadius: 2).stroke(Color.ink.opacity(0.4), style: .init(lineWidth: 1.2, dash: [3.5, 3])).padding(
+                        3)
+                }
+                Text(e).font(.system(size: size * 0.52)).frame(width: size * 0.84, height: size).background(
+                    Color.card, in: .rect(cornerRadius: 3)
+                ).shadow(
+                    color: .black.opacity(0.32), radius: 4, x: 3, y: 5
+                ).rotation3DEffect(.degrees(open ? 0 : 34), axis: (x: 1, y: -0.8, z: 0), anchor: .bottomLeading, perspective: 0.7).opacity(
+                    lifted != nil ? 0 : 1)
+            }.frame(width: size * 0.84, height: size).rotationEffect(.degrees(4)).padding(4).contentShape(Rectangle()).onTapGesture {
+                Feel.play(.press); withAnimation(.spring(duration: 0.35, bounce: 0.35)) { open.toggle() }
+            }.highPriorityGesture(carry(.emoji(e), g, nil)).accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel(
+                "Stick something on this")
+            // Said until you've done it once.
+            if store.data.stuckOnce != true, !open, lifted == nil {
+                Text("drag me on").font(.pen(27)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.8), radius: 3).offset(
+                    y: -size * 0.42
+                ).fixedSize()
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+    private func carry(_ m: Mark, _ g: CGSize, _ r: Remark?) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(pap.id)).onChanged { v in
+            // Held above your thumb, so you can see where it's going.
+            let p = CGPoint(x: v.location.x, y: v.location.y - size * 0.7)
+            if lifted == nil {
+                Feel.play(.lift); rubbed = p; open = false;
+                withAnimation(.spring(duration: 0.25, bounce: 0.4)) { lifted = .init(mark: m, at: p, from: r?.id) }
+            } else {
+                lifted?.at = p; lifted?.lean = max(-16, min(16, v.velocity.width / 45))
+            }
+            if hypot(p.x - rubbed.x, p.y - rubbed.y) > 30 { rubbed = p; Feel.rub() }
+        }.onEnded { _ in
+            guard let l = lifted else { return }
+            guard CGRect(origin: .zero, size: g).insetBy(dx: -12, dy: -12).contains(l.at) else {
+                Feel.play(.shut); withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lifted = nil }; return
+            }
+            let s = Remark.Spot(l.at.x / max(1, g.width), l.at.y / max(1, g.height)); Feel.play(.drop); store.data.stuckOnce = true
+            withAnimation(.spring(duration: 0.32, bounce: 0.4)) {
+                if let r { store.move(r, on: pap, to: s) } else if case .emoji(let e) = m { store.stick(e, on: pap, spot: s) }; lifted = nil
+            }
+        }
+    }
+    private var strip: some View {
+        EmojiStrip(chosen: store.mine(on: pap)?.text, face: true) { m in
+            switch m {
+            case .emoji(let e): store.stick(e, on: pap)
+            case .art(let f): store.stick(f, on: pap)
+            case .face: if let f = store.data.flip { store.stick(f, on: pap) }
+            }
+            Feel.play(.stick); store.data.stuckOnce = true; withAnimation(.settle) { open = false }
+        }.fixedSize().offset(y: -58).transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
     }
 }
-/// Two taps on a photo slaps your face on it, with whatever you reach for most. Two more takes it off.
+/// Two taps anywhere on a photo slaps your face on it, right there, with whatever you reach for most.
 struct Slap: ViewModifier {
     @Environment(Store.self) private var store
     let pap: Pap
     var tap: () -> Void
     @State private var beat = 0
     @State private var mark = "🔥"
+    @State private var at = CGPoint.zero
+    @State private var size = CGSize(width: 1, height: 1)
     @State private var sending = false
     func body(content: Content) -> some View {
-        content.contentShape(Rectangle()).onTapGesture(count: 2) {
-            guard !store.isMine(pap) else { return }
-            if let my = store.mine(on: pap) { withAnimation(.settle) { store.unsay(my) }; return }
-            mark = store.quickMarks.first ?? "🔥"; beat += 1
+        content.contentShape(Rectangle()).onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            size = $0
+        }.onTapGesture(count: 2) { p in
+            guard !store.isMine(pap) else { Feel.play(.no); return }
+            at = p; mark = store.quickMarks.first ?? "🔥"; beat += 1; Feel.play(.drop)
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(330)); if store.mine(on: pap) == nil { store.stick(mark, on: pap) }
+                try? await Task.sleep(for: .milliseconds(330)); store.stick(mark, on: pap, spot: .init(p.x / size.width, p.y / size.height))
+                store.data.stuckOnce = true
             }
-        }.onTapGesture(perform: tap).overlay {
-            FaceStamp(.me, size: 116).overlay(alignment: .bottomTrailing) { Text(mark).font(.system(size: 54)).offset(x: 16, y: 10) }
+        }.onTapGesture { tap() }.overlay {
+            FaceStamp(.me, size: 96).overlay(alignment: .bottomTrailing) { Text(mark).font(.system(size: 44)).offset(x: 13, y: 8) }
                 .keyframeAnimator(initialValue: Land(), trigger: beat) { v, k in
                     v.scaleEffect(k.size).rotationEffect(.degrees(k.turn)).opacity(k.seen).shadow(
-                        color: .black.opacity(0.35), radius: 4 + (k.size - 1) * 26, y: 3 + (k.size - 1) * 30)
+                        color: .black.opacity(0.35), radius: 4 + max(0, k.size - 1) * 26, y: 3 + max(0, k.size - 1) * 30)
                 } keyframes: { _ in
-                    // Thrown from in front of the photo, lands, and stays a moment.
+                    // Thrown from in front of the photo. It lands, and shrinks into the one that stays.
                     KeyframeTrack(\.size) {
-                        MoveKeyframe(2.3); CubicKeyframe(0.94, duration: 0.2); SpringKeyframe(1, duration: 0.3, spring: .bouncy);
-                        CubicKeyframe(0.5, duration: 0.2)
+                        MoveKeyframe(2.3); CubicKeyframe(0.94, duration: 0.2); CubicKeyframe(0.56, duration: 0.24)
                     }
                     KeyframeTrack(\.turn) {
-                        MoveKeyframe(16); CubicKeyframe(-7, duration: 0.2); LinearKeyframe(-7, duration: 0.5)
+                        MoveKeyframe(16); CubicKeyframe(-7, duration: 0.2); LinearKeyframe(-4, duration: 0.24)
                     }
                     KeyframeTrack(\.seen) {
-                        MoveKeyframe(0); LinearKeyframe(1, duration: 0.1); LinearKeyframe(1, duration: 0.42);
-                        CubicKeyframe(0, duration: 0.18)
+                        MoveKeyframe(0); LinearKeyframe(1, duration: 0.1); LinearKeyframe(1, duration: 0.24);
+                        CubicKeyframe(0, duration: 0.12)
                     }
-                }.allowsHitTesting(false)
+                }.position(at).allowsHitTesting(false)
         }.contextMenu {
             Button("Send to a friend", systemImage: "paperplane") { sending = true }
         }.sheet(isPresented: $sending) { SendSheet { store.say("", to: $0.id, about: pap.id) } }

@@ -95,19 +95,25 @@ private struct CommentLine: View {
             }
         }.accessibilityElement(children: .contain).feel(strip, on: .press, off: .tick).feel(my != nil, on: .stick, off: .peel)
     }
-    /// What people stuck on it, and who when you tap.
+    /// What people stuck on it. Yours is the yellow one, and touching it takes it off.
     private func stuck(_ on: [Remark]) -> some View {
-        Menu {
-            ForEach(on) { s in Text("\(s.byID == store.identity.id ? "You" : s.by) \(s.art == nil ? s.text : "a sticker")") }
-        } label: {
-            HStack(spacing: 2) {
-                ForEach(on.suffix(3)) { s in
-                    if let a = s.art?.flip { FaceStamp(.flip(a), size: 28) } else { Text(s.text).font(.system(size: 15)) }
-                }
-                if on.count > 1 { Text("\(on.count)").font(.fig(13)).foregroundStyle(Color.ink) }
-            }.padding(.horizontal, 8).frame(minHeight: 26).background(Color.card, in: Capsule()).shadow(
-                color: .ink.opacity(0.15), radius: 1.5, y: 1)
-        }.transition(.scale(scale: 0.4).combined(with: .opacity)).accessibilityLabel(
-            on.map { "\($0.by) \($0.text)" }.joined(separator: ", "))
+        HStack(spacing: 6) {
+            ForEach(on.suffix(5)) { s in
+                let own = s.byID == store.identity.id
+                Button {
+                    if own {
+                        withAnimation(.spring(duration: 0.3, bounce: 0.4)) { store.unsay(s) }
+                    } else {
+                        withAnimation { strip.toggle() }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        if let a = s.art?.flip { FaceStamp(.flip(a), size: 28) } else { Text(s.text).font(.system(size: 16)) }
+                        if own { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.soft) }
+                    }.padding(.horizontal, 8).frame(minHeight: 28).background(own ? Color.envelope : Color.card, in: Capsule()).shadow(
+                        color: .ink.opacity(0.15), radius: 1.5, y: 1)
+                }.buttonStyle(Pop()).accessibilityLabel(own ? "Take back your \(s.text)" : "\(s.by) \(s.text)")
+            }
+        }.transition(.scale(scale: 0.4).combined(with: .opacity))
     }
 }

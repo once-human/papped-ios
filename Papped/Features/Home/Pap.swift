@@ -42,8 +42,7 @@ struct PapScreen: View {
                     Color.clear.frame(height: 24)
                 }.foregroundStyle(Color.ink)
             }.scrollIndicators(.hidden).defaultScrollAnchor(Camera.isTest && Camera.testScreen == "said" ? .bottom : .top)
-                .scrollDismissesKeyboard(.interactively).ignoresSafeArea(edges: .top).background(
-                    Color.paper.ignoresSafeArea())
+                .scrollDismissesKeyboard(.interactively).ignoresSafeArea(edges: .top).onPaper()
         } glass: {
             EmptyView()
         }
@@ -124,7 +123,7 @@ struct PapScreen: View {
                 HStack(spacing: 0) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in frame(p, w).id(i) } }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $page).scrollDisabled(pics.count < 2)
                 .modifier(Slap(pap: pap) {})
-                .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 62).padding(.leading, 18).offset(y: 22) }.zIndex(1)
+                .overlay { StuckOn(pap: pap, size: 62, lead: 18, drop: 22) }.zIndex(1)
             if pics.count > 1 { Text("\((page ?? 0) + 1) of \(pics.count)").font(.pen(30)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }
     }
@@ -188,7 +187,7 @@ struct PapScreen: View {
                 HStack(spacing: 18) {
                     Text("Is this you?").font(.fig(20)); Spacer(); Button("Yes") { withAnimation { store.answer(a, .yes) } };
                     Button("No") { withAnimation { store.answer(a, .no) } }
-                }.font(.fig(18)).padding(16).background(Color.envelope)
+                }.font(.fig(18)).padding(16).background { Stock(.envelope) }
             }
             if pap.taken == true { TakenMark() }
         }
@@ -205,7 +204,7 @@ struct PapScreen: View {
             HStack {
                 Text("\(w.formatted(.list(type: .and))) asked you to take this down.").font(.fig(18)); Spacer();
                 Button("Delete it") { removing = true }.font(.fig(17)).foregroundStyle(Color.pencil)
-            }.padding(18).background(Color.envelope).padding(.top, 18)
+            }.padding(18).background { Stock(.envelope) }.padding(.top, 18)
         }
     }
     private var box: some View {
