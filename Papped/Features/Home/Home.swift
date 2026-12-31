@@ -79,7 +79,7 @@ struct HomeScreen: View {
                     $0.contentOffset.y
                 } action: { _, y in
                     // Past this it's in place, so there's nothing left to move.
-                    rise.to(min(Rise.far + 1, y))
+                    rise.to(min(Rise.far + 1, y)); rise.pass(y)
                 }
                 .task {
                     if Camera.isTest, let g = Camera.testScreen, g.hasPrefix("mast"), let y = Double(g.dropFirst(4)) {
@@ -166,10 +166,22 @@ struct HomeScreen: View {
 @MainActor @Observable final class Rise {
     static let far: CGFloat = 190
     private(set) var y: CGFloat = 0
+    /// Out of the way while you read down, and back the moment you turn around. The same as the menu.
+    private(set) var away = false
+    @ObservationIgnored private var turn: CGFloat = 0
     /// How far down to pull before it counts.
     static let pull: CGFloat = 96
     @ObservationIgnored private var home = false
     @ObservationIgnored private var notch = 0
+    func pass(_ v: CGFloat) {
+        guard v > Self.far + 90 else { turn = v; if away { away = false }; return }
+        // It takes a few points in the other direction, so a resting thumb doesn't make it flicker.
+        if away {
+            if v > turn { turn = v } else if turn - v > 8 { away = false; turn = v }
+        } else {
+            if v < turn { turn = v } else if v - turn > 24 { away = true; turn = v }
+        }
+    }
     func to(_ v: CGFloat) {
         if v != y { y = v }
         // Winding it up: firmer the further you pull, and a clear click once letting go means something.
@@ -183,6 +195,7 @@ struct HomeScreen: View {
 /// "Papped", once. Large across the photo, and as you scroll the same letters travel up and shrink until they're the header.
 struct Masthead: View {
     @Environment(\.screen) private var screen
+    @Environment(\.accessibilityReduceMotion) private var calm
     let rise: Rise
     var top: () -> Void
     var body: some View {
@@ -199,7 +212,8 @@ struct Masthead: View {
                 ).scaleEffect(size * (1 + pulled / 900)).frame(width: 118, height: 42)
         }.contentShape(Capsule()).onTapGesture {
             Feel.play(.wind); top()
-        }.allowsHitTesting(t > 0.9)
+        }.allowsHitTesting(t > 0.9 && !rise.away).opacity(rise.away ? 0 : 1).offset(y: rise.away && !calm ? -46 : 0)
+            .animation(calm ? .easeOut(duration: 0.15) : .spring(duration: 0.32, bounce: 0.12), value: rise.away)
             .position(x: screen.size.width / 2, y: big + (small - big) * p + pulled).frame(
                 width: screen.size.width, height: screen.size.height
             ).physical()
