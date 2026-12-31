@@ -24,20 +24,22 @@ struct EmojiKey: UIViewRepresentable {
     func updateUIView(_ v: Field, context: Context) {}
 }
 
+/// Something you can stick on a photo, a comment or a message.
+enum Mark { case emoji(String), face, art(Flip) }
+
 /// The quick ones, your own face, and a plus for everything else.
 struct EmojiStrip: View {
     var chosen: String?
     /// In a chat you can answer with your face alone.
     var face = false
-    var pick: (String) -> Void
-    @State private var any = false
+    var pick: (Mark) -> Void
+    @State private var more = false
     @Environment(Store.self) private var store
     var body: some View {
-        let quick = store.quickMarks
         HStack(spacing: 0) {
-            ForEach(quick, id: \.self) { e in
+            ForEach(store.quickMarks, id: \.self) { e in
                 Button {
-                    choose(e)
+                    choose(.emoji(e))
                 } label: {
                     Text(e).font(.system(size: 28)).frame(width: 43, height: 50).background {
                         if chosen == e { Circle().fill(Color.ink.opacity(0.13)) }
@@ -46,37 +48,93 @@ struct EmojiStrip: View {
             }
             if face, store.data.flip != nil {
                 Button {
-                    pick("face")
+                    pick(.face)
                 } label: {
                     FaceStamp(.me, size: 34).frame(width: 46, height: 50)
                 }.buttonStyle(Pop()).accessibilityLabel("Your face")
             }
             Button {
-                any = true
+                more = true
             } label: {
                 Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.ink).frame(width: 34, height: 34)
-                    .background(Color.ink.opacity(0.1), in: Circle())
-                    .frame(width: 44, height: 50)
-            }.buttonStyle(Pop()).accessibilityLabel("Any emoji")
-        }.padding(.horizontal, 7).glassEffect(.regular, in: .capsule)
-            .background {
-                if any {
-                    EmojiKey { e in
-                        any = false; if let e { choose(e) }
-                    }.frame(width: 1, height: 1).opacity(0.02)
-                }
-            }
+                    .background(Color.ink.opacity(0.1), in: Circle()).frame(width: 44, height: 50)
+            }.buttonStyle(Pop()).accessibilityLabel("Stickers and more emoji")
+        }.padding(.horizontal, 7).glassEffect(.regular, in: .capsule).sheet(isPresented: $more) {
+            Reactor { m in
+                more = false; choose(m)
+            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
     }
-    private func choose(_ e: String) { store.used(e); pick(e) }
+    private func choose(_ m: Mark) { if case .emoji(let e) = m { store.used(e) }; pick(m) }
+}
+/// Everything you can react with: your stickers, your moving pictures, and every emoji.
+struct Reactor: View {
+    @Environment(Store.self) private var store
+    var pick: (Mark) -> Void
+    @State private var emoji = false
+    @State private var any = false
+    var body: some View {
+        VStack(spacing: 14) {
+            Picking(options: ["Stickers", "Emoji"], on: Binding(get: { emoji ? 1 : 0 }, set: { emoji = $0 == 1 })).padding(.top, 26)
+                .padding(
+                    .horizontal, 16)
+            if emoji {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 4)], spacing: 8) {
+                        ForEach(Self.all, id: \.self) { e in
+                            Button {
+                                pick(.emoji(e))
+                            } label: {
+                                Text(e).font(.system(size: 32)).frame(width: 46, height: 46)
+                            }.buttonStyle(Pop())
+                        }
+                    }.padding(.horizontal, 14)
+                    Button("Every other emoji") { any = true }.buttonStyle(InkButton()).padding(22)
+                }.background {
+                    if any {
+                        EmojiKey { e in
+                            any = false; if let e { pick(.emoji(e)) }
+                        }.frame(width: 1, height: 1).opacity(0.02)
+                    }
+                }
+            } else {
+                StickerDrawer { pick(.art($0)) }
+            }
+        }.background(Color.paper.ignoresSafeArea())
+    }
+    static let all = Array(
+        "❤️😂😭🔥💀👀🥹😍🥰😘😎🤩🥳😅🤣😊🙃😏😌😴🤤😋🤪😜🤨🧐🤓😐😶🙄😬🫠😳🥺😢😤😡🤬🤯😱😨🥶🥵🤢🤮🤧😈👻👽🤡💩👏🙌🫶👍👎👊🤝🙏💪🤌🫡🤞✌️🤘🖕👋🫣🤭🤫🤦🤷💅🧡💛💚💙💜🖤🤍💔💯✨⭐️⚡️💥🎉🎂🍕🍔🍟🌶🍜☕️🧋🍺🍷🥂🐶🐱🐒🐍🦋🌸🌹🌻🌈☀️🌙🌊🏖🏔✈️🚗🏍🎧🎸📸🎥🏆⚽️🏏🎮💸💊🧿🪩🚩"
+    )
+    .map(String.init)
+}
+/// Two or three choices next to each other.
+struct Picking: View {
+    let options: [String]
+    @Binding var on: Int
+    @Namespace private var ns
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.offset) { i, t in
+                Button {
+                    withAnimation(.snappy(duration: 0.28)) { on = i }
+                } label: {
+                    Text(t).font(.fig(16)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(on == i ? Color.paper : Color.ink).frame(
+                        maxWidth: .infinity, minHeight: 40
+                    ).background { if on == i { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: ns) } }.contentShape(
+                        Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(on == i ? .isSelected : [])
+            }
+        }.padding(4).background(Color.ink.opacity(0.07), in: Capsule()).sensoryFeedback(.selection, trigger: on)
+    }
 }
 /// Squashes under your thumb and springs back.
 struct Pop: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.scaleEffect(c.isPressed ? 1.35 : 1).animation(.spring(duration: 0.28, bounce: 0.6), value: c.isPressed)
+        c.label.scaleEffect(c.isPressed ? 1.2 : 1).animation(.spring(duration: 0.28, bounce: 0.6), value: c.isPressed)
     }
 }
 
-/// People's faces, slapped onto the edge of a photo with what they thought of it.
+/// People's faces, slapped onto the edge of a photo with what they thought of it. A sticker takes the place of the face.
 struct StuckOn: View {
     @Environment(Store.self) private var store
     let pap: Pap
@@ -85,104 +143,126 @@ struct StuckOn: View {
         let all = store.stuck(on: pap).suffix(5)
         HStack(spacing: size * 0.04) {
             ForEach(Array(all.enumerated()), id: \.element.id) { i, r in
-                FaceStamp(r, store, size: size).overlay(alignment: .bottomTrailing) {
-                    Text(r.text).font(.system(size: size * 0.46)).offset(x: size * 0.12, y: size * 0.08).shadow(
-                        color: .black.opacity(0.25), radius: 1, y: 1)
-                }.rotationEffect(.degrees([-7, 5, -3, 8, -5][i % 5])).offset(y: [0, 5, -3, 4, 0][i % 5])
+                WhoButton(id: r.byID, name: r.by) {
+                    Group {
+                        if let a = r.art?.flip {
+                            FaceStamp(.flip(a), size: size * 1.25).overlay(alignment: .bottomTrailing) {
+                                FaceStamp(r, store, size: size * 0.5).offset(x: 4, y: 2)
+                            }
+                        } else {
+                            FaceStamp(r, store, size: size).overlay(alignment: .bottomTrailing) {
+                                Text(r.text).font(.system(size: size * 0.46)).offset(x: size * 0.12, y: size * 0.08).shadow(
+                                    color: .black.opacity(0.25), radius: 1, y: 1)
+                            }
+                        }
+                    }.rotationEffect(.degrees([-7, 5, -3, 8, -5][i % 5]))
+                }.accessibilityLabel("\(r.by) reacted, \(r.art == nil ? r.text : "with a sticker")").offset(y: [0, 5, -3, 4, 0][i % 5])
                     .transition(
                         .asymmetric(
                             insertion: .scale(scale: 2.1).combined(with: .opacity), removal: .scale(scale: 0.3).combined(with: .opacity)))
             }
-        }.animation(.spring(duration: 0.42, bounce: 0.45), value: all.map(\.id)).allowsHitTesting(false).accessibilityElement(
-            children: .ignore
-        )
-        .accessibilityLabel(all.map { "\($0.by) \($0.text)" }.joined(separator: ", "))
+        }.animation(.spring(duration: 0.42, bounce: 0.45), value: all.map(\.id))
     }
 }
-/// Sticks your face on a photo.
-struct StickButton: View {
+/// What you can do with a photo, in a row under it: like it, talk about it, send it, say who's in it, or stick something on it.
+struct PapActions: View {
     @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
     let pap: Pap
     var ink = Color.ink
+    /// What the speech bubble does on the post's own page.
+    var talk: (() -> Void)?
     @State private var open = false
+    @State private var sending = false
+    @State private var tagging = false
     var body: some View {
-        let mine = store.mine(on: pap)
-        Button {
-            withAnimation(.spring(duration: 0.35, bounce: 0.35)) { open.toggle() }
-        } label: {
-            Group {
-                if let mine {
-                    Text(mine.text).font(.system(size: 27))
-                } else {
-                    Image(systemName: "face.smiling").font(.system(size: 25, weight: .regular)).foregroundStyle(ink.opacity(0.75))
+        let mine = store.isMine(pap), my = store.mine(on: pap), liked = my?.text == "❤️", n = store.said(on: pap).count
+        HStack(spacing: 2) {
+            if !mine {
+                Button {
+                    withAnimation(.spring(duration: 0.3, bounce: 0.5)) { store.stick("❤️", on: pap) }
+                } label: {
+                    icon(liked ? "heart.fill" : "heart").foregroundStyle(liked ? (ink == .ink ? Color.flashRed : ink) : ink).symbolEffect(
+                        .bounce, value: liked)
+                }.buttonStyle(Pop()).accessibilityLabel(liked ? "Unlike" : "Like")
+            }
+            Button {
+                if let talk { talk() } else { router.go(.pap(pap)) }
+            } label: {
+                HStack(spacing: 0) {
+                    icon("bubble.right");
+                    if n > 0 { Text("\(n)").font(.fig(16)).monospacedDigit().padding(.leading, -5).padding(.trailing, 6) }
                 }
-            }.frame(width: 48, height: 48).contentShape(Rectangle())
-        }.buttonStyle(Pop()).accessibilityLabel(mine == nil ? "React" : "Your reaction, \(mine!.text)")
-            .overlay(alignment: .bottomTrailing) {
-                if open {
-                    EmojiStrip(chosen: mine?.text) { e in
-                        store.stick(e, on: pap); withAnimation(.settle) { open = false }
-                    }.fixedSize().offset(y: -50).transition(.scale(scale: 0.3, anchor: .bottomTrailing).combined(with: .opacity))
-                }
-            }.sensoryFeedback(.impact(weight: .medium), trigger: mine?.text)
+            }.buttonStyle(Pop()).accessibilityLabel(n == 1 ? "1 comment" : "\(n) comments")
+            Button {
+                sending = true
+            } label: {
+                icon("paperplane")
+            }.buttonStyle(Pop()).accessibilityLabel("Send to a friend")
+            if pap.posted, pap.asset == nil {
+                Button {
+                    tagging = true
+                } label: {
+                    icon("person.crop.square.badge.plus", 21)
+                }.buttonStyle(Pop()).accessibilityLabel("Who's in this?")
+            }
+            Spacer(minLength: 0)
+            if !mine {
+                Button {
+                    withAnimation(.spring(duration: 0.35, bounce: 0.35)) { open.toggle() }
+                } label: {
+                    if let a = my?.art?.flip {
+                        FaceStamp(.flip(a), size: 34).frame(width: 46, height: 46)
+                    } else if let my, !liked {
+                        Text(my.text).font(.system(size: 26)).frame(width: 46, height: 46)
+                    } else {
+                        icon("face.smiling")
+                    }
+                }.buttonStyle(Pop()).accessibilityLabel("React with a sticker or emoji")
+            }
+        }.foregroundStyle(ink).padding(.leading, -11).padding(.trailing, -9).overlay(alignment: .bottomTrailing) {
+            if open {
+                EmojiStrip(chosen: my?.text) { m in
+                    switch m {
+                    case .emoji(let e): store.stick(e, on: pap)
+                    case .art(let f): store.stick(f, on: pap)
+                    case .face: if let f = store.data.flip { store.stick(f, on: pap) }
+                    }
+                    withAnimation(.settle) { open = false }
+                }.fixedSize().offset(x: 6, y: -50).transition(.scale(scale: 0.3, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+        }.zIndex(open ? 5 : 1).sensoryFeedback(.impact(weight: .medium), trigger: my?.id)
+            .sheet(isPresented: $sending) {
+                SendSheet { store.say("", to: $0.id, about: pap.id) }
+            }.sheet(isPresented: $tagging) { TagSheet(pap: pap) }
+    }
+    private func icon(_ n: String, _ s: CGFloat = 23) -> some View {
+        Image(systemName: n).font(.system(size: s, weight: .medium)).frame(width: 46, height: 46).contentShape(Rectangle())
+    }
+}
+/// Two taps on a photo: a heart, big, for a moment.
+struct HeartBurst: ViewModifier {
+    @Environment(Store.self) private var store
+    let pap: Pap
+    var tap: () -> Void
+    @State private var beat = 0
+    func body(content: Content) -> some View {
+        content.contentShape(Rectangle()).onTapGesture(count: 2) {
+            guard !store.isMine(pap) else { return }; beat += 1; if store.mine(on: pap)?.text != "❤️" { store.stick("❤️", on: pap) }
+        }.onTapGesture(perform: tap).overlay {
+            Image(systemName: "heart.fill").font(.system(size: 110)).foregroundStyle(Color.flashRed).shadow(
+                color: .black.opacity(0.3), radius: 10
+            )
+            .keyframeAnimator(initialValue: 0.0, trigger: beat) { v, k in
+                v.scaleEffect(0.5 + k * 0.6).rotationEffect(.degrees(-8)).opacity(min(1, k * 1.6))
+            } keyframes: { _ in
+                SpringKeyframe(1.0, duration: 0.35, spring: .bouncy); LinearKeyframe(1.0, duration: 0.25);
+                CubicKeyframe(0.0, duration: 0.22)
+            }.allowsHitTesting(false)
+        }.sensoryFeedback(.impact, trigger: beat)
     }
 }
 
-/// A small paper note with a tail, for what somebody said.
-struct Said: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - 7), cornerRadius: 14)
-        p.move(to: CGPoint(x: r.midX - 7, y: r.maxY - 8)); p.addLine(to: CGPoint(x: r.midX - 1, y: r.maxY));
-        p.addLine(to: CGPoint(x: r.midX + 7, y: r.maxY - 8)); return p
-    }
-}
-/// Everyone you know in a row, moving, each with the last thing they said or did.
-struct Around: View {
-    @Environment(Store.self) private var store
-    @Environment(Router.self) private var router
-    var body: some View {
-        let all = store.moments
-        if !all.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Right now").font(.fig(32)).tracking(-0.9).foregroundStyle(Color.ink).padding(.horizontal, 22)
-                ScrollView(.horizontal) {
-                    HStack(alignment: .bottom, spacing: 16) {
-                        ForEach(Array(all.prefix(20).enumerated()), id: \.element.id) { i, m in person(m, i) }
-                        Button {
-                            router.adder = .init()
-                        } label: {
-                            VStack(spacing: 8) {
-                                Image(systemName: "plus").font(.system(size: 24, weight: .medium)).frame(width: 76, height: 84).overlay(
-                                    Ring().stroke(Color.ink, style: .init(lineWidth: 2, dash: [6, 6])))
-                                Text("Add").font(.fig(15))
-                            }.foregroundStyle(Color.ink)
-                        }.buttonStyle(Pop()).accessibilityLabel("Add a friend")
-                    }.padding(.horizontal, 22).padding(.vertical, 10)
-                }.scrollIndicators(.hidden)
-            }.padding(.top, 30).padding(.bottom, 34)
-        }
-    }
-    private func person(_ m: Moment, _ i: Int) -> some View {
-        Button {
-            switch m.to {
-            case .chat: if let f = m.friend { router.go(.chat(f.id)) }
-            case .post(let p): router.go(.pap(p))
-            }
-        } label: {
-            VStack(spacing: 13) {
-                Text(m.words).font(.fig(14)).lineLimit(2).multilineTextAlignment(.center).foregroundStyle(m.new ? Color.card : .ink)
-                    .padding(
-                        .horizontal, 11
-                    ).padding(.top, 7).padding(.bottom, 14).frame(maxWidth: 122).background(m.new ? Color.flashRed : .card, in: Said())
-                    .shadow(color: .ink.opacity(0.16), radius: 3, y: 2).rotationEffect(.degrees(i % 2 == 0 ? -2 : 2)).fixedSize(
-                        horizontal: false, vertical: true)
-                FaceStamp(m.friend.map(FaceStamp.Who.friend) ?? .name(m.who), size: 78)
-                Text(m.who).font(.fig(15)).foregroundStyle(Color.ink).lineLimit(1)
-            }.frame(minWidth: 84)
-        }.buttonStyle(Pop()).floatIn(Double(i) * 0.05).accessibilityElement(children: .ignore).accessibilityLabel("\(m.who): \(m.words)")
-            .accessibilityAddTraits(.isButton)
-    }
-}
 /// The last couple of things people said, under a photo in the feed.
 struct Chatter: View {
     @Environment(Store.self) private var store
@@ -190,23 +270,23 @@ struct Chatter: View {
     let pap: Pap
     var ink = Color.ink
     var body: some View {
-        let all = store.said(on: pap)
+        let all = store.said(on: pap).filter { $0.re == nil }, n = store.said(on: pap).count
         VStack(alignment: .leading, spacing: 9) {
             ForEach(all.suffix(2)) { r in
                 HStack(alignment: .center, spacing: 9) {
-                    FaceStamp(r, store, size: 28)
+                    WhoButton(id: r.byID, name: r.by) { FaceStamp(r, store, size: 28) }
                     (Text(r.byID == store.identity.id ? "You  " : r.by + "  ").font(.fig(15, .semibold))
                         + Text(r.text).font(.fig(16, .regular))).lineLimit(2)
                 }.transition(.move(edge: .leading).combined(with: .opacity))
             }
             HStack(spacing: 9) {
                 FaceStamp(.me, size: 28)
-                Text(all.count > 2 ? "Say something, or see all \(all.count)" : "Say something").font(.fig(16, .regular)).opacity(0.6)
+                Text(n > 2 ? "Say something, or see all \(n)" : "Say something").font(.fig(16, .regular)).opacity(0.6)
                 Spacer(minLength: 0)
             }
         }.foregroundStyle(ink).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture {
             router.go(.pap(pap))
         }
-        .accessibilityAddTraits(.isButton).padding(.top, 14)
+        .accessibilityAddTraits(.isButton).padding(.top, 6)
     }
 }
