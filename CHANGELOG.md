@@ -2,11 +2,15 @@
 
 ## Unreleased
 
-- One camera button for taking and posting. Swipe up in the camera for your photos.
+- One camera button for taking and posting. Your photos peek out under the camera, and the drawer follows your finger.
+- Haptics of its own for each action: the shutter and winder, sticking and peeling, sending, arriving, developing.
+- "Papped" on Home shrinks into the header as you scroll, and every front photo has the same shade behind it.
+- The welcome screen turns through eighteen photos for ever.
 - Nights: the good photos from each night out, already found. What's on, a year ago, people you might know, and search.
-- Menu icons made of real things: your newest photo, your two closest friends, a paper moon, and you.
+- Flat, plain menu icons in one weight. The only picture is your own face.
 - The menu shrinks and opens the way Apple Music's does.
-- Reply to a comment, react to it, change it or take it back. A heart, an emoji or a sticker on anything.
+- Comments are plain again. Touch one to answer it or stick something on it; hold it to change it or take it back.
+- No like, comment and share row. An empty place on the photo's edge is where yours goes, and two taps slaps your face on it.
 - Right now: a few words or a photo next to your face, for a day.
 - Stickers from a photo, the camera, a drawing, your words or a short film, cut out, round or whole.
 - "Who's in this?" on every photo of yours, and a cover photo you can choose.
