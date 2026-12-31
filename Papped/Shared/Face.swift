@@ -167,7 +167,7 @@ struct PictureEditor: View {
     @State private var trouble: String?
     var body: some View {
         VStack(spacing: 0) {
-            FaceStamp(.me, size: min(230, screen.size.height * 0.27)).rotationEffect(.degrees(-1.5)).overlay {
+            FaceStamp(.me, size: min(220, screen.size.height * 0.24)).rotationEffect(.degrees(-1.5)).overlay {
                 if busy { ProgressView().controlSize(.large) }
             }
             .animation(.settle, value: store.data.flip)
@@ -182,10 +182,9 @@ struct PictureEditor: View {
                     choice("Film a new one", "video")
                 }
                 PhotosPicker(selection: $picked, matching: .images) { choice("Use a photo", "photo") }
-            }.buttonStyle(.plain).padding(.top, 22).disabled(busy)
+            }.buttonStyle(Dips()).padding(.top, 18).disabled(busy)
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).multilineTextAlignment(.center).padding(.top, 14) }
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).frame(maxWidth: .infinity)
-            .feel(.tick, store.data.flip?.back)
             .onChange(of: picked) { _, p in if let p { use(p) } }.fullScreenCover(isPresented: $filming) { FilmScreen() }
     }
     /// Your letter, and the pictures you kept. Tap to wear one, hold to delete it.
@@ -204,7 +203,7 @@ struct PictureEditor: View {
                         withAnimation(.settle) { store.choose(f) }
                     } label: {
                         FaceStamp(.flip(f), size: 58)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(Dips())
                         .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { store.drop(f) } } }
                         .accessibilityLabel("Use this picture")
                 }
@@ -225,7 +224,7 @@ struct PictureEditor: View {
             }.frame(width: 32, height: 38).overlay(Rectangle().stroke(Color.ink.opacity(0.18), lineWidth: 1)).overlay {
                 GreaseRing(on: on, width: 3).padding(-6)
             }.padding(.vertical, 5).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(b.name).accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(Dips()).accessibilityLabel(b.name).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func choice(_ t: String, _ i: String) -> some View {
         HStack(spacing: 8) {
@@ -238,21 +237,23 @@ struct PictureEditor: View {
         busy = true; trouble = nil
         Task { @MainActor in
             defer { busy = false; picked = nil }
-            guard let d = try? await p.loadTransferable(type: Data.self), let u = UIImage(data: d) else {
-                trouble = "That photo didn't open."; return
+            guard let d = try? await p.loadTransferable(type: Data.self),
+                let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value
+            else {
+                trouble = "That photo didn’t open."; return
             }
             if PostScreen.isMade(d) { trouble = "That one was made by AI. Use a real one."; return }
             // The boxes are measured from 0 to 1. Every picture of you has a face in it, and only one.
-            let f = PostScreen.faces(u);
-            guard f.count == 1 else { trouble = f.isEmpty ? "We can't see a face in that one." : "Pick one with just you in it."; return }
+            let f = await Task.detached { PostScreen.faces(u) }.value;
+            guard f.count == 1 else { trouble = f.isEmpty ? "We can’t see a face in that one." : "Pick one with just you in it."; return }
             let r = CGRect(
                 x: f[0].minX * u.size.width, y: f[0].minY * u.size.height, width: f[0].width * u.size.width,
                 height: f[0].height * u.size.height)
             if store.data.portrait != nil, let g = u.cgImage, await store.isMe(g) != true {
-                trouble = "That doesn't look like you. Try one where your face is clearer."; return
+                trouble = "That doesn’t look like you. Try one where your face is clearer."; return
             }
             guard let c = Scissors.crop(u, around: r), let s = await Task.detached(operation: { Scissors.cut([c]) }).value else {
-                trouble = "We couldn't cut you out of that one."; return
+                trouble = "We couldn’t cut you out of that one."; return
             }
             withAnimation(.settle) { store.setFlip(s, count: 1, live: false) }
         }
@@ -276,23 +277,25 @@ struct FaceFlow: View {
         ZStack {
             if show {
                 VStack(spacing: 0) {
-                    Text(missed == nil ? (only ? "It's you." : "Now your\npicture.") : "Hm.").font(.fig(46)).tracking(-1.9).lineSpacing(-8)
-                        .multilineTextAlignment(.center).frame(minHeight: 116, alignment: .bottom).padding(.bottom, only ? 16 : 40)
+                    Text(missed == nil ? (only ? "It’s you." : "Now your\npicture.") : "Hm.").font(.fig(46)).tracking(-1.9).lineHeight(
+                        .multiple(factor: 0.98)
+                    )
+                    .multilineTextAlignment(.center).frame(minHeight: 116, alignment: .bottom).padding(.bottom, only ? 16 : 40)
                     if missed != nil || only {
-                        Text(missed ?? "Checked today. Good for a year.").font(.fig(19, .regular)).multilineTextAlignment(.center)
+                        Text(missed ?? "Checked. You’re done.").font(.fig(19, .regular)).multilineTextAlignment(.center)
                             .foregroundStyle(
                                 Color.soft
                             ).padding(.horizontal, 34)
                     } else {
                         PictureEditor()
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 16)
                     if missed != nil {
                         Button("Try again") {
                             missed = nil; withAnimation { show = false }
                         }.buttonStyle(InkButton()).padding(.horizontal, 22).padding(.bottom, 36)
                     } else {
-                        Button(only ? "Done" : store.data.flip == nil ? "Just my letter for now" : "That's the one", action: done)
+                        Button(only ? "Done" : store.data.flip == nil ? "Just my letter for now" : "That’s the one", action: done)
                             .buttonStyle(
                                 InkButton()
                             ).padding(.horizontal, 22).padding(.bottom, 36)
@@ -307,8 +310,8 @@ struct FaceFlow: View {
                         if store.data.portrait != nil, let g = u.cgImage, case let same = await store.isMe(g), same != true {
                             missed =
                                 same == nil
-                                ? "We couldn't see your face well enough. Try again with more light."
-                                : "That isn't the face this account was made with, so nothing changed."
+                                ? "We couldn’t see your face well enough. Try again with more light."
+                                : "That isn’t the face this account was made with, so nothing changed."
                             withAnimation { show = true }; return
                         }
                         store.setPortrait(u); Task { try? await online.sendPicture(MenuFace.still(store)) }

@@ -4,9 +4,9 @@ import SwiftUI
 /// A small paper note with a tail, for what somebody said.
 struct Said: Shape {
     func path(in r: CGRect) -> Path {
-        var p = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - 7), cornerRadius: 14)
-        p.move(to: CGPoint(x: r.midX - 7, y: r.maxY - 8)); p.addLine(to: CGPoint(x: r.midX - 1, y: r.maxY));
-        p.addLine(to: CGPoint(x: r.midX + 7, y: r.maxY - 8)); return p
+        let note = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - 7), cornerRadius: 14)
+        var p = Path(); p.move(to: CGPoint(x: r.midX - 7, y: r.maxY - 8)); p.addLine(to: CGPoint(x: r.midX - 1, y: r.maxY));
+        p.addLine(to: CGPoint(x: r.midX + 7, y: r.maxY - 8)); p.closeSubpath(); return note.union(p)
     }
 }
 /// "Right now": what you and your friends are up to, in a few words, for a day. Yours is always first.
@@ -69,11 +69,12 @@ struct Around: View {
                         Photo(print: Print(id: photo.uuidString, file: photo)).frame(width: 24, height: 30).clipShape(
                             .rect(cornerRadius: 4))
                     }
-                    Text(t).font(.fig(14)).lineSpacing(-1).lineLimit(3).multilineTextAlignment(photo == nil ? .center : .leading)
+                    Text(t).font(.fig(14)).lineHeight(.multiple(factor: 1.12)).lineLimit(3).multilineTextAlignment(
+                        photo == nil ? .center : .leading)
                 }.foregroundStyle(new ? Color.card : .ink).padding(.horizontal, 11).padding(.top, 8).padding(.bottom, 15).frame(
                     minWidth: 60, maxWidth: 126
                 )
-                .background(new ? Color.flashRed : .card, in: Said()).shadow(color: .ink.opacity(0.16), radius: 3, y: 2).rotationEffect(
+                .background { Said().fill(new ? Color.flashRed : .card).shadow(color: .ink.opacity(0.16), radius: 3, y: 2) }.rotationEffect(
                     .degrees(tilt)
                 ).fixedSize(horizontal: false, vertical: true)
                 FaceStamp(who, size: 84)
@@ -91,6 +92,7 @@ struct NowWriter: View {
     @State private var photo: UIImage?
     @State private var picked: PhotosPickerItem?
     @State private var shooting = false
+    @State private var trouble: String?
     @FocusState private var on: Bool
     var body: some View {
         VStack(spacing: 16) {
@@ -103,7 +105,7 @@ struct NowWriter: View {
             VStack(spacing: 6) {
                 VStack(spacing: 10) {
                     if let photo {
-                        Image(uiImage: photo).resizable().scaledToFill().frame(width: 130, height: 150).clipShape(.rect(cornerRadius: 12))
+                        Image(uiImage: photo).resizable().scaledToFill().frame(width: 130, height: 150).clipShape(.rect(cornerRadius: 4))
                             .overlay(
                                 alignment: .topTrailing
                             ) {
@@ -115,16 +117,16 @@ struct NowWriter: View {
                                     ).background(
                                         .black.opacity(0.6), in: Circle()
                                     ).padding(6)
-                                }.buttonStyle(.plain).accessibilityLabel("Take the photo off")
+                                }.buttonStyle(Dips()).accessibilityLabel("Take the photo off")
                             }
                     }
                     TextField("What are you up to?", text: $text, axis: .vertical).font(.fig(22)).multilineTextAlignment(.center).lineLimit(
                         1...3
                     ).focused($on)
                         .onChange(of: text) { _, t in if t.count > Now.most { text = String(t.prefix(Now.most)) } }
-                }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 22).frame(maxWidth: 290).background(Color.card, in: Said())
-                    .shadow(
-                        color: .ink.opacity(0.18), radius: 5, y: 3)
+                }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 22).frame(maxWidth: 290).background {
+                    Said().fill(Color.card).shadow(color: .ink.opacity(0.18), radius: 5, y: 3)
+                }.rotationEffect(.degrees(-2))
                 FaceStamp(.me, size: 116)
             }
             HStack(spacing: 10) {
@@ -142,7 +144,8 @@ struct NowWriter: View {
                     }.buttonStyle(Pop())
                 }
             }
-            Text("Your friends see this next to your face for a day. They can answer in your chat.").font(.fig(15, .regular))
+            if let trouble { Text(trouble).font(.fig(16)).foregroundStyle(Color.pencil).multilineTextAlignment(.center) }
+            Text("Your friends see this next to your face for a day. They can reply in your chat.").font(.fig(15, .regular))
                 .foregroundStyle(Color.soft)
                 .multilineTextAlignment(.center).padding(.horizontal, 20)
             Spacer(minLength: 0)
@@ -153,9 +156,11 @@ struct NowWriter: View {
             .onChange(of: picked) { _, p in
                 guard let p else { return }; picked = nil
                 Task { @MainActor in
-                    if let d = try? await p.loadTransferable(type: Data.self), !PostScreen.isMade(d), let u = UIImage(data: d) {
-                        withAnimation { photo = u }
+                    guard let d = try? await p.loadTransferable(type: Data.self), let u = UIImage(data: d) else {
+                        trouble = "That photo didn’t open."; Feel.play(.no); return
                     }
+                    if PostScreen.isMade(d) { trouble = "That one was made by AI, so it stays out."; Feel.play(.no); return }
+                    trouble = nil; withAnimation(.quick) { photo = u }; Feel.play(.stick)
                 }
             }
             .fullScreenCover(isPresented: $shooting) {
@@ -183,12 +188,12 @@ struct NowReader: View {
             VStack(spacing: 4) {
                 VStack(spacing: 12) {
                     if let f = now.file {
-                        Photo(print: Print(id: f.uuidString, file: f)).frame(width: 220, height: 264).clipShape(.rect(cornerRadius: 14))
+                        Photo(print: Print(id: f.uuidString, file: f)).frame(width: 220, height: 264).clipShape(.rect(cornerRadius: 4))
                     }
                     if !now.text.isEmpty { Text(now.text).font(.fig(24)).multilineTextAlignment(.center) }
-                }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 26).frame(maxWidth: 300).background(Color.card, in: Said())
-                    .shadow(
-                        color: .ink.opacity(0.18), radius: 5, y: 3)
+                }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 26).frame(maxWidth: 300).background {
+                    Said().fill(Color.card).shadow(color: .ink.opacity(0.18), radius: 5, y: 3)
+                }.rotationEffect(.degrees(-2))
                 Button {
                     dismiss(); router.who(friend.id, friend.name, store)
                 } label: {
@@ -196,7 +201,7 @@ struct NowReader: View {
                         FaceStamp(friend: friend, size: 124); Text(friend.name).font(.fig(22))
                         Text(now.date.spoken).font(.pen(26)).foregroundStyle(Color.soft)
                     }
-                }.buttonStyle(Pop()).accessibilityLabel("\(friend.name)'s profile")
+                }.buttonStyle(Pop()).accessibilityLabel("\(friend.name)’s profile")
             }
             Spacer(minLength: 8)
             if let sent {
@@ -209,11 +214,11 @@ struct NowReader: View {
                                 answer(e)
                             } label: {
                                 Text(e).font(.system(size: 32)).frame(width: 50, height: 46)
-                            }.buttonStyle(Pop())
+                            }.buttonStyle(Pop(by: 1.25))
                         }
                     }
                     HStack(spacing: 8) {
-                        TextField("Answer \(friend.name)", text: $text).font(.fig(17)).padding(.horizontal, 18).frame(height: 48)
+                        TextField("Reply to \(friend.name)", text: $text).font(.fig(17)).padding(.horizontal, 18).frame(height: 48)
                             .background(Color.ink.opacity(0.07), in: Capsule())
                             .submitLabel(.send).onSubmit { answer(text) }
                         Button {

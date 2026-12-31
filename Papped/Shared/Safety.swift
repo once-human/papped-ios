@@ -6,10 +6,10 @@ struct Report: Codable, Hashable, Identifiable {
         case fake, pretend, consent, sexual, hate, threat, minor
         var name: String {
             switch self {
-            case .fake: "It's AI, or not a real photo";
-            case .pretend: "They're pretending to be somebody";
-            case .threat: "It's a threat, or I don't feel safe";
-            case .consent: "I didn't agree to this";
+            case .fake: "It’s AI, or not a real photo";
+            case .pretend: "They’re pretending to be somebody";
+            case .threat: "It’s a threat, or I don’t feel safe";
+            case .consent: "I didn’t agree to this";
             case .sexual: "Nudity or sexual content";
             case .hate: "Bullying or hate";
             case .minor: "It shows someone under 18"
@@ -40,7 +40,7 @@ struct Reporting: ViewModifier {
     @State private var after = false
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("What's wrong with it?", isPresented: $on, titleVisibility: .visible) {
+            .confirmationDialog("What’s wrong with it?", isPresented: $on, titleVisibility: .visible) {
                 ForEach(Report.Reason.allCases, id: \.self) { r in
                     Button(r.name) {
                         store.file(
@@ -51,8 +51,8 @@ struct Reporting: ViewModifier {
             } message: {
                 Text(
                     friend?.id ?? whom == nil
-                        ? "It disappears from your iPhone. \(about) isn't told."
-                        : "It disappears from your iPhone, and a person at Papped looks at it. \(about) isn't told.")
+                        ? "It disappears from your iPhone. \(about) isn’t told."
+                        : "It disappears from your iPhone, and a person at Papped looks at it. \(about) isn’t told.")
             }
             .onChange(of: on) { _, o in if !o, !after { cancel() } }.feel(after, on: .done)
             .alert("Reported", isPresented: $after) {
@@ -65,7 +65,7 @@ struct Reporting: ViewModifier {
             } message: {
                 Text(
                     friend == nil
-                        ? "It's gone from this iPhone." : "Blocking also removes everything they've sent. They can't find you or reach you."
+                        ? "It’s gone from this iPhone." : "Blocking also removes everything they’ve sent. They can’t find you or reach you."
                 )
             }
     }
@@ -75,7 +75,7 @@ struct Reporting: ViewModifier {
 struct RealScreen: View {
     @Environment(\.screen) private var screen
     private let rules: [(String, String)] = [
-        ("One person, one account.", "You text us from your own number, so nobody can open a second account on it or use somebody else's."),
+        ("One person, one account.", "You text us from your own number, so nobody can open a second account on it or use somebody else’s."),
         (
             "A real face.",
             "The face check asks for movements in an order nobody can guess and looks for depth, so holding up a photo or a screen is very hard to get away with."
@@ -90,11 +90,11 @@ struct RealScreen: View {
         ),
         (
             "Numbers that mean something.",
-            "\u{201C}Papped by\u{201D} counts different people who photographed someone, once each, and only when both agreed. There's nothing to buy."
+            "\u{201C}Papped by\u{201D} counts different people who photographed someone, once each, and only when both agreed. There’s nothing to buy."
         ),
         (
             "Taken in Papped.",
-            "Photos from the camera in this app say so. Photos from your gallery are welcome too. They just don't get the mark."
+            "Photos from the camera in this app say so. Photos from your gallery are welcome too. They just don’t get the mark."
         ),
         ("Found a fake?", "Report it from the menu on any post, comment or profile."),
     ]
@@ -102,7 +102,8 @@ struct RealScreen: View {
         Page {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
-                    Text("How we keep\nit real.").font(.fig(54)).tracking(-2.4).lineSpacing(-8).padding(.top, screen.top + 58)
+                    Text("How we keep\nit real.").font(.fig(54)).tracking(-2.4).lineHeight(.multiple(factor: 0.98)).padding(
+                        .top, screen.top + 58)
                     ForEach(rules, id: \.0) { t, s in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(t).font(.fig(28)).tracking(-0.6); Text(s).font(.fig(18, .regular)).foregroundStyle(Color.soft)

@@ -44,7 +44,7 @@ struct EmojiStrip: View {
                     Text(e).font(.system(size: 28)).frame(width: 43, height: 50).background {
                         if chosen == e { Circle().fill(Color.ink.opacity(0.13)) }
                     }
-                }.buttonStyle(Pop())
+                }.buttonStyle(Pop(by: 1.25))
             }
             if face, store.data.flip != nil {
                 Button {
@@ -86,7 +86,7 @@ struct Reactor: View {
                                 pick(.emoji(e))
                             } label: {
                                 Text(e).font(.system(size: 32)).frame(width: 46, height: 46)
-                            }.buttonStyle(Pop())
+                            }.buttonStyle(Pop(by: 1.25))
                         }
                     }.padding(.horizontal, 14)
                     Button("Every other emoji") { any = true }.buttonStyle(InkButton()).padding(22)
@@ -122,16 +122,16 @@ struct Picking: View {
                         maxWidth: .infinity, minHeight: 40
                     ).background { if on == i { Capsule().fill(Color.ink).matchedGeometryEffect(id: "on", in: ns) } }.contentShape(
                         Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(on == i ? .isSelected : [])
+                }.buttonStyle(Dips()).accessibilityAddTraits(on == i ? .isSelected : [])
             }
         }.padding(4).background(Color.ink.opacity(0.07), in: Capsule()).feel(.tick, on)
     }
 }
-/// Squashes under your thumb and springs back.
+/// Gives a little under your thumb and comes back. Emoji do the opposite, and jump up to meet it.
 struct Pop: ButtonStyle {
-    var by = 1.2
+    var by = 0.95
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.scaleEffect(c.isPressed ? by : 1).animation(.spring(duration: 0.28, bounce: 0.6), value: c.isPressed).feel(
+        c.label.scaleEffect(c.isPressed ? by : 1).animation(.spring(duration: 0.24, bounce: by > 1 ? 0.5 : 0.25), value: c.isPressed).feel(
             c.isPressed, on: .press)
     }
 }
@@ -146,6 +146,10 @@ struct StuckOn: View {
     var size: CGFloat = 46
     /// How far in the row along the edge starts, and how far past the bottom of the photo it hangs.
     var lead: CGFloat = 14, drop: CGFloat = 20
+    /// Whether to say what the waiting one is for. Once a page is enough.
+    var hint = false
+    /// The one you just let go of, which is already on its way down.
+    @State private var falling = false
     @State private var open = false
     @State private var lifted: Lifted?
     @State private var rubbed = CGPoint.zero
@@ -158,7 +162,9 @@ struct StuckOn: View {
                     if let s = r.spot {
                         stamp(r, g.size).rotationEffect(.degrees(Double((s.x + s.y) % 23) - 11)).position(
                             x: g.size.width * Double(s.x) / 1000, y: g.size.height * Double(s.y) / 1000
-                        ).transition(.scale(scale: 1.7).combined(with: .opacity))
+                        ).transition(
+                            r.byID == store.identity.id
+                                ? (falling ? .scale(scale: 1.35) : .identity) : .scale(scale: 1.7).combined(with: .opacity))
                     }
                 }
                 HStack(spacing: size * 0.04) {
@@ -233,7 +239,7 @@ struct StuckOn: View {
             }.highPriorityGesture(carry(.emoji(e), g, nil)).accessibilityElement().accessibilityAddTraits(.isButton).accessibilityLabel(
                 "Stick something on this")
             // Said until you've done it once.
-            if store.data.stuckOnce != true, !open, lifted == nil {
+            if hint, store.data.stuckOnce != true, !open, lifted == nil {
                 Text("drag me on").font(.pen(27)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.8), radius: 3).offset(
                     y: -size * 0.42
                 ).fixedSize()
@@ -257,7 +263,9 @@ struct StuckOn: View {
             guard CGRect(origin: .zero, size: g).insetBy(dx: -12, dy: -12).contains(l.at) else {
                 Feel.play(.shut); withAnimation(.spring(duration: 0.35, bounce: 0.3)) { lifted = nil }; return
             }
-            let s = Remark.Spot(l.at.x / max(1, g.width), l.at.y / max(1, g.height)); Feel.play(.drop); store.data.stuckOnce = true
+            let s = Remark.Spot(l.at.x / max(1, g.width), l.at.y / max(1, g.height)); Feel.play(.drop); store.data.stuckOnce = true;
+            falling = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { falling = false }
             withAnimation(.spring(duration: 0.32, bounce: 0.4)) {
                 if let r { store.move(r, on: pap, to: s) } else if case .emoji(let e) = m { store.stick(e, on: pap, spot: s) }; lifted = nil
             }
@@ -277,6 +285,7 @@ struct StuckOn: View {
 /// Two taps anywhere on a photo slaps your face on it, right there, with whatever you reach for most.
 struct Slap: ViewModifier {
     @Environment(Store.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var calm
     let pap: Pap
     var tap: () -> Void
     @State private var beat = 0
@@ -291,15 +300,20 @@ struct Slap: ViewModifier {
             size = $0
         }.onTapGesture(count: 2) { p in
             guard !store.isMine(pap) else { Feel.play(.no); return }
-            at = p; mark = store.quickMarks.first ?? "🔥"; beat += 1; Feel.play(.drop)
+            at = p; mark = store.quickMarks.first ?? "🔥"; beat += 1
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(330)); store.stick(mark, on: pap, spot: .init(p.x / size.width, p.y / size.height))
+                // Felt when it lands, not when it's thrown.
+                try? await Task.sleep(for: .milliseconds(calm ? 0 : 170)); Feel.play(.drop)
+                try? await Task.sleep(for: .milliseconds(calm ? 0 : 160));
+                store.stick(mark, on: pap, spot: .init(p.x / size.width, p.y / size.height))
                 store.data.stuckOnce = true
             }
-        }.onTapGesture { tap() }.overlay {
+        }.onTapGesture {
+            Feel.play(.press); tap()
+        }.overlay {
             FaceStamp(.me, size: 96).overlay(alignment: .bottomTrailing) { Text(mark).font(.system(size: 44)).offset(x: 13, y: 8) }
                 .keyframeAnimator(initialValue: Land(), trigger: beat) { v, k in
-                    v.scaleEffect(k.size).rotationEffect(.degrees(k.turn)).opacity(k.seen).shadow(
+                    v.scaleEffect(k.size).rotationEffect(.degrees(k.turn)).opacity(calm ? 0 : k.seen).shadow(
                         color: .black.opacity(0.35), radius: 4 + max(0, k.size - 1) * 26, y: 3 + max(0, k.size - 1) * 30)
                 } keyframes: { _ in
                     // Thrown from in front of the photo. It lands, and shrinks into the one that stays.
@@ -339,11 +353,11 @@ struct Chatter: View {
             }
             HStack(spacing: 9) {
                 FaceStamp(.me, size: 28)
-                Text(n > 2 ? "Say something, or see all \(n)" : "Say something").font(.fig(16, .regular)).opacity(0.6)
+                Text(n > 2 ? "Say something, or see all \(n)" : "Say something").font(.fig(16, .regular)).opacity(ink == .ink ? 0.7 : 0.9)
                 Spacer(minLength: 0)
             }
-        }.foregroundStyle(ink).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture {
-            router.go(.pap(pap))
+        }.foregroundStyle(ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle()).onTapGesture {
+            Feel.play(.press); router.go(.pap(pap))
         }
         .accessibilityAddTraits(.isButton).padding(.top, 6)
     }

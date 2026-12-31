@@ -9,11 +9,11 @@ final class Reel: Sendable {
         self.sheet = sheet; self.count = count
         let t = Flip.turns(Self.moved(sheet, count)); path = Flip.path(from: t.0, to: t.1)
     }
-    /// Where a frame is on the sheet, from 0 to 1. Half a dot in from the edge, so its neighbours don't show.
+    /// Where a frame is on the sheet, from 0 to 1. A dot or two in from the edge, so its neighbours don't show.
     func at(_ i: Int) -> CGRect {
         let x = Flip.across(count), y = Flip.rows(count), w = 1 / Double(x), h = 1 / Double(y)
         return CGRect(x: Double(i % x) * w, y: Double(i / x) * h, width: w, height: h).insetBy(
-            dx: 0.5 / Double(sheet.width), dy: 0.5 / Double(sheet.height))
+            dx: 1.5 / Double(sheet.width), dy: 2 / Double(sheet.height))
     }
     var first: CGImage? {
         let i = path.first ?? 0, w = sheet.width / Flip.across(count), h = sheet.height / Flip.rows(count)
@@ -83,11 +83,14 @@ enum Grain {
     private static let cache: NSCache<NSString, Reel> = {
         let c = NSCache<NSString, Reel>(); c.totalCostLimit = 120_000_000; return c
     }()
-    private static func grainy(_ f: Flip) -> Bool { f.sticker != true }
+    /// Off. On a small face it looked like dirt.
+    private static func grainy(_ f: Flip) -> Bool { false }
     private static func key(_ f: Flip, _ k: Double) -> NSString? { f.file.map { "\($0) \(k) \(grainy(f))" as NSString } }
     /// How much of the sheet's size a picture this wide needs, in steps where every frame is a whole number of dots.
     static func scale(_ width: CGFloat) -> Double { width <= 46 ? 0.4 : width <= 72 ? 0.6 : width <= 104 ? 0.8 : 1 }
     static func ready(_ f: Flip, _ k: Double) -> Reel? { key(f, k).flatMap(cache.object) }
+    /// Any size that's already there. A soft face beats a hole in the page.
+    static func any(_ f: Flip) -> Reel? { [1, 0.8, 0.6, 0.4].lazy.compactMap { ready(f, $0) }.first }
     nonisolated private static func make(_ d: Data, _ n: Int, _ k: Double, _ grain: Bool) -> Reel? {
         Flip.sheet(d, count: n, scale: k).map { Reel(grain ? Grain.on($0) ?? $0 : $0, count: n) }
     }
@@ -115,7 +118,7 @@ struct FlipView: View {
     @State private var reel: Reel?
     private struct Key: Hashable { let f: UUID?, k: Double }
     var body: some View {
-        let k = Reels.scale(width), r = still ? Reels.now(flip, k, store) : Reels.ready(flip, k) ?? reel
+        let k = Reels.scale(width), r = still ? Reels.now(flip, k, store) : Reels.ready(flip, k) ?? reel ?? Reels.any(flip)
         Group {
             if still, let i = r?.first {
                 Image(decorative: i, scale: 1).resizable().interpolation(.high)

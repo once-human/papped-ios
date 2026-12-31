@@ -27,7 +27,7 @@ struct StickerDrawer: View {
                 ForEach(store.stickers, id: \.self) { f in cell(f, "Your sticker") }
             }.padding(.horizontal, 14).padding(.vertical, 8)
             if store.stickers.isEmpty {
-                Text("Your dog. Your shoes. Kabir's face when he lost.").font(.pen(28)).foregroundStyle(Color.soft).padding(.horizontal, 16)
+                Text("Your dog. Your shoes. Kabir’s face when he lost.").font(.pen(28)).foregroundStyle(Color.soft).padding(.horizontal, 16)
                     .frame(
                         maxWidth: .infinity, alignment: .leading)
             }
@@ -112,7 +112,7 @@ struct StickerMaker: View {
                                 .frame(width: 28, height: 28).shadow(
                                     color: .ink.opacity(0.25), radius: 1.5, y: 1
                                 ).overlay { GreaseRing(on: edge == c, width: 3).padding(-6) }.padding(4)
-                        }.buttonStyle(.plain).accessibilityLabel(c == nil ? "No edge" : "Edge colour")
+                        }.buttonStyle(Dips()).accessibilityLabel(c == nil ? "No edge" : "Edge colour")
                     }
                 }.padding(.horizontal, 22)
             }
@@ -129,7 +129,7 @@ struct StickerMaker: View {
                                 Circle().fill(c.color).frame(width: 24, height: 24).overlay {
                                     GreaseRing(on: ink == c, width: 2.5).padding(-5)
                                 }.padding(8).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel(c.rawValue)
+                            }.buttonStyle(Dips()).accessibilityLabel(c.rawValue)
                         }
                     }.padding(.leading, -8)
                 }
@@ -159,7 +159,7 @@ struct StickerMaker: View {
             guard let p else { return }; picked = nil
             Task { @MainActor in
                 guard let d = try? await p.loadTransferable(type: Data.self), let u = UIImage(data: d) else {
-                    trouble = "That one didn't open."; return
+                    trouble = "That one didn’t open."; return
                 }
                 if PostScreen.isMade(d) { trouble = "That one was made by AI, so it stays out."; return }; start(u)
             }
@@ -253,7 +253,7 @@ struct StickerMaker: View {
             guard let d = g == nil ? Scissors.written(t, ink.color) : Scissors.finish(g!, t, ink.color),
                 let f = withAnimation(.settle, { store.addSticker(d) })
             else {
-                trouble = "That didn't work. Try another one."; return
+                trouble = "That didn’t work. Try another one."; return
             }
             made(f); dismiss()
         }
