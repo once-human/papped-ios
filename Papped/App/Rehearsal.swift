@@ -77,6 +77,43 @@
             check("Kabir sees that she likes it", kabir.pap(k.id).map { kabir.stuck(on: $0).map(\.by) } == ["Aisha"])
             aisha.stick("❤️", on: post); hand(aisha, kabir); check("and sees it go", kabir.data.remarks?.isEmpty != false)
 
+            // Reactions put somewhere on the photo.
+            aisha.stick("🔥", on: post, spot: .init(0.25, 0.8)); hand(aisha, kabir)
+            let put = kabir.pap(k.id).flatMap { kabir.stuck(on: $0).first }
+            check("a reaction lands where she put it", put?.spot == .init(0.25, 0.8) && put?.byID == A)
+            if let r = aisha.mine(on: post) { aisha.move(r, on: post, to: .init(0.6, 0.1)) }; hand(aisha, kabir)
+            check("dragging it moves it, and leaves one", kabir.pap(k.id).map { kabir.stuck(on: $0).map(\.spot) } == [.init(0.6, 0.1)])
+            aisha.stick("🔥", on: post, spot: .init(0.5, 0.5)); hand(aisha, kabir)
+            check("putting the same one somewhere else isn't taking it back", kabir.pap(k.id).map { kabir.stuck(on: $0).count } == 1)
+            if let r = aisha.mine(on: post) { aisha.unsay(r) }; hand(aisha, kabir)
+            check("touching your own takes it off, on both phones", aisha.mine(on: post) == nil && kabir.data.remarks?.isEmpty != false)
+            var off = Remark.Spot(0.5, 0.5); off.x = 4000; check("a place outside the photo isn't one", !off.ok)
+
+            // The photo from the face check stays where it was taken.
+            aisha.setPortrait(u); hand(aisha, kabir)
+            check("nobody gets the face check photo", aisha.data.portrait != nil && kabir.friends.allSatisfy { $0.portrait == nil })
+            check("friends still see that it was done", kabir.friends.first { $0.id == A }?.faced != nil)
+
+            // Filming, with the clock the camera uses.
+            func film(_ most: Int = 40, seen: (Double) -> Bool) -> (FilmClock, [Int], Bool) {
+                var c = FilmClock(100, most: most), counts: [Int] = [], t = 100.0
+                while t < 112 {
+                    t += 1 / 60.0
+                    switch c.see(t, face: seen(t - 100)) {
+                    case .lost: return (c, counts, true)
+                    case .count(let n): if counts.last != n { counts.append(n) }
+                    case .grab: c.took(t, face: seen(t - 100)); if c.worked != nil { return (c, counts, false) }
+                    case .wait: break
+                    }
+                }
+                return (c, counts, false)
+            }
+            let whole = film { _ in true }, blink = film { $0 < 1 || $0 > 2 }, gone = film { $0 < 0.5 }, hidden = film { $0 < 3.6 }
+            check("three, two, one, and it films to the end", whole.1 == [3, 2, 1] && whole.0.worked == true && !whole.2)
+            check("losing your face for a second doesn't start it again", blink.0.worked == true && !blink.2)
+            check("walking off does", gone.2)
+            check("hiding behind your hand while it films is fine", hidden.0.worked == true)
+
             // Articles.
             riya.addToDraft([s.id]); riya.draft.headline = "Test"; let a = riya.publish(); hand(riya, kabir)
             check(
