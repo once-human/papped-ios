@@ -23,7 +23,7 @@ struct Comments: View {
                         Button {
                             withAnimation(.settle) { _ = open.insert(t.top.id) }
                         } label: {
-                            Text("See \(n - some.count) more answers").font(.fig(15)).foregroundStyle(Color.soft)
+                            Text("See \(n - some.count) more replies").font(.fig(15)).foregroundStyle(Color.soft)
                         }.buttonStyle(.plain).padding(.leading, 52)
                     }
                     ForEach(some) { line($0, root: t.top, 30).padding(.leading, 52) }
@@ -53,6 +53,7 @@ private struct CommentLine: View {
     let size: CGFloat
     var answer: () -> Void, edit: () -> Void, report: () -> Void
     @State private var strip = false
+    @State private var sure = false
     var body: some View {
         let own = r.byID == store.identity.id, on = store.stuck(to: r, on: pap), my = on.last { $0.byID == store.identity.id }
         HStack(alignment: .top, spacing: 12) {
@@ -77,21 +78,26 @@ private struct CommentLine: View {
                             }
                             withAnimation(.settle) { strip = false }
                         }
-                        Button("Answer") {
+                        Button("Reply") {
                             withAnimation(.settle) { strip = false }; answer()
                         }.font(.fig(16)).foregroundStyle(Color.ink).buttonStyle(Pop()).padding(.leading, 10).frame(minHeight: 36)
                     }.padding(.top, 6).transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.35, bounce: 0.3)) { strip.toggle() } }.contextMenu {
-            Button("Answer", systemImage: "arrowshape.turn.up.left", action: answer)
+            Button("Reply", systemImage: "arrowshape.turn.up.left", action: answer)
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.text }
             if own { Button("Change the words", systemImage: "pencil", action: edit) }
             if !own { Button("Report", systemImage: "flag", action: report) }
             if own || store.isMine(pap) {
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    Feel.play(.gone); withAnimation(.settle) { store.unsay(r) }
-                }
+                Button("Delete", systemImage: "trash", role: .destructive) { sure = true }
+            }
+            Button("React", systemImage: "face.smiling") { withAnimation(.quick) { strip = true } }
+        }.confirmationDialog(
+            own ? "Delete what you said?" : "Delete what \(r.by) said? It goes for everyone.", isPresented: $sure, titleVisibility: .visible
+        ) {
+            Button("Delete it", role: .destructive) {
+                Feel.play(.gone); withAnimation(.settle) { store.unsay(r) }
             }
         }.accessibilityElement(children: .contain).feel(strip, on: .press, off: .tick).feel(my != nil, on: .stick, off: .peel)
     }
@@ -109,8 +115,8 @@ private struct CommentLine: View {
                 } label: {
                     HStack(spacing: 3) {
                         if let a = s.art?.flip { FaceStamp(.flip(a), size: 28) } else { Text(s.text).font(.system(size: 16)) }
-                        if own { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.soft) }
-                    }.padding(.horizontal, 8).frame(minHeight: 28).background(own ? Color.envelope : Color.card, in: Capsule()).shadow(
+                        if own { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.soft) }
+                    }.padding(.horizontal, 10).frame(minHeight: 34).background(own ? Color.envelope : Color.card, in: Capsule()).shadow(
                         color: .ink.opacity(0.15), radius: 1.5, y: 1)
                 }.buttonStyle(Pop()).accessibilityLabel(own ? "Take back your \(s.text)" : "\(s.by) \(s.text)")
             }

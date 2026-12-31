@@ -55,6 +55,7 @@ struct PapScreen: View {
                 .padding(.top, -22).ignoresSafeArea().allowsHitTesting(false)
             }
         }
+        .onAppear { store.sawPap(first.id) }
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if pap.asset == nil { ToolbarItem(placement: .topBarTrailing) { menu } }
@@ -71,11 +72,13 @@ struct PapScreen: View {
         .alert("Change the words", isPresented: $editing) {
             TextField("Say something", text: $words); Button("Save") { store.edit(pap, text: words) }; Button("Cancel", role: .cancel) {}
         }
-        .modifier(Reporting(on: $reporting, friend: friend, about: pap.who, ref: pap.id.uuidString, words: pap.text) { gone() })
+        .modifier(
+            Reporting(on: $reporting, friend: friend, about: pap.who, ref: pap.id.uuidString, words: pap.text, kind: "post") { gone() }
+        )
         .modifier(
             Reporting(
                 on: $flagging, friend: store.friends.first { $0.id == reported?.byID }, about: reported?.by ?? "", ref: "",
-                words: reported?.text
+                words: reported?.text, kind: "comment", whom: reported?.byID
             ) {
                 if let r = reported { withAnimation { store.unsay(r) } }; reported = nil
             })
@@ -185,8 +188,17 @@ struct PapScreen: View {
             }
             if let a = store.asks.first(where: { $0.pap == pap.id }) {
                 HStack(spacing: 18) {
-                    Text("Is this you?").font(.fig(20)); Spacer(); Button("Yes") { withAnimation { store.answer(a, .yes) } };
-                    Button("No") { withAnimation { store.answer(a, .no) } }
+                    Text("Is this you?").font(.fig(20)); Spacer();
+                    Button {
+                        withAnimation { store.answer(a, .yes) }
+                    } label: {
+                        Text("Yes").frame(minWidth: 44, minHeight: 44)
+                    };
+                    Button {
+                        withAnimation { store.answer(a, .no) }
+                    } label: {
+                        Text("No").frame(minWidth: 44, minHeight: 44)
+                    }
                 }.font(.fig(18)).padding(16).background { Stock(.envelope) }
             }
             if pap.taken == true { TakenMark() }
@@ -215,7 +227,7 @@ struct PapScreen: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(
                             speaking.edit != nil
-                                ? "Changing your words" : r.byID == store.identity.id ? "Answering yourself" : "Answering \(r.by)"
+                                ? "Changing your words" : r.byID == store.identity.id ? "Replying to yourself" : "Replying to \(r.by)"
                         ).font(
                             .fig(14)
                         ).foregroundStyle(Color.pencil)
