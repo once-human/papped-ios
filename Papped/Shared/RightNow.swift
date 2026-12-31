@@ -99,12 +99,13 @@ struct Around: View {
 
 /// A place for a photo that isn't here yet.
 struct Slot: View {
-    var width: CGFloat = 92, height: CGFloat = 114
+    var width: CGFloat = 92, height: CGFloat = 114, plus = true
     var body: some View {
         RoundedRectangle(cornerRadius: 4).stroke(Color.ink.opacity(0.55), style: .init(lineWidth: 1.6, dash: [6, 5])).frame(
             width: width, height: height
-        ).overlay { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.ink) }.contentShape(
-            Rectangle())
+        ).overlay { if plus { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.ink) } }
+            .contentShape(
+                Rectangle())
     }
 }
 /// Writing yours.

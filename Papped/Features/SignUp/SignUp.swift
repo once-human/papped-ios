@@ -15,6 +15,8 @@ struct SignUp: View {
     /// The face check is over and their picture is on screen.
     @State private var pictured = false
     @State private var step = Step.welcome
+    @State private var sway = Sway()
+    @Environment(\.accessibilityReduceMotion) private var calm
     @State private var name = ""
     @State private var username = ""
     @State private var adult = false
@@ -130,7 +132,7 @@ struct SignUp: View {
                     Capsule().fill(Color.paper).frame(width: 54, height: 9).offset(y: -24)
                 }.frame(height: 74)
                 VStack(alignment: .leading, spacing: 14) {
-                    field("Name", "write it here", $name, .name)
+                    field("Name", "write it here", $name, .name).padding(.trailing, 92).overlay(alignment: .bottomTrailing) { letter }
                         .textInputAutocapitalization(.words).textContentType(.givenName).submitLabel(.next).onSubmit { focus = .username }
                         .onChange(of: name) { _, v in if v.count > 24 { name = String(v.prefix(24)) } }
                     field("Username", "how friends find you", $username, .username)
@@ -141,8 +143,11 @@ struct SignUp: View {
                     Text(usernameNote).font(.fig(15, .regular)).foregroundStyle(free == false ? Color.pencil : Color.soft).frame(
                         minHeight: 20)
                 }.padding(18)
-            }.background { Stock(.card) }.clipShape(RoundedRectangle(cornerRadius: 10)).shadow(color: .ink.opacity(0.28), radius: 14, y: 9)
-                .rotationEffect(.degrees(-1.2))
+            }.background { Stock(.card) }.overlay { sheen }.clipShape(RoundedRectangle(cornerRadius: 10)).shadow(
+                color: .ink.opacity(0.28), radius: 14, x: calm ? 0 : -sway.x * 9, y: 9
+            ).rotation3DEffect(.degrees(calm ? 0 : sway.x * 9), axis: (0, 1, 0), perspective: 0.5).rotation3DEffect(
+                .degrees(calm ? 0 : -sway.y * 7), axis: (1, 0, 0), perspective: 0.5
+            ).rotationEffect(.degrees(-1.2)).onAppear { if !calm { sway.start() } }.onDisappear { sway.stop() }
             Button {
                 withAnimation(.easeInOut(duration: 0.25)) { adult.toggle() }
             } label: {
@@ -155,6 +160,28 @@ struct SignUp: View {
             }.buttonStyle(Dips()).padding(.top, 20).accessibilityAddTraits(adult ? .isSelected : [])
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }.foregroundStyle(Color.ink).padding(.horizontal, 24).padding(.top, screen.top + 58).expose(0.1)
+    }
+    /// Your first letter, stuck on the moment you write it. A photo goes there later.
+    @ViewBuilder private var letter: some View {
+        let n = name.trimmed
+        ZStack {
+            Slot(width: 62, height: 74, plus: false).opacity(n.isEmpty ? 1 : 0)
+            if !n.isEmpty {
+                FaceStamp(.letter(n), size: 78).rotationEffect(.degrees(4)).transition(.scale(scale: 1.9).combined(with: .opacity))
+            }
+        }.frame(width: 78, height: 94).animation(.spring(duration: 0.32, bounce: 0.35), value: n.isEmpty).feel(
+            !n.isEmpty, on: .stick, off: .peel
+        )
+        .accessibilityHidden(true)
+    }
+    /// Plastic. The light slides over it as you tilt the phone.
+    private var sheen: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(0), location: 0), .init(color: .white.opacity(0.34), location: 0.46),
+                .init(color: .white.opacity(0.1), location: 0.56), .init(color: .white.opacity(0), location: 1),
+            ], startPoint: .init(x: -0.5 + sway.x * 0.9, y: 0), endPoint: .init(x: 0.7 + sway.x * 0.9, y: 0.7)
+        ).blendMode(.softLight).opacity(calm ? 0 : 1).allowsHitTesting(false)
     }
     private func field(_ t: String, _ hint: String, _ v: Binding<String>, _ f: Field) -> some View {
         VStack(alignment: .leading, spacing: 0) {
