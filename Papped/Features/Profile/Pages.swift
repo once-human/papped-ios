@@ -15,7 +15,7 @@ struct SheetScreen: View {
                     Text(title.isEmpty ? "Contact sheet" : title).font(.fig(44)).tracking(-1.4).padding(.top, screen.top + 58).padding(
                         .horizontal, 20
                     ).expose()
-                    Text("drag the loupe, tap a frame").font(.pen(30)).foregroundStyle(Color.pencil).padding(.horizontal, 20).padding(
+                    Text("drag the glass, tap a photo").font(.pen(30)).foregroundStyle(Color.pencil).padding(.horizontal, 20).padding(
                         .vertical, 12
                     ).expose(0.15)
                     ContactSheet(prints: p, width: screen.size.width) { router.go(.photo($0)) }.expose(0.1)
@@ -36,8 +36,9 @@ struct PhotoScreen: View {
     let print: Print
     @State private var flipped = false
     @State private var tilt = CGSize.zero
-    @State private var share: Image?
     @State private var asking = false
+    @State private var drag = Feel.Drag()
+    @Environment(\.accessibilityReduceMotion) private var calm
     @State private var reporting = false
     @State private var note = ""
     /// The front of your profile has to have a face in it.
@@ -49,13 +50,14 @@ struct PhotoScreen: View {
         Page {
             ZStack {
                 Stock(.paper)
-                ZStack {
+                Turned(angle: flipped ? 180 : 0) {
                     PrintCard(print: print, height: h, pen: 36).overlay {
                         LinearGradient(
                             colors: [.clear, .white.opacity(0.32), .clear], startPoint: .init(x: -0.4 + tilt.width / 220, y: 0),
                             endPoint: .init(x: 0.7 + tilt.width / 220, y: 1)
                         ).opacity(min(1, abs(tilt.width) / 60)).allowsHitTesting(false)
-                    }.opacity(flipped ? 0 : 1)
+                    }
+                } back: {
                     VStack(alignment: .leading, spacing: 22) {
                         if print.shot != nil {
                             TextField(
@@ -71,16 +73,19 @@ struct PhotoScreen: View {
                     .padding(30).frame(maxWidth: .infinity, alignment: .leading).frame(height: h + 73).background(
                         Color(red: 0.925, green: 0.898, blue: 0.839)
                     ).shadow(color: .ink.opacity(0.25), radius: 12, y: 8)
-                    .rotation3DEffect(.degrees(180), axis: (0, 1, 0)).opacity(flipped ? 1 : 0).allowsHitTesting(flipped)
                 }
-                .frame(width: w).rotation3DEffect(.degrees(flipped ? 180 : 0), axis: (0, 1, 0), perspective: 0.45)
+                .frame(width: w)
                 .rotation3DEffect(.degrees(tilt.width / 14), axis: (0, 1, 0), perspective: 0.5).rotation3DEffect(
                     .degrees(-tilt.height / 18), axis: (1, 0, 0), perspective: 0.5
                 )
                 .gesture(
                     DragGesture().onChanged {
                         tilt = CGSize(width: max(-150, min(150, $0.translation.width)), height: max(-150, min(150, $0.translation.height)))
-                    }.onEnded { _ in withAnimation(.settle) { tilt = .zero } }
+                        drag.move(min(0.45, abs($0.velocity.width) / 2200), rough: 0.25)
+                    }.onEnded {
+                        // Pushed hard enough sideways, it goes over.
+                        drag.stop(); if abs($0.predictedEndTranslation.width) > 320 { flip() }; withAnimation(.settle) { tilt = .zero }
+                    }
                 )
                 .onTapGesture(perform: flip).foregroundStyle(Color.ink).offset(y: writing ? -90 : 0).animation(.settle, value: writing)
             }.frame(width: screen.size.width, height: screen.size.height).physical()
@@ -91,12 +96,10 @@ struct PhotoScreen: View {
             ToolbarItem(placement: .topBarTrailing) { Button(flipped ? "See the photo" : "Read the back", action: flip) }
             if print.shot != nil {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                if let share {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        ShareLink(item: share, preview: SharePreview(print.caption, image: share)) {
-                            Image(systemName: "square.and.arrow.up")
-                        }.accessibilityLabel("Send it")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: Later(name: "\(print.caption).jpg", make: poster), preview: SharePreview(print.caption)) {
+                        Image(systemName: "square.and.arrow.up")
+                    }.accessibilityLabel("Send it")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -132,18 +135,34 @@ struct PhotoScreen: View {
         }
         .onAppear { note = store.data.shots.first { $0.id == print.shot?.id }?.note ?? "" }
         .onChange(of: note) { _, t in if let s = print.shot { store.note(s.id, t) } }
-        .task {
-            guard print.shot != nil else { return }
-            try? await Task.sleep(for: .milliseconds(600))
-            let r = ImageRenderer(
-                content: PrintCard(print: print, height: 445, pen: 34).frame(width: 370).padding(26).background { Stock(.paper) }
-                    .environment(\.still, true).environment(store));
-            r.scale = 3
-            if let i = r.uiImage { withAnimation(.easeInOut) { share = Image(uiImage: i) } }
-        }
+    }
+    private func poster() -> URL? {
+        Darkcloth.file(
+            PrintCard(print: print, height: 445, pen: 34).frame(width: 370).padding(26).background { Stock(.paper) }, print.caption,
+            store: store,
+            screen: screen)
     }
     private func flip() {
-        writing = false; Feel.play(.flip); withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.8)) { flipped.toggle() }
+        writing = false; Feel.play(.flip); withAnimation(calm ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.7)) { flipped.toggle() }
+    }
+}
+
+/// A front and a back. You only ever see one of them: they swap at the exact moment the print is edge on.
+struct Turned<A: View, B: View>: View, Animatable {
+    var angle: Double
+    @ViewBuilder var front: A
+    @ViewBuilder var back: B
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+    var body: some View {
+        let over = angle >= 90, edge = sin(angle * .pi / 180)
+        ZStack {
+            front.opacity(over ? 0 : 1).allowsHitTesting(!over).accessibilityHidden(over)
+            back.rotation3DEffect(.degrees(180), axis: (0, 1, 0)).opacity(over ? 1 : 0).allowsHitTesting(over).accessibilityHidden(!over)
+        }.rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.45).scaleEffect(1 - 0.07 * edge).rotationEffect(
+            .degrees(1.6 * edge))
     }
 }
 
@@ -185,13 +204,12 @@ struct ProfileCover: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(line).font(.fig(44)).tracking(-1.6).lineSpacing(-6);
+                        Text(line).font(.fig(44)).tracking(-1.6).lineHeight(.multiple(factor: 0.98));
                         Text(sub).font(.fig(17)).lineLimit(1).minimumScaleFactor(0.7)
                         if let flip {
                             Text(
                                 flip.live
-                                    ? "Filmed live"
-                                        + (faced.map { ", " + $0.formatted(.dateTime.month(.abbreviated).year(.twoDigits)) } ?? "")
+                                    ? "Filmed live" + (faced.map { ". Face checked " + $0.formatted(.dateTime.month(.wide).year()) } ?? "")
                                     : "From a photo"
                             ).font(.pen(24))
                         }
@@ -209,7 +227,10 @@ struct ProfileCover: View {
                                             x: 6, y: 12)
                                 }
                             }.rotationEffect(.degrees(2))
-                        }.buttonStyle(Pop()).allowsHitTesting(edit != nil).accessibilityLabel("Edit your picture")
+                        }.buttonStyle(Pop()).allowsHitTesting(edit != nil).accessibilityLabel(
+                            edit != nil ? "Edit your picture" : "Their picture"
+                        ).accessibilityRemoveTraits(
+                            edit == nil ? .isButton : [])
                     }
                 }
                 if let papped, let caught {
@@ -263,14 +284,14 @@ struct Prints: View {
                         router.go(.photo(p))
                     } label: {
                         PrintCard(print: p, height: 176, pen: 26).rotationEffect(.degrees(i % 2 == 0 ? -1.3 : 1.2))
-                    }.buttonStyle(.plain).zoomFrom(p.id).transition(.opacity)
+                    }.buttonStyle(Dips()).zoomFrom(p.id).transition(.opacity)
                 }
             }.padding(.horizontal, 20)
         }
     }
     private func tab(_ t: String, _ v: Bool) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.4)) { second = v }
+            guard second != v else { return }; Feel.play(.tick); withAnimation(.snappy(duration: 0.28)) { second = v }
         } label: {
             Text(t).font(.fig(32)).tracking(-0.7).foregroundStyle(second == v ? Color.ink : Color.soft).padding(.bottom, 10).overlay(
                 alignment: .bottom
@@ -278,7 +299,7 @@ struct Prints: View {
                 Scribble().trim(from: 0, to: second == v ? 1 : 0).stroke(Color.flashRed, style: .init(lineWidth: 3.5, lineCap: .round))
                     .frame(height: 7)
             }
-        }.buttonStyle(.plain).accessibilityAddTraits(second == v ? .isSelected : [])
+        }.buttonStyle(Dips()).accessibilityAddTraits(second == v ? .isSelected : [])
     }
 }
 
@@ -289,7 +310,6 @@ struct YouScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     @State private var someone = false
-    @State private var share: Image?
     @State private var text = ""
     @State private var choosing = false
     @State private var shooting = false
@@ -310,17 +330,17 @@ struct YouScreen: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(lost ? "Your number was used\non another phone" : face ? "Show it's really you" : "Finish joining").font(.fig(26))
+                    Text(lost ? "Your number was used\non another phone" : face ? "Show it’s really you" : "Finish joining").font(.fig(26))
                         .tracking(-0.7)
                     Text(
                         lost
-                            ? "If that wasn't you, take it back now."
+                            ? "If that wasn’t you, take it back now."
                             : face ? "Fifteen seconds with the front camera." : "Pick a username so friends can find you."
                     ).font(.fig(16, .regular))
                 }.multilineTextAlignment(.leading)
                 Spacer(); Image(systemName: "chevron.right")
             }.foregroundStyle(Color.ink).padding(22).background { Stock(.envelope) }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(Dips())
     }
     var body: some View {
         Page {
@@ -336,7 +356,7 @@ struct YouScreen: View {
                                     Text("Let someone catch you").font(.fig(18)).foregroundStyle(Color.ink).frame(
                                         maxWidth: .infinity, minHeight: 54
                                     ).background(Color.card, in: Capsule())
-                                }.buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 112)
+                                }.buttonStyle(Dips()).padding(.horizontal, 20).padding(.bottom, 112)
                             }
                         if store.data.portrait == nil || store.data.username == nil || online.me?.phone == false { unfinished }
                         Color.clear.frame(height: 46).id("numbers")
@@ -359,7 +379,7 @@ struct YouScreen: View {
                                 }
                                 Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
                             }.padding(.horizontal, 22).contentShape(Rectangle())
-                        }.buttonStyle(.plain).padding(.bottom, 44)
+                        }.buttonStyle(Dips()).padding(.bottom, 44)
                         if !store.own.isEmpty { PostGrid(posts: store.own).padding(.bottom, 50) }
                         if !store.mine.isEmpty {
                             Text("Articles").font(.fig(32)).tracking(-0.7).padding(.horizontal, 22).padding(.bottom, 18)
@@ -367,7 +387,7 @@ struct YouScreen: View {
                         }
                         Prints(
                             caught: store.ofMe.map(store.print) + store.withMe.map { $0.pic.print() }, shot: store.printed.map(store.print),
-                            none: ("Nobody has caught you yet.", "You haven't caught anyone yet."))
+                            none: ("Nobody has caught you yet.", "You haven’t caught anyone yet."))
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
                 }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
@@ -381,13 +401,16 @@ struct YouScreen: View {
             EmptyView()
         }
         .toolbar {
-            if let share {
+            if store.top != nil || store.data.cover != nil {
                 ToolbarItem(placement: .topBarLeading) {
-                    ShareLink(item: share, preview: SharePreview(store.data.name, image: share)) {
-                        Image(systemName: "square.and.arrow.up")
-                    }.accessibilityLabel("Send your profile")
+                    ShareLink(
+                        item: Later(name: "\(store.data.name).jpg") {
+                            Darkcloth.file(cover(), store.data.name, store: store, screen: screen)
+                        },
+                        preview: SharePreview(store.data.name)
+                    ) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Send your profile")
                 }
-            };
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Choose a photo", systemImage: "photo") { choosing = true }
@@ -411,16 +434,12 @@ struct YouScreen: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .task(id: "\(store.top?.id.uuidString ?? "")\(store.data.name)\(store.data.cover?.uuidString ?? "")") {
-            share = nil; guard store.top != nil else { return }; try? await Task.sleep(for: .milliseconds(900));
-            share = Darkcloth.image(cover(), store: store, screen: screen)
-        }
         .photosPicker(isPresented: $choosing, selection: $picked, matching: .images)
         .onChange(of: picked) { _, p in
             guard let p else { return }; picked = nil
             Task { @MainActor in
                 guard let d = try? await p.loadTransferable(type: Data.self), let u = UIImage(data: d) else {
-                    trouble = "That photo didn't open."; return
+                    trouble = "That photo didn’t open."; return
                 }
                 if PostScreen.isMade(d) { trouble = "That one was made by AI, so it stays out."; return }
                 withAnimation(.easeInOut) { store.setCover(u) }
@@ -432,9 +451,9 @@ struct YouScreen: View {
             }.ignoresSafeArea()
         }
         .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) { Button("OK") {} }
-        .alert("Who's holding the phone?", isPresented: $someone) {
+        .alert("Who’s holding the phone?", isPresented: $someone) {
             TextField("Their name", text: $text);
-            Button("They're ready") {
+            Button("They’re ready") {
                 let n = text.trimmed; text = "";
                 if !n.isEmpty { if !store.names.contains(n) { store.data.crew.append(n) }; router.open(.camera(n)) }
             }; Button("Cancel", role: .cancel) { text = "" }
@@ -465,7 +484,7 @@ struct PictureScreen: View {
                     Text("Your picture").font(.fig(46)).tracking(-1.9).foregroundStyle(Color.ink).padding(.top, 16).padding(.bottom, 62)
                     PictureEditor()
                     Text(
-                        "Friends see this next to your name. People who aren't friends yet see your letter, unless you change that in Settings."
+                        "Friends see this next to your name. People who aren’t friends yet see your letter, unless you change that in Settings."
                     ).font(
                         .fig(16, .regular)
                     )

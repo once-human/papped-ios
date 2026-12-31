@@ -17,7 +17,7 @@ struct SettingsScreen: View {
                         Text(store.data.username.map { "@\($0)" } ?? "No username yet").font(.fig(17, .regular)).foregroundStyle(Color.soft)
                     }
                     Spacer(minLength: 0)
-                }.padding(18).background { Stock(.card) }.shadow(color: .ink.opacity(0.18), radius: 7, y: 4).rotationEffect(.degrees(-0.7))
+                }.padding(18).background { Stock(.card).shadow(color: .ink.opacity(0.18), radius: 7, y: 4) }.rotationEffect(.degrees(-0.7))
                     .contentShape(Rectangle())
             }.buttonStyle(Pop(by: 1.02)).padding(.bottom, 18)
             SetLink("You", "Name, username, number, face check") { SetYou() }
@@ -29,7 +29,7 @@ struct SettingsScreen: View {
             SetLink("Chats", "\(store.data.chats?.count ?? 0) on this iPhone") { SetChats() }
             SetLink("Storage", store.size) { SetStorage() }
             if !store.blocked.isEmpty { SetLink("Blocked", "\(store.blocked.count)") { SetBlocked() } }
-            SetLink("Privacy", "What we can see, and what we can't") { PrivacyScreen() }
+            SetLink("Privacy", "What we can see, and what we can’t") { PrivacyScreen() }
             SetGo("How we keep it real") { router.go(.real) }
             SetLink("Leave", "Delete your account") { SetLeave() }
             Text("Papped \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.pen(26)).foregroundStyle(
@@ -159,16 +159,18 @@ private struct SetYou: View {
             SetGo(
                 "Phone number",
                 store.data.phoned == true
-                    ? "Proven. Nobody on Papped sees it." : online.exists ? "Prove it's yours" : "Not switched on in this version"
+                    ? "Proven. Nobody on Papped sees it." : online.exists ? "Prove it’s yours" : "Not switched on in this version"
             ) { router.joining = true }
             .disabled(!online.exists || store.data.phoned == true)
         }.font(.fig(20)).onAppear {
             name = store.data.name; username = store.data.username ?? ""
-        }.onDisappear(perform: rename)
+        }.onDisappear {
+            rename(); if username.count >= 3, username != store.data.username { claim() }
+        }
     }
     private func rename() {
         guard store.data.joined, !name.trimmed.isEmpty, name.trimmed != store.data.name else { return }
-        store.data.name = String(name.trimmed.prefix(24)); store.announce(); Feel.play(.done)
+        store.rename(name); store.announce(); Feel.play(.done)
         if online.exists { Task { try? await online.save(name: store.data.name) } }
     }
     private func claim() {
@@ -186,26 +188,31 @@ private struct SetWho: View {
     @Environment(Online.self) private var online
     var body: some View {
         SetPage("Who sees what") {
-            SetHead("people you don't know")
+            SetHead("people you don’t know")
             SetSwitch(
                 "Show them my picture", "Off, they see the first letter of your name. Your face check photo is never shown to anyone.",
                 store.flag(\.strangers)
             )
             .onChange(of: store.data.strangers) { _, _ in Task { try? await online.sendPicture(MenuFace.still(store)) } }
+            SetHead("people near you")
+            SetSwitch(
+                "Show my name to phones nearby",
+                "Anyone near you with Papped open can see it and ask to be friends. Off, only your friends’ phones know it’s you.",
+                Binding(get: { store.data.hidden == false }, set: { store.data.hidden = !$0 }))
             SetHead("your friends")
             SetSwitch(
-                "They can find me nearby", "With no internet, phones pass things straight to each other.", store.flag(\.hidden, not: true))
-            SetSwitch("Show when I'm in their chat", nil, store.flag(\.shy, not: true))
+                "Show when I’m in their chat", "And when you’re writing.",
+                Binding(get: { store.data.shy == false }, set: { store.data.shy = !$0 }))
             SetSwitch(
-                "Carry things for friends", "You pass on something sealed to somebody you both know. You can't open it.",
+                "Carry things for friends", "You pass on something sealed to somebody you both know. You can’t open it.",
                 Binding(get: { store.carries }, set: { store.data.carries = $0 }))
             SetHead("your name on photos")
             SetSwitch(
-                "Friends can ask to add it", "Nobody can put it on without your yes. Off, they're told no straight away.",
+                "Friends can ask to add it", "Nobody can put it on without your yes. Off, they’re told no straight away.",
                 store.flag(\.noTags, not: true))
             SetSwitch(
                 "Suggest me to friends",
-                "A friend's phone may ask \"Is this \(store.data.name)?\" when you're in their photo. It happens on their phone.",
+                "A friend’s phone may ask \"Is this \(store.data.name)?\" when you’re in their photo. It happens on their phone.",
                 Binding(
                     get: { store.data.find == true },
                     set: {
@@ -224,7 +231,7 @@ private struct SetHome: View {
                 on: Binding(get: { store.data.newest == true ? 1 : 0 }, set: { store.data.newest = $0 == 1 })
             ).padding(.vertical, 12)
             SetNote("Closest people means who you chat with, post with and react to. Your phone works it out, and nobody else can see it.")
-            SetSwitch("Show Right now", "Friends' notes, under the first photo.", store.flag(\.noNow, not: true))
+            SetSwitch("Show Right now", "Friends’ notes, under the first photo.", store.flag(\.noNow, not: true))
             SetHead("nights")
             SetSwitch(
                 "Find my nights out", "Your phone picks the good photos from your gallery. Nothing leaves it.",
@@ -336,12 +343,14 @@ private struct SetChats: View {
     @State private var sure = false
     var body: some View {
         SetPage("Chats") {
-            SetSwitch("Show when I'm in their chat", "And when you're writing.", store.flag(\.shy, not: true))
+            SetSwitch(
+                "Show when I’m in their chat", "And when you’re writing.",
+                Binding(get: { store.data.shy == false }, set: { store.data.shy = !$0 }))
             SetGo("Clear every chat", "From this iPhone. Your friends keep theirs.", red: true) { sure = true }.disabled(
                 store.data.chats?.isEmpty != false)
             SetNote(
-                "Chats are locked with keys only you and your friend have. Online, they're kept for 30 days so a new iPhone can catch up.")
-        }.confirmationDialog("Clear every chat from this iPhone? It can't be undone.", isPresented: $sure, titleVisibility: .visible) {
+                "Chats are locked with keys only you and your friend have. Online, they’re kept for 30 days so a new iPhone can catch up.")
+        }.confirmationDialog("Clear every chat from this iPhone? It can’t be undone.", isPresented: $sure, titleVisibility: .visible) {
             Button("Clear them", role: .destructive) {
                 Feel.play(.gone); withAnimation { Array((store.data.chats ?? [:]).keys).forEach(store.forgetChat) }
             }
@@ -352,13 +361,23 @@ private struct SetStorage: View {
     @Environment(Store.self) private var store
     @State private var size = ""
     @State private var saved: Int?
+    @State private var failed = false
+    @State private var saving = false
     var body: some View {
         SetPage("Storage") {
             SetLine { LabeledContent("On this iPhone", value: size) }
-            SetLine { LabeledContent("Photos you've taken", value: "\(store.data.shots.count)") }
-            SetGo("Save all my photos to Photos", saved.map { "\($0) saved" } ?? "A copy of everything you've taken or posted.", keep)
+            SetLine { LabeledContent("Photos you’ve taken", value: "\(store.data.shots.filter { !$0.ofMe && $0.example != true }.count)") }
+            SetGo(
+                "Save all my photos to Photos",
+                failed
+                    ? "Couldn’t save them. Allow Photos in iPhone Settings, then try again."
+                    : saving
+                        ? "Saving\(saved.map { ", \($0) so far" } ?? "")"
+                        : saved.map { $0 == 1 ? "1 saved" : "\($0) saved" }
+                            ?? "A copy of everything you’ve taken or posted.", keep
+            ).disabled(saving)
             SetSwitch(
-                "Example people", "Made-up friends, so there's something to look at while you try it out.",
+                "Example people", "Made-up friends, so there’s something to look at while you try it out.",
                 Binding(
                     get: { store.hasCast },
                     set: { on in
@@ -368,16 +387,25 @@ private struct SetStorage: View {
         }.font(.fig(20)).onAppear { size = store.size }
     }
     private func keep() {
-        let ids = store.data.shots.filter { $0.stage != .roll }.map(\.id) + (store.data.own ?? []).flatMap(\.files),
-            all = ids.compactMap(store.raw)
+        let ids = store.data.shots.filter { $0.stage != .roll && $0.example != true }.map(\.id) + (store.data.own ?? []).flatMap(\.files)
+        saving = true; failed = false; saved = nil
         Task { @MainActor in
+            defer { saving = false }
             guard case let s = await PHPhotoLibrary.requestAuthorization(for: .addOnly), s == .authorized || s == .limited else {
-                Feel.play(.no); return
+                failed = true; Feel.play(.no); return
             }
-            try? await PHPhotoLibrary.shared().performChanges {
-                for d in all { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: d, options: nil) }
+            // One at a time, and only counted once Photos says it has it.
+            var n = 0
+            for id in ids {
+                guard let d = store.raw(id) else { continue }
+                do {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetCreationRequest.forAsset().addResource(with: .photo, data: d, options: nil)
+                    }
+                    n += 1; saved = n
+                } catch { failed = true }
             }
-            withAnimation { saved = all.count }; Feel.play(.done)
+            if failed || n == 0 && !ids.isEmpty { failed = true; Feel.play(.no) } else { withAnimation { saved = n }; Feel.play(.done) }
         }
     }
 }
@@ -406,7 +434,7 @@ private struct SetLeave: View {
     var body: some View {
         SetPage("Leave") {
             SetNote(
-                "This deletes your account, photos, chats and friends, here and online, and the key in your iCloud Keychain. It can't be undone."
+                "This deletes your account, photos, chats and friends, here and online, and the key in your iCloud Keychain. Friends keep what’s already on their phones. It can’t be undone."
             )
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).padding(.bottom, 14) }
             Button(leaving ? "Deleting" : "Delete everything") { asking = true }.buttonStyle(InkButton()).disabled(leaving)
@@ -442,16 +470,16 @@ private struct SetLeave: View {
 struct PrivacyScreen: View {
     private let all: [(String, String)] = [
         (
-            "What only you and your friends can see",
-            "Posts, captions, names, comments and chats are locked on your phone and opened on your friends' phones. We pass them along and can't open them. If you report something, that one thing is sent to us so a person can look at it."
+            "What we can’t see",
+            "Posts, captions, names, comments and chats are locked on your phone and opened on your friends’ phones. Comments go to everyone who can see the post. Chats stay between two people. We pass them along and can’t open them. If you report something, that one thing is sent to us so a person can look at it."
         ),
         (
             "What we can see",
-            "Your username and name, because that's how friends find you, and your picture if you let strangers see it. Your phone number, scrambled, so one person has one account. How many people have papped you. When your phone connects, and how much it sends."
+            "Your username and name, because that’s how friends find you, and your picture if you let strangers see it. Your phone number, scrambled, so one person has one account. How many people have papped you. Who asked to be your friend, and who you’ve blocked. When your phone connects, from which internet address, and how much it sends."
         ),
         (
             "Your face",
-            "The face check runs on this iPhone. It checks that a real person is there, and it doesn't work out who you are. It keeps one photo, on this iPhone only, so it can check that a new picture is still you. Nobody else ever gets it, friends and us included. If you switch on suggestions, your friends' phones may ask \"Is this them?\" about their own photos. That happens on their phones, and we never get it. We keep no map of anyone's face, and nobody can search for you with a photo."
+            "The face check runs on this iPhone. It checks that a real person is there, and it doesn’t work out who you are. It keeps one photo, on this iPhone only, so it can check that a new picture is still you. Nobody else ever gets it, friends and us included. If you switch on suggestions, your friends’ phones may ask \"Is this them?\" about their own photos. That happens on their phones, and we never get it. We keep no map of anyone’s face, and nobody can search for you with a photo."
         ),
         (
             "Camera and gallery",
@@ -467,11 +495,11 @@ struct PrivacyScreen: View {
         ),
         (
             "If you lose your iPhone",
-            "Your key is in your own iCloud Keychain, and we never have it. Sign in to your Apple Account on a new iPhone and Papped comes back. Film you haven't developed doesn't. If you lose the key as well, nobody can open what it locked, us included."
+            "Your key is in your own iCloud Keychain, and we never have it. Sign in to your Apple Account on a new iPhone and Papped comes back. Film you haven’t developed doesn’t. If you lose the key as well, nobody can open what it locked, us included."
         ),
         (
             "Deleting",
-            "Deleting a post removes it from your friends' phones the next time they open Papped. Deleting your account removes everything of yours online straight away. Somebody could still have taken a screenshot."
+            "Deleting a post removes it from your friends’ phones the next time they open Papped. Deleting your account removes everything of yours online straight away. Somebody could still have taken a screenshot."
         ),
         ("Ads and tracking", "None."),
     ]
