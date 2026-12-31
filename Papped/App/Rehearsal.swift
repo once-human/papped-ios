@@ -94,6 +94,17 @@
             bar.moved(-3); let nudge = bar.open; bar.moved(-7); let up = bar.open; bar.moved(20)
             check("scrolling up a little opens the menu, and down closes it", !down && !nudge && up && !bar.open)
 
+            // A night is everybody's photos from after six until five.
+            let six = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now.addingTimeInterval(-3 * 86400))!
+            var party = kabir.data;
+            party.paps = [(0.5, "Aisha"), (3, "Riya"), (8, "Aisha"), (12, "Riya"), (-3, "Aisha")].map { h, n in
+                Pap(id: UUID(), who: n, owner: n == "Aisha" ? A : R, by: "", date: six.addingTimeInterval(h * 3600), file: UUID())
+            }
+            let kept0 = kabir.data; kabir.data = party; let evenings = kabir.evenings(); kabir.data = kept0
+            check(
+                "one night, three photos, two people, and two in the morning still counts",
+                evenings.count == 1 && evenings[0].paps.count == 3 && evenings[0].people == ["Aisha", "Riya"] && !evenings[0].mine)
+
             // Only a head may come out of the sides of a postcard, never what's under it.
             func seen(_ sides: [Double], _ x: Double, _ y: Double) -> Bool {
                 let p = PopOut(card: 74, chin: 0.62, hands: 0, sides: sides, top: 0.44).path(
@@ -316,7 +327,8 @@
             let crew = Store(); crew.data.name = "Riya"; crew.data.joined = true; crew.bringCast()
             check(
                 "everyone arrives, with photos and chats",
-                crew.friends.count == Cast.people.count && crew.feed.count == Cast.posts.count + 1 && crew.unreadChats == 1)
+                crew.friends.count == Cast.people.count && crew.feed.count == Cast.posts.count + Cast.night.count + 1
+                    && crew.unreadChats == 1)
             check("asks if it’s you", crew.asks.count == 1); if let a = crew.asks.first { crew.answer(a, .yes) }
             _ = crew.cues(); check("saying yes puts your name on it", crew.withMe.count == 1)
             let A1 = Cast.id("Aisha"); crew.say("are you there?", to: A1)
