@@ -312,6 +312,17 @@ extension Pic {
         data = d; p.files.forEach(scrap)
     }
 
+    /// Clears up after tests on this phone. They keep everything in folders of their own.
+    static func sweep() {
+        guard !Camera.isTest else { return }; let t = FileManager.default.temporaryDirectory
+        Task.detached(priority: .background) {
+            for f in (try? FileManager.default.contentsOfDirectory(at: t, includingPropertiesForKeys: nil)) ?? []
+            where f.lastPathComponent.hasPrefix("test-") {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
+    }
+
     // MARK: Articles
     var issues: [Article] { data.issues ?? [] }
     var mine: [Article] { issues.filter { $0.ownerID.isEmpty }.sorted { $0.date > $1.date } }
