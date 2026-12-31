@@ -15,6 +15,7 @@ struct PapScreen: View {
     @State private var words = ""
     @State private var speaking = Speaking()
     @State private var tagging = false
+    @State private var sending = false
     @State private var reported: Remark?
     @State private var flagging = false
     @FocusState private var typing: Bool
@@ -40,8 +41,9 @@ struct PapScreen: View {
                     }
                     Color.clear.frame(height: 24)
                 }.foregroundStyle(Color.ink)
-            }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).ignoresSafeArea(edges: .top).background(
-                Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).defaultScrollAnchor(Camera.isTest && Camera.testScreen == "said" ? .bottom : .top)
+                .scrollDismissesKeyboard(.interactively).ignoresSafeArea(edges: .top).background(
+                    Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -64,7 +66,9 @@ struct PapScreen: View {
         ) {
             Button(mine ? "Delete it" : "Hide it", role: .destructive) { gone() }
         }
-        .sheet(isPresented: $tagging) { TagSheet(pap: pap) }.sensoryFeedback(.selection, trigger: speaking)
+        .sheet(isPresented: $tagging) { TagSheet(pap: pap) }.sheet(isPresented: $sending) {
+            SendSheet { store.say("", to: $0.id, about: pap.id) }
+        }.feel(.tick, speaking).feel(.tick, page)
         .alert("Change the words", isPresented: $editing) {
             TextField("Say something", text: $words); Button("Save") { store.edit(pap, text: words) }; Button("Cancel", role: .cancel) {}
         }
@@ -91,6 +95,7 @@ struct PapScreen: View {
     }
     private var menu: some View {
         Menu {
+            Button("Send to a friend", systemImage: "paperplane") { sending = true }
             if mine {
                 if pap.posted {
                     Button("Change the words", systemImage: "pencil") {
@@ -118,7 +123,7 @@ struct PapScreen: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in frame(p, w).id(i) } }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $page).scrollDisabled(pics.count < 2)
-                .modifier(HeartBurst(pap: pap) {})
+                .modifier(Slap(pap: pap) {})
                 .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 62).padding(.leading, 18).offset(y: 22) }.zIndex(1)
             if pics.count > 1 { Text("\((page ?? 0) + 1) of \(pics.count)").font(.pen(30)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }
@@ -135,7 +140,6 @@ struct PapScreen: View {
     }
     private var heading: some View {
         VStack(alignment: .leading, spacing: 2) {
-            PapActions(pap: pap) { typing = true }
             WhoButton(id: mine ? store.identity.id : pap.owner, name: pap.who) {
                 HStack(spacing: 12) {
                     FaceStamp(pap, store, size: 56);
@@ -143,7 +147,7 @@ struct PapScreen: View {
                 }
             }
             Text("\(pap.how) \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1).minimumScaleFactor(0.7)
-        }.padding(.horizontal, 20).padding(.top, store.stuck(on: pap).isEmpty ? 8 : 30).zIndex(2)
+        }.padding(.horizontal, 20).padding(.top, store.stuck(on: pap).isEmpty && mine ? 12 : 36).zIndex(2)
     }
     /// Who's in it, each with their face, and a way to say who's missing.
     @ViewBuilder private var named: some View {
@@ -241,6 +245,7 @@ struct PapScreen: View {
                     }.buttonStyle(.glass).accessibilityLabel("Send privately to \(friend.name)")
                 }
                 Button {
+                    Feel.play(.send)
                     withAnimation(.settle) {
                         if let e = speaking.edit { store.reword(e, text) } else { store.remark(text, on: pap, re: speaking.answer?.id) };
                         speaking = Speaking()
