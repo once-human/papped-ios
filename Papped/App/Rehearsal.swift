@@ -73,8 +73,9 @@
             guard let post = aisha.data.paps?.first else { return (out + ["FAIL no post"]).joined(separator: "\n") }
             check("Aisha's feed has Kabir, caught by Riya", post.who == "Kabir" && post.by == "Riya" && post.owner == K)
             check("it's in her feed and on her widget", aisha.feed.contains(post) && aisha.tray.map(\.id) == [post.id])
-            aisha.circle(post); hand(aisha, kabir); check("Kabir sees her circle", kabir.circledBy(k.id) == ["Aisha"])
-            aisha.circle(post); hand(aisha, kabir); check("and sees it go", kabir.circledBy(k.id).isEmpty)
+            aisha.stick("❤️", on: post); hand(aisha, kabir)
+            check("Kabir sees that she likes it", kabir.pap(k.id).map { kabir.stuck(on: $0).map(\.by) } == ["Aisha"])
+            aisha.stick("❤️", on: post); hand(aisha, kabir); check("and sees it go", kabir.data.remarks?.isEmpty != false)
 
             // Articles.
             riya.addToDraft([s.id]); riya.draft.headline = "Test"; let a = riya.publish(); hand(riya, kabir)
@@ -95,6 +96,61 @@
                 check("her yes reaches everyone, and counts once", kabir.pap(g.id)?.tags?.first?.name == "Aisha" && aisha.pappedBy == 1)
                 kabir.remark("nice", on: kabir.pap(g.id)!); all(); check("a comment gets round", aisha.remarks(on: g).first?.by == "Kabir")
                 riya.say("hi", to: K); all(); check("a message arrives once", kabir.chat(R).map(\.text) == ["hi"] && kabir.unread(R) == 1)
+                // Comments that go back and forth.
+                let nice = riya.remarks(on: g).last!
+                riya.remark("thank you", on: g, re: nice.id); all()
+                if let back = kabir.remarks(on: g).last(where: { $0.re == nice.id }) {
+                    kabir.remark("anytime", on: kabir.pap(g.id)!, re: back.id); all()
+                }
+                check(
+                    "answers stay under their comment, even answers to answers",
+                    aisha.threads(on: g).first?.answers.map(\.text) == ["thank you", "anytime"])
+                aisha.stick("🔥", on: aisha.pap(g.id)!, re: nice.id); all()
+                check(
+                    "a reaction to a comment gets round, and isn't one to the photo",
+                    kabir.stuck(to: nice, on: g).map(\.by) == ["Aisha"] && kabir.stuck(on: g).isEmpty)
+                if let r = kabir.remarks(on: g).first(where: { $0.id == nice.id }) { kabir.reword(r, "very nice"); all() }
+                check(
+                    "changing your words changes them everywhere",
+                    aisha.remarks(on: g).first { $0.id == nice.id }.map { $0.text == "very nice" && $0.edited != nil } == true)
+                aisha.reword(nice, "mine now"); all();
+                check("but only yours", riya.remarks(on: g).first { $0.id == nice.id }?.text == "very nice")
+                if let d = Scissors.written("no", .red), let f = aisha.addSticker(d) {
+                    aisha.stick(f, on: aisha.pap(g.id)!); all()
+                    check(
+                        "a sticker works as a reaction",
+                        kabir.stuck(on: g).first?.art?.file.flatMap(kabir.raw)?.isEmpty == false && riya.stuck(on: g).count == 1)
+                    if let m = aisha.chat(R).last
+                        ?? {
+                            aisha.say("hey", to: R); return aisha.chat(R).last
+                        }()
+                    {
+                        all(); aisha.mark(m, f, in: R); all()
+                        check("and in a chat", riya.chat(R == A ? K : A).last?.marks?.values.contains { Message.art($0) != nil } == true)
+                    }
+                }
+                kabir.unsay(kabir.remarks(on: g).first { $0.id == nice.id }!); all()
+                check("taking a comment back takes everything under it", aisha.said(on: g).isEmpty && aisha.stuck(to: nice, on: g).isEmpty)
+                // Naming somebody later.
+                if let f = riya.friends.first(where: { $0.id == K }) { riya.addName(f, on: g); all() }
+                check(
+                    "naming somebody later asks them first",
+                    kabir.asks.contains { $0.pap == g.id } && aisha.pap(g.id)?.tags?.contains { $0.id == K && $0.ok } != true)
+                // Notes for a day.
+                riya.setNow("who's up", photo: UIImage(named: "tea")); all()
+                check(
+                    "a note gets there, with its photo",
+                    kabir.nows.first.map { $0.now.text == "who's up" && $0.new && $0.now.file.flatMap(kabir.raw) != nil } == true)
+                if let n = kabir.nows.first?.now { kabir.heard(n) }; check("and isn't new once it's read", kabir.nows.first?.new == false)
+                riya.dropNow(); all(); check("and goes when it's taken back", kabir.nows.isEmpty)
+                check("a day later it's gone anyway", !Now(text: "old", date: .now.addingTimeInterval(-86500)).isOn)
+                riya.setCover(UIImage(named: "hills")); all()
+                check("a cover photo reaches your friends", kabir.friends.first { $0.id == R }?.cover.flatMap(kabir.raw) != nil)
+                // What the phone works out.
+                for i in 0..<6 { riya.say("a\(i)", to: K) }; all(); for i in 0..<6 { kabir.say("b\(i)", to: R) }; all()
+                for i in 0..<12 { aisha.say("spam\(i)", to: R) }; all()
+                check("talking both ways makes you close, being messaged doesn't", riya.closest.first?.id == K)
+                check("and it fades", (riya.closeness(now: .now.addingTimeInterval(28 * 86400))[K] ?? 9) < (riya.closeness()[K] ?? 0) * 0.3)
                 riya.takeDown(g.id); all();
                 check(
                     "deleting it takes it off every phone",
@@ -228,6 +284,28 @@
                 "they leave without a trace",
                 crew.friends.isEmpty && crew.data.paps?.isEmpty != false && crew.data.remarks?.isEmpty != false
                     && crew.data.chats?.isEmpty != false && crew.issues.isEmpty)
+            // The front page.
+            let front = person("Front"); front.bringCast(); let fronts = (0..<5).compactMap { _ in front.nextFront() }
+            check("five openings, five different photos", Set(fronts).count == 5)
+            check("nobody's photo is lost by the order", Set(front.ranked.map(\.id)) == Set(front.feed.map(\.id)))
+            check(
+                "people you might know aren't people you know",
+                !front.known.isEmpty && front.known.allSatisfy { !front.isFriend($0.id) && !$0.through.isEmpty })
+            check(
+                "searching for a name finds them", !front.search("aisha", labels: [:]).isEmpty && front.search("qwxz", labels: [:]).isEmpty)
+            // Choosing the good ones.
+            func shot(_ i: Int, _ at: Double, _ good: Double, _ p: [Swift.Float], useful: Bool = false) -> Judge.Look {
+                Judge.Look(id: "\(i)", date: Date(timeIntervalSince1970: at), good: good, print: p, useful: useful)
+            }
+            let same: [Swift.Float] = [1, 0, 0], other: [Swift.Float] = [0, 1, 0], third: [Swift.Float] = [0, 0, 1]
+            let best = Judge.best(
+                [
+                    shot(1, 0, 0.6, same), shot(2, 3, 0.7, same), shot(3, 6, 0.5, same), shot(4, 900, 0.3, other),
+                    shot(5, 1800, 0.9, third, useful: true),
+                ], most: 8)
+            check("one of each moment, the best one, and no receipts", best.map(\.id) == ["2", "4"])
+            let h = 3600.0, nights = Judge.outings([0, 1, 2, 9, 10].map { ("\($0)", Date(timeIntervalSince1970: $0 * h)) })
+            check("a long gap starts another night", nights.map(\.count) == [2, 3])
             // Stickers.
             if let d = Scissors.written("no", .red) { for _ in 0..<40 { crew.addSticker(d) } }
             check("forty stickers, no limit", crew.stickers.count == 40); crew.bringCast()
