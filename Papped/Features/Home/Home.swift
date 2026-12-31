@@ -25,6 +25,9 @@ struct HomeScreen: View {
     /// The post it opened on, chosen again whenever you come back after a while.
     @State private var front: UUID?
     @State private var left: Date?
+    @State private var flash = 0.0
+    @Environment(Online.self) private var online
+    @Environment(\.accessibilityReduceMotion) private var calm
     /// What happened while you were away, and one old photo. Both are chosen when you arrive, so they don't move while you're reading.
     @State private var since: [News] = []
     @State private var back: (shot: Shot, friend: Friend?)?
@@ -45,7 +48,11 @@ struct HomeScreen: View {
             Page {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let p = top { cover(p).id("cover") } else { empty.id("cover") }
+                        if let p = top {
+                            cover(p).overlay { Color.white.opacity(flash).allowsHitTesting(false) }.id("cover")
+                        } else {
+                            empty.id("cover")
+                        }
                         press.id("press")
                         ForEach(store.asks) { NameCard(ask: $0).id("ask") }
                         if let n = store.data.instead { CastGone(name: n) }
@@ -66,7 +73,8 @@ struct HomeScreen: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
+                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper(grain: false)
+                .onScrollPhaseChange { was, now in if was == .interacting, now != .interacting, rise.y < -Rise.pull { again() } }
                 .onScrollGeometryChange(for: CGFloat.self) {
                     $0.contentOffset.y
                 } action: { _, y in
@@ -98,6 +106,13 @@ struct HomeScreen: View {
         }
     }
 
+    /// Pulled down far enough and let go. The flash goes off, and there's a different front page.
+    private func again() {
+        Feel.play(.flash); online.kick()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            flash = calm ? 0 : 0.95; front = store.nextFront(); catchUp(); withAnimation(.easeOut(duration: 0.7)) { flash = 0 }
+        }
+    }
     private func catchUp() {
         // Only what's new since the last time you looked. What you've already read this visit stays where it is.
         let new = store.news.filter { n in !since.contains { $0.id == n.id } }; if !new.isEmpty { since = new + since }
@@ -108,9 +123,13 @@ struct HomeScreen: View {
     private func cover(_ p: Pap) -> some View {
         var i = Article(); i.cover = p.pic; i.date = p.date;
         let who = store.isMine(p) ? "You" : p.who, said = p.text ?? ""
-        i.headline = (4...34).contains(said.count) ? "\u{201C}\(said)\u{201D}" : "\(who),\n\(p.posted ? p.date.spoken : p.how)."
-        return ArticleCover(issue: i, note: "\(who), \(p.date.spoken)", titled: false).modifier(Slap(pap: p) { router.go(.pap(p)) })
-            .overlay { StuckOn(pap: p, size: 60, lead: 18, drop: -112) }.zoomFrom("pap-" + p.id.uuidString)
+        // Said once. Whatever the headline doesn't tell you, the small line does.
+        let quote = (4...34).contains(said.count), when = p.date.spoken
+        i.headline = quote ? "\u{201C}\(said)\u{201D}" : p.posted ? "\(who)." : "\(who), \(p.how)."
+        return ArticleCover(issue: i, note: quote ? "\(who), \(when)" : when.capitalizedFirst, titled: false).modifier(
+            Slap(pap: p) { router.go(.pap(p)) }
+        )
+        .overlay { StuckOn(pap: p, size: 60, lead: 18, drop: -112, hint: true) }.zoomFrom("pap-" + p.id.uuidString)
     }
     private var empty: some View {
         ZStack(alignment: .bottomLeading) {
@@ -118,8 +137,8 @@ struct HomeScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 Color.clear.frame(height: 108)
                 Spacer()
-                Text("Nothing here. Yet.").font(.fig(50)).tracking(-1.8).lineSpacing(-6)
-                Text("Post something, or add the friends you'd show it to.").font(.fig(20))
+                Text("Nothing here. Yet.").font(.fig(50)).tracking(-1.8).lineHeight(.multiple(factor: 0.98))
+                Text("Post something, or add the friends you’d show it to.").font(.fig(20))
                 Button("Add a friend") { router.adder = .init() }.buttonStyle(InkButton())
             }.foregroundStyle(Color.ink).padding(.horizontal, 20).padding(.top, screen.top + 6).padding(.bottom, 128)
         }.frame(width: screen.size.width, height: screen.size.height)
@@ -135,8 +154,8 @@ struct HomeScreen: View {
     }
     private var end: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("You're all\ncaught up.").font(.fig(64)).tracking(-2.8).lineSpacing(-10).floatIn()
-            Text("That's everything from your friends.").font(.fig(19, .regular)).foregroundStyle(Color.soft)
+            Text("You’re all\ncaught up.").font(.fig(64)).tracking(-2.8).lineHeight(.multiple(factor: 0.98)).floatIn()
+            Text("That’s everything from your friends.").font(.fig(19, .regular)).foregroundStyle(Color.soft)
                 .floatIn(0.1)
             Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton()).floatIn(0.2)
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
@@ -147,11 +166,18 @@ struct HomeScreen: View {
 @MainActor @Observable final class Rise {
     static let far: CGFloat = 190
     private(set) var y: CGFloat = 0
+    /// How far down to pull before it counts.
+    static let pull: CGFloat = 96
     @ObservationIgnored private var home = false
+    @ObservationIgnored private var notch = 0
     func to(_ v: CGFloat) {
         if v != y { y = v }
+        // Winding it up: firmer the further you pull, and a clear click once letting go means something.
+        let n = v < 0 ? Int(-v / 14) : 0
+        if n > notch { if -v >= Self.pull, CGFloat(notch) * 14 < Self.pull { Feel.play(.snap) } else { Feel.notch(-v / 130) } }
+        if n > notch || n == 0 { notch = n }
         // It clicks into place at the top, and comes loose again without a sound.
-        if !home, v >= Self.far { home = true; Feel.play(.tick) } else if home, v < Self.far * 0.8 { home = false; Feel.notch(0) }
+        if !home, v >= Self.far { home = true; Feel.play(.tick) } else if home, v < Self.far * 0.8 { home = false }
     }
 }
 /// "Papped", once. Large across the photo, and as you scroll the same letters travel up and shrink until they're the header.
@@ -213,22 +239,22 @@ struct NameCard: View {
                 }
                 Text(
                     ask.sig == nil
-                        ? "A friend thinks you're in \(p.who)'s photo."
-                        : "\(p.who) posted this to their friends. Your name isn't on it unless you say yes."
+                        ? "A friend thinks you’re in \(p.who)’s photo."
+                        : "\(p.who) posted this to their friends. Your name isn’t on it unless you say yes."
                 ).font(.fig(18)).padding(.top, 6)
                 Button {
                     router.go(.pap(p))
                 } label: {
                     Photo(print: p.pic.print()).frame(width: screen.size.width * 0.56, height: screen.size.width * 0.66).padding(
                         [.horizontal, .top], 10
-                    ).padding(.bottom, 38).background { Stock(.card) }.shadow(color: .black.opacity(0.3), radius: 10, y: 6).rotationEffect(
+                    ).padding(.bottom, 38).background { Stock(.card).shadow(color: .black.opacity(0.3), radius: 10, y: 6) }.rotationEffect(
                         .degrees(-2))
-                }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 24)
+                }.buttonStyle(Dips()).frame(maxWidth: .infinity).padding(.vertical, 24)
                 Button("Yes, add my name") { say(.yes) }.buttonStyle(InkButton())
                 HStack {
                     Button("Leave my name off") { say(.no) }; Spacer();
                     Button(ask.sig == nil ? "Ask \(p.who) to take it down" : "Take it down") { sure = true }
-                }.font(.fig(17)).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 50).padding(.horizontal, 6).padding(
+                }.font(.fig(17)).foregroundStyle(Color.ink).buttonStyle(Dips()).frame(minHeight: 50).padding(.horizontal, 6).padding(
                     .top, 4)
             }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 24).background { Stock(.envelope) }
                 .padding(
@@ -236,8 +262,8 @@ struct NameCard: View {
                 )
                 .confirmationDialog(
                     ask.sig == nil
-                        ? "\(p.who) decides. They'll know it was you who asked."
-                        : "It comes off everyone's phone as each one connects. \(p.who) will know it was you.", isPresented: $sure,
+                        ? "\(p.who) decides. They’ll know it was you who asked."
+                        : "It comes off everyone’s phone as each one connects. \(p.who) will know it was you.", isPresented: $sure,
                     titleVisibility: .visible
                 ) {
                     Button(ask.sig == nil ? "Ask \(p.who)" : "Take it down", role: .destructive) {
@@ -265,9 +291,9 @@ struct PapCard: View {
             case 1:
                 VStack(alignment: .leading, spacing: 0) {
                     photo(w * 0.8 - 22, w * 0.95).padding([.horizontal, .top], 11); words(.ink).padding(.leading, 13).padding(.bottom, 6)
-                }.frame(width: w * 0.8).background { Stock(.card) }.shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(
-                    color: .ink.opacity(0.22), radius: 12, y: 8
-                )
+                }.frame(width: w * 0.8).background {
+                    Stock(.card).shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
+                }
                 .rotationEffect(.degrees(n % 2 == 0 ? -1.4 : 1.5)).floatIn(x: n % 2 == 0 ? -30 : 30, y: 44, turn: 2)
                 .frame(maxWidth: .infinity, alignment: n % 2 == 0 ? .leading : .trailing).padding(.horizontal, 22).padding(.vertical, 18)
             default:
@@ -300,7 +326,8 @@ struct PapCard: View {
                     FaceStamp(pap, store, size: 44)
                     VStack(alignment: .leading, spacing: -4) {
                         Text(store.isMine(pap) ? "You" : pap.who).font(.pen(42)).lineLimit(1).minimumScaleFactor(0.6)
-                        Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+                        Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(ink == .ink ? 0.8 : 0.95).lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
             }
@@ -320,7 +347,7 @@ struct ArticleCard: View {
                 router.go(.read(article.id))
             } label: {
                 MiniCover(issue: article, width: screen.size.width - 60).shadow(color: .black.opacity(0.35), radius: 16, y: 10)
-            }.buttonStyle(.plain).zoomFrom(article.id.uuidString)
+            }.buttonStyle(Dips()).zoomFrom(article.id.uuidString)
             HStack {
                 if article.isExample {
                     Text(article.byline).font(.fig(17))
@@ -344,6 +371,18 @@ struct Envelope: View {
     @State private var up = false
     @State private var sweep: CGFloat = -0.6
     @State private var flood = false
+    /// How far you've pulled the print out, and the drag of paper on paper as you do.
+    @State private var pulled: CGFloat = 0
+    @State private var rub = Feel.Drag()
+    @State private var sway = Sway()
+    private func out() {
+        rub.stop(); Feel.play(.slide); withAnimation(.easeOut(duration: 0.26)) { pulled = 260 }
+        withAnimation(.easeIn(duration: 0.36)) { flood = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { open() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+            flood = false; pulled = 0
+        }
+    }
     var body: some View {
         let w = screen.size.width - 44
         ZStack(alignment: .bottom) {
@@ -356,21 +395,35 @@ struct Envelope: View {
             .padding([.horizontal, .top], 11).background { Stock(.card) }.frame(width: w * 0.6, height: 210).shadow(
                 color: .black.opacity(0.25), radius: 6, y: 3
             )
-            .rotationEffect(.degrees(up ? 3.5 : 0)).offset(y: up ? -172 : -40)
+            .rotationEffect(.degrees(up ? 3.5 - Double(pulled) / 40 : 0)).offset(y: (up ? -172 : -40) - pulled)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6).onChanged { g in
+                    guard up, !flood else { return }; let d = max(0, -g.translation.height)
+                    // It grips at first, then comes.
+                    let to = d < 40 ? d * 0.5 : 20 + (d - 40) * 1.05;
+                    if abs(to - pulled) > 0.5 { rub.move(0.25 + min(0.5, to / 200), rough: 0.55) }
+                    pulled = to; if to > 118 { out() }
+                }.onEnded { g in
+                    rub.stop(); guard !flood else { return }
+                    if g.predictedEndTranslation.height < -170 {
+                        out()
+                    } else {
+                        Feel.play(.shut); withAnimation(.spring(duration: 0.35, bounce: 0.3)) { pulled = 0 }
+                    }
+                }
+            )
             VStack(spacing: 6) {
                 HStack(spacing: 12) {
                     FaceStamp(.name(shot.by), size: 58); Text("\(shot.by) papped you").font(.pen(56)).lineLimit(1).minimumScaleFactor(0.6)
                 }
                 Text(shot.date.spoken).font(.pen(34))
                 Button {
-                    withAnimation(.easeIn(duration: 0.42)) { flood = true };
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { open() };
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { flood = false }
+                    out()
                 } label: {
                     Text("Pull it out").font(.fig(18)).foregroundStyle(Color.paper).padding(.horizontal, 28).frame(minHeight: 52)
                         .background(
                             Color.ink, in: Capsule())
-                }.buttonStyle(.plain).padding(.top, 10)
+                }.buttonStyle(Dips()).padding(.top, 10)
                 if shot.example == true || shot.via != nil || more > 0 {
                     Text(
                         more > 0
@@ -402,12 +455,19 @@ struct Envelope: View {
                 flood ? 1 : 0
             ).offset(y: -70).allowsHitTesting(false)
         }
-        .frame(width: w, height: 390, alignment: .bottom).rotationEffect(.degrees(-1.4)).floatIn(y: 46, turn: -1.5).zIndex(5)
+        .frame(width: w, height: 390, alignment: .bottom).rotation3DEffect(
+            .degrees(calm ? 0 : sway.x * 7), axis: (0, 1, 0), perspective: 0.5
+        ).rotation3DEffect(.degrees(calm ? 0 : -sway.y * 5), axis: (1, 0, 0), perspective: 0.5).rotationEffect(
+            .degrees(-1.4 + (calm ? 0 : sway.x * 1.5))
+        )
+        .onScrollVisibilityChange(threshold: 0.1) { $0 && !calm ? sway.start() : sway.stop() }.onDisappear { sway.stop() }.floatIn(
+            y: 46, turn: -1.5
+        ).zIndex(5)
         .onScrollVisibilityChange(threshold: 0.45) { v in
             guard v, !up else { return }
             withAnimation(calm ? nil : .timingCurve(0.16, 0.7, 0.1, 1, duration: 1.7).delay(0.45)) { up = true }
             if !calm { withAnimation(.easeInOut(duration: 1.5).delay(1)) { sweep = 1.4 } }
         }
-        .feel(.press, up)
+        .feel(.slide, up)
     }
 }

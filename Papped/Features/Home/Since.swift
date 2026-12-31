@@ -6,6 +6,7 @@ struct SinceYouLeft: View {
     @Environment(Router.self) private var router
     let news: [News]
     @State private var all = false
+    @State private var felt = false
     var body: some View {
         let show = all ? news : Array(news.prefix(3))
         VStack(alignment: .leading, spacing: 0) {
@@ -24,9 +25,8 @@ struct SinceYouLeft: View {
                         Spacer(minLength: 6)
                         if let p {
                             Photo(print: p.pic.print()).frame(width: 46, height: 58).padding(3).padding(.bottom, 5).background {
-                                Stock(.card)
-                            }
-                            .shadow(color: .ink.opacity(0.3), radius: 4, y: 2).rotationEffect(.degrees(i % 2 == 0 ? 3 : -2.5))
+                                Stock(.card).shadow(color: .ink.opacity(0.3), radius: 4, y: 2)
+                            }.rotationEffect(.degrees(i % 2 == 0 ? 3 : -2.5))
                         }
                     }.padding(.vertical, 9).contentShape(Rectangle())
                 }.buttonStyle(Dips()).floatIn(Double(i) * 0.07)
@@ -38,7 +38,12 @@ struct SinceYouLeft: View {
                     Color.pencil
                 ).frame(minHeight: 44)
             }
-        }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 34).padding(.bottom, 14)
+        }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 34).padding(.bottom, 14).onScrollVisibilityChange(
+            threshold: 0.4
+        ) { v in
+            guard v, !felt else { return }; felt = true
+            for i in 0..<min(3, news.count) { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.09) { Feel.patter(i) } }
+        }
     }
     private func line(_ n: News) -> String {
         switch n.kind {
@@ -46,7 +51,7 @@ struct SinceYouLeft: View {
         case .said: "\(n.name) said"
         case .stuck: "\(n.name) put \(n.text) on yours."
         case .answered: "\(n.name) answered you"
-        case .named: "\(n.name) said yes, their name's on it."
+        case .named: "\(n.name) said yes, their name’s on it."
         case .pulled: "\(n.name) took a photo of theirs down. Only you have it now."
         case .joined: "\(n.name) is here now."
         }
@@ -73,20 +78,21 @@ struct OwedCard: View {
         let n = shots.count, w = screen.size.width
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                Text("Is this\nyour \(shots[0].who)?").font(.fig(44)).tracking(-1.8).lineSpacing(-6).lineLimit(2).minimumScaleFactor(0.6)
+                Text("Is this\nyour \(shots[0].who)?").font(.fig(44)).tracking(-1.8).lineHeight(.multiple(factor: 0.98)).lineLimit(2)
+                    .minimumScaleFactor(0.6)
                 Spacer(); WhoButton(id: friend.id, name: friend.name) { FaceStamp(friend: friend, size: 64) }
             }
             Text(
                 n == 1
                     ? "You have a photo of them, from before they were here." : "You have \(n) photos of them, from before they were here."
             )
-            .font(.fig(18, .regular)).padding(.top, 8)
+            .font(.fig(18, .regular)).padding(.top, 12)
             // A small stack, which goes to them when you say so.
             ZStack {
                 ForEach(Array(shots.prefix(4).enumerated().reversed()), id: \.element.id) { i, s in
                     Photo(print: store.print(s)).frame(width: w * 0.36, height: w * 0.45).padding(8).padding(.bottom, 18).background {
-                        Stock(.card)
-                    }.shadow(color: .black.opacity(0.28), radius: 8, y: 5).rotationEffect(.degrees([-3, 5, -8, 10][i])).offset(
+                        Stock(.card).shadow(color: .black.opacity(0.28), radius: 8, y: 5)
+                    }.rotationEffect(.degrees([-3, 5, -8, 10][i])).offset(
                         x: CGFloat([0, 34, -36, 60][i]), y: CGFloat(i) * -4
                     )
                     .offset(x: gone ? w : 0, y: gone ? -160 : 0).animation(
@@ -100,7 +106,7 @@ struct OwedCard: View {
                     withAnimation(.settle) { store.handOver(shots, to: friend) }; Feel.play(.done)
                 }
             }.buttonStyle(InkButton())
-            Button("That's somebody else") { withAnimation(.settle) { store.notThem(shots, friend) } }.font(.fig(17)).buttonStyle(.plain)
+            Button("That’s somebody else") { withAnimation(.settle) { store.notThem(shots, friend) } }.font(.fig(17)).buttonStyle(Dips())
                 .frame(
                     maxWidth: .infinity, minHeight: 50)
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 34).padding(.bottom, 14).background { Stock(.envelope) }
@@ -125,8 +131,8 @@ struct LookBack: View {
                 router.go(.photo(store.print(shot)))
             } label: {
                 Photo(print: store.print(shot)).frame(width: w * 0.64, height: w * 0.78).padding(11).padding(.bottom, 30).background {
-                    Stock(.card)
-                }.shadow(color: .black.opacity(0.32), radius: 14, y: 9).rotationEffect(.degrees(2))
+                    Stock(.card).shadow(color: .black.opacity(0.32), radius: 14, y: 9)
+                }.rotationEffect(.degrees(2))
             }.buttonStyle(Dips()).frame(maxWidth: .infinity).padding(.vertical, 28).floatIn(0.1, y: 50, turn: -3)
             if let f = friend, f.reachable {
                 Button("Send it to \(f.name)") {
@@ -157,8 +163,8 @@ struct CastGone: View {
     let name: String
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(name)'s here.").font(.fig(40)).tracking(-1.6)
-            Text("So the example people have gone home. If you miss them, they're in Settings.").font(.fig(18, .regular))
+            Text("\(name)’s here.").font(.fig(40)).tracking(-1.6)
+            Text("So the example people have gone home. If you miss them, they’re in Settings.").font(.fig(18, .regular))
             Button("OK") { withAnimation(.settle) { store.data.instead = nil } }.font(.fig(17)).buttonStyle(.glass)
         }.foregroundStyle(Color.ink).padding(22).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background {
             Stock(.envelope)
