@@ -169,7 +169,9 @@ struct Root: View {
                 if store.data.cast != true { withAnimation { store.bringCast() } }
                 await store.recut(); await store.dressCast(); await store.chins()
             }
-            .modifier(Showing(nearby: nearby)).onChange(of: wantsNearby, initial: true) { _, on in on ? nearby.start() : nearby.stop() }
+            .modifier(Showing(nearby: nearby)).modifier(FirstFlash(joined: store.data.joined)).onChange(of: wantsNearby, initial: true) {
+                _, on in on ? nearby.start() : nearby.stop()
+            }
             .onChange(of: wantsOnline, initial: true) { _, on in on ? online.start() : online.stop() }
             .onChange(of: store.data.mail) { _, _ in
                 nearby.flush(); online.kick(); if !Camera.isTest { store.playCast() }
@@ -624,3 +626,18 @@ struct Stack<C: View>: View {
 }
 
 extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
+
+/// A camera goes off as you walk in. Once, the moment you join.
+private struct FirstFlash: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var calm
+    let joined: Bool
+    @State private var white = 0.0
+    func body(content: Content) -> some View {
+        content.overlay { Color.white.opacity(white).ignoresSafeArea().allowsHitTesting(false) }.onChange(of: joined) { _, on in
+            guard on, !Camera.isTest else { return }; Feel.play(calm ? .done : .flash); guard !calm else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                white = 1; withAnimation(.easeOut(duration: 1)) { white = 0 }
+            }
+        }
+    }
+}
