@@ -86,9 +86,21 @@ struct FriendsScreen: View {
     }
     private var empty: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("It’s quiet\nin here.").font(.fig(34)).tracking(-1.1)
-            Text("Send a friend your link. Their photos show up here once you’ve both said yes.").font(.fig(19, .regular))
-                .foregroundStyle(Color.soft)
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Button {
+                        router.adder = .init()
+                    } label: {
+                        Slot(width: 100, height: 124).rotationEffect(.degrees([-4, 2, 5][i]))
+                    }.buttonStyle(Pop()).floatIn(Double(i) * 0.09, y: 40, turn: [-6, 4, 8][i]).accessibilityLabel("Add a friend")
+                        .accessibilityHidden(i > 0)
+                }
+            }.frame(maxWidth: .infinity).padding(.vertical, 18)
+            Text("Your first three.").font(.fig(34)).tracking(-1.1)
+            Text("Send your link to the people you’d hand your phone to. Their photos show up once you’ve both said yes.").font(
+                .fig(19, .regular)
+            )
+            .foregroundStyle(Color.soft)
             ShareLink(
                 item: Invite.link(store), message: Text(store.data.username.map { "Add me on Papped. I’m @\($0)." } ?? "Add me on Papped.")
             ) { Text("Send my link") }.buttonStyle(InkButton()).padding(.top, 6)

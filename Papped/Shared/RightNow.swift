@@ -12,6 +12,7 @@ struct Said: Shape {
 /// "Right now": what you and your friends are up to, in a few words, for a day. Yours is always first.
 struct Around: View {
     @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
     @State private var writing = false
     @State private var open: Reading?
     private struct Reading: Identifiable { let friend: Friend, now: Now; var id: UUID { now.id } }
@@ -19,7 +20,8 @@ struct Around: View {
         let all = store.nows, my = store.myNow
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Right now").font(.fig(32)).tracking(-0.9); Spacer(); Text("gone in a day").font(.pen(26)).foregroundStyle(Color.soft)
+                Text("Right now").font(.fig(32)).tracking(-0.9); Spacer()
+                if !store.friends.isEmpty { Text("gone in a day").font(.pen(26)).foregroundStyle(Color.soft) }
             }.foregroundStyle(Color.ink).padding(.horizontal, 22)
             Sideways {
                 LazyHStack(alignment: .bottom, spacing: 14) {
@@ -44,6 +46,17 @@ struct Around: View {
                         ) {
                             open = Reading(friend: m.friend, now: m.now); store.heard(m.now)
                         }
+                    }
+                    if store.friends.isEmpty {
+                        Button {
+                            router.adder = .init()
+                        } label: {
+                            VStack(spacing: 5) {
+                                Slot(width: 72, height: 86).padding(.bottom, 1);
+                                Text("Add a friend").font(.fig(15)).foregroundStyle(Color.ink)
+                                    .frame(height: 19)
+                            }.frame(width: 126)
+                        }.buttonStyle(Pop())
                     }
                 }.padding(.horizontal, 22).padding(.vertical, 10)
             }.scrollIndicators(.hidden).frame(height: 216)
@@ -84,6 +97,16 @@ struct Around: View {
     }
 }
 
+/// A place for a photo that isn't here yet.
+struct Slot: View {
+    var width: CGFloat = 92, height: CGFloat = 114
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4).stroke(Color.ink.opacity(0.55), style: .init(lineWidth: 1.6, dash: [6, 5])).frame(
+            width: width, height: height
+        ).overlay { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.ink) }.contentShape(
+            Rectangle())
+    }
+}
 /// Writing yours.
 struct NowWriter: View {
     @Environment(Store.self) private var store
@@ -193,6 +216,11 @@ struct NowReader: View {
                     if !now.text.isEmpty { Text(now.text).font(.fig(24)).multilineTextAlignment(.center) }
                 }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 26).frame(maxWidth: 300).background {
                     Said().fill(Color.card).shadow(color: .ink.opacity(0.18), radius: 5, y: 3)
+                }.overlay(alignment: .bottomTrailing) {
+                    if let sent, sent.isEmoji {
+                        Text(sent).font(.system(size: 58)).rotationEffect(.degrees(9)).shadow(color: .black.opacity(0.25), radius: 3, y: 3)
+                            .offset(x: 18, y: 10).transition(.scale(scale: 3).combined(with: .opacity))
+                    }
                 }.rotationEffect(.degrees(-2))
                 Button {
                     dismiss(); router.who(friend.id, friend.name, store)
@@ -205,7 +233,7 @@ struct NowReader: View {
             }
             Spacer(minLength: 8)
             if let sent {
-                Text("Sent \(sent)").font(.fig(19)).frame(height: 104).transition(.opacity)
+                Text(sent.isEmoji ? "It’s in your chat" : "Sent \(sent)").font(.fig(19)).frame(height: 104).transition(.opacity)
             } else {
                 VStack(spacing: 14) {
                     HStack(spacing: 8) {
@@ -232,11 +260,12 @@ struct NowReader: View {
                 }
             }
         }.foregroundStyle(Color.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).onPaper()
-            .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible).feel(.send, sent)
+            .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible)
     }
     private func answer(_ t: String) {
         guard !t.trimmed.isEmpty else { return }; store.say(t, to: friend.id, quote: now.text.isEmpty ? "your photo" : now.text); text = ""
-        withAnimation { sent = t.isEmoji ? t : "to \(friend.name)" }
+        Feel.play(t.isEmoji ? .stick : .send)
+        withAnimation(.spring(duration: 0.34, bounce: 0.3)) { sent = t.isEmoji ? t : "to \(friend.name)" }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(0.9)); dismiss()
         }

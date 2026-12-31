@@ -63,6 +63,7 @@ struct AddFriendSheet: View {
     @Environment(\.dismiss) private var dismiss
     var invite: Invite?
     @State private var text = ""
+    @State private var own = ""
     @State private var found: Online.Person?
     @State private var trouble: String?
     @State private var busy = false
@@ -131,6 +132,21 @@ struct AddFriendSheet: View {
         }
     }
     @ViewBuilder private var mine: some View {
+        if store.data.name == "You" || store.data.name.isEmpty { unnamed } else { card }
+    }
+    /// Looking around without a name yet. A link from nobody is no use to anybody.
+    private var unnamed: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("First, what do your friends call you?").font(.fig(24)).tracking(-0.5)
+            TextField("Your name", text: $own).font(.pen(44)).textContentType(.givenName).submitLabel(.done).onSubmit(name)
+            Divider().overlay(Color.ink)
+            Button("That’s me", action: name).buttonStyle(InkButton()).disabled(own.trimmed.count < 2)
+        }.padding(.top, 8)
+    }
+    private func name() {
+        guard own.trimmed.count >= 2 else { return }; Feel.play(.done); withAnimation(.settle) { store.rename(own.trimmed) }
+    }
+    @ViewBuilder private var card: some View {
         let u = Invite.link(store)
         VStack(spacing: 14) {
             if let c = Self.code(u) {
