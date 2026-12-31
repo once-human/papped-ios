@@ -75,7 +75,7 @@ struct GalleryGrid: View {
                             ) {
                                 if on { Capsule().fill(Color.flashRed).frame(height: 3).padding(.bottom, 5) }
                             }
-                        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        }.buttonStyle(Dips()).accessibilityAddTraits(on ? .isSelected : [])
                     }
                     if gallery.status == .limited { Button("Choose more") { more() }.font(.fig(18)).foregroundStyle(Color.pencil) }
                 }.padding(.horizontal, 20)
@@ -110,7 +110,7 @@ struct GalleryGrid: View {
                     Text("\(n + 1)").font(.pen(52)).foregroundStyle(.white)
                 }
             }.frame(width: w, height: w * 1.2).clipped().contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(a.creationDate.map { "Photo, \($0.spoken)" } ?? "Photo").accessibilityAddTraits(
+        }.buttonStyle(Dips()).accessibilityLabel(a.creationDate.map { "Photo, \($0.spoken)" } ?? "Photo").accessibilityAddTraits(
             n != nil ? .isSelected : [])
     }
     private func more() {

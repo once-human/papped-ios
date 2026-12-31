@@ -20,6 +20,8 @@ struct PostScreen: View {
     @State private var chosen: [String] = []
     @State private var loading = false
     @State private var refused = false
+    /// How many wouldn't open, usually because they're in iCloud and there's no signal.
+    @State private var missing = 0
     private var count: Int { items.count + mine.count + chosen.count }
     var body: some View {
         // Photos taken in Papped, newest first. Undeveloped film stays a surprise.
@@ -49,7 +51,7 @@ struct PostScreen: View {
                             ForEach(Array(film)) { s in
                                 let on = mine.contains(s.id)
                                 Button {
-                                    withAnimation(.settle) {
+                                    withAnimation(.quick) {
                                         if on { mine.removeAll { $0 == s.id } } else if count < Negative.most { mine.append(s.id) }
                                     }
                                 } label: {
@@ -57,7 +59,7 @@ struct PostScreen: View {
                                         Stock(.card)
                                     }.overlay { GreaseRing(on: on, width: 4).padding(10) }.shadow(
                                         color: .ink.opacity(0.25), radius: 4, y: 3)
-                                }.buttonStyle(.plain).accessibilityLabel("\(s.who), taken in Papped").accessibilityAddTraits(
+                                }.buttonStyle(Dips()).accessibilityLabel("\(s.who), taken in Papped").accessibilityAddTraits(
                                     on ? .isSelected : [])
                             }
                         }.padding(.horizontal, 20).padding(.vertical, 14)
@@ -85,7 +87,7 @@ struct PostScreen: View {
                                 }
                                 Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
                             }.padding(.horizontal, 20).padding(.vertical, 12).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(Dips())
                     }
                     PhotosPicker(
                         selection: $items, maxSelectionCount: max(1, Negative.most - mine.count), selectionBehavior: .continuousAndOrdered,
@@ -114,6 +116,14 @@ struct PostScreen: View {
             } message: {
                 Text("The photo says so itself, in its details. Papped is for things that happened.")
             }
+            .alert(
+                missing == 1 ? "One photo didn’t open" : "\(missing) photos didn’t open",
+                isPresented: Binding(get: { missing > 0 }, set: { if !$0 { missing = 0 } })
+            ) {
+                Button("OK") {}
+            } message: {
+                Text("They may still be in iCloud. Try again when you have a signal.")
+            }
             .onChange(of: router.composed) { _, _ in
                 items = []; mine = []; chosen = []
             }
@@ -123,16 +133,17 @@ struct PostScreen: View {
         Button(action: act) {
             Label(t, systemImage: icon).font(.fig(16)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 50)
                 .overlay(Capsule().stroke(Color.ink, lineWidth: 1.5)).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(Dips())
     }
     /// Photos made by AI tools usually say so in their own details. It won't catch one that has had them stripped.
     static func isMade(_ d: Data) -> Bool { d.range(of: Data("digitalsourcetype/trainedAlgorithmicMedia".utf8)) != nil }
     private func next() {
         loading = true
         Task { @MainActor in
-            var out = mine.compactMap { id in store.image(id).map { Pick(id: id.uuidString, image: $0, taken: true) } }, made = false
+            var out = mine.compactMap { id in store.image(id).map { Pick(id: id.uuidString, image: $0, taken: true) } }, made = false,
+                lost = 0
             for (n, i) in items.enumerated() {
-                guard let d = try? await i.loadTransferable(type: Data.self) else { continue }
+                guard let d = try? await i.loadTransferable(type: Data.self) else { lost += 1; continue }
                 if Self.isMade(d) { made = true; continue }
                 // Shrunk once, here, so a dozen huge photos don't fill the phone's memory.
                 if let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value {
@@ -140,13 +151,13 @@ struct PostScreen: View {
                 }
             }
             for id in chosen {
-                guard let d = await Gallery.data(id) else { continue }; if Self.isMade(d) { made = true; continue }
+                guard let d = await Gallery.data(id) else { lost += 1; continue }; if Self.isMade(d) { made = true; continue }
                 if let u = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0)?.0 } }).value {
                     out.append(Pick(id: id, image: u, taken: false))
                 }
             }
             for k in out.indices { let u = out[k].image; out[k].faces = await Task.detached { Self.faces(u) }.value }
-            loading = false; if made { refused = true }
+            loading = false; if made { refused = true } else { missing = lost }; if made || lost > 0 { Feel.play(.no) }
             if !out.isEmpty { router.picks = out; router.go(.compose) }
         }
     }
@@ -188,7 +199,7 @@ struct ComposeScreen: View {
                         ).padding(.horizontal, 24)
                     }
                     TextField(
-                        "", text: $text, prompt: Text("say something, or don't").foregroundStyle(Color.soft.opacity(0.8)), axis: .vertical
+                        "", text: $text, prompt: Text("say something, or don’t").foregroundStyle(Color.soft.opacity(0.8)), axis: .vertical
                     ).font(.pen(40)).lineLimit(1...6).focused($writing).padding(.horizontal, 24).padding(.top, 14)
                         .onChange(of: text) { _, v in if v.count > 600 { text = String(v.prefix(600)) } }
                     Rectangle().fill(Color.ink.opacity(0.35)).frame(height: 1).padding(.horizontal, 24).padding(.top, 4)
@@ -200,10 +211,10 @@ struct ComposeScreen: View {
             Button {
                 post()
             } label: {
-                Text(
-                    store.friends.isEmpty
-                        ? "Post it" : "Post to \(store.friends.count == 1 ? store.friends[0].name : "\(store.friends.count) friends")"
-                ).font(.fig(18)).foregroundStyle(Color.card).frame(maxWidth: .infinity, minHeight: 42)
+                // Made-up friends don't count.
+                let real = store.friends.filter { !$0.isExample }
+                Text(real.isEmpty ? "Post it" : "Post to \(real.count == 1 ? real[0].name : "\(real.count) friends")").font(.fig(18))
+                    .foregroundStyle(Color.card).frame(maxWidth: .infinity, minHeight: 42)
             }
             .buttonStyle(.glassProminent).tint(.flashRed).disabled(sent || picks.isEmpty).padding(.horizontal, 22).padding(.bottom, 10)
             .frame(maxHeight: .infinity, alignment: .bottom)
@@ -213,24 +224,28 @@ struct ComposeScreen: View {
             let g = await store.guesses(picks); withAnimation(.settle) { guesses = g }
         }
         .confirmationDialog(
-            "Who's this?", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } }), titleVisibility: .visible,
+            "Who’s this?", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } }), titleVisibility: .visible,
             presenting: tapped
         ) { s in
             let guess = named[s.id] == nil ? guesses[s.id] : nil
-            ForEach([guess].compactMap { $0 } + store.friends.filter { $0 != guess }.prefix(12)) { f in
-                Button(f == guess ? "Yes, it's \(f.name)" : f.name) {
+            ForEach([guess].compactMap { $0 } + store.friends.filter { $0.id != guess?.id }.prefix(12)) { f in
+                Button(f == guess ? "Yes, it’s \(f.name)" : f.name) {
                     withAnimation {
-                        named[s.id] = f; if !with.contains(f) { with.append(f) }
+                        named[s.id] = f; if !with.contains(where: { $0.id == f.id }) { with.append(f) }
                     }
                 }
             }
             if named[s.id] != nil {
                 Button("Take the name off", role: .destructive) {
-                    withAnimation { if let f = named.removeValue(forKey: s.id), !named.values.contains(f) { with.removeAll { $0 == f } } }
+                    withAnimation {
+                        if let f = named.removeValue(forKey: s.id), !named.values.contains(where: { $0.id == f.id }) {
+                            with.removeAll { $0.id == f.id }
+                        }
+                    }
                 }
             }
         } message: { _ in
-            Text("They're asked first.")
+            Text("They’re asked first.")
         }
     }
     private func photo(_ p: Pick) -> some View {
@@ -253,7 +268,7 @@ struct ComposeScreen: View {
                                         .offset(y: 30)
                                 }
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).frame(width: max(44, r.width * (w - 20) * 1.35), height: max(44, r.height * h * 1.35))
+                        }.buttonStyle(Dips()).frame(width: max(44, r.width * (w - 20) * 1.35), height: max(44, r.height * h * 1.35))
                             .position(x: r.midX * (w - 20), y: r.midY * h).accessibilityLabel(
                                 f?.name ?? maybe.map { "Is this \($0.name)?" } ?? "Somebody. Tap to say who.")
                     }
@@ -262,39 +277,46 @@ struct ComposeScreen: View {
             HStack {
                 if p.taken { TakenMark() }; Spacer()
             }.padding(.horizontal, 4).frame(height: 46)
-        }.padding([.horizontal, .top], 10).background { Stock(.card) }.shadow(color: .ink.opacity(0.28), radius: 12, y: 8)
+        }.padding([.horizontal, .top], 10).background { Stock(.card).shadow(color: .ink.opacity(0.28), radius: 12, y: 8) }
     }
     private var people: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Who's in it?").font(.fig(26)).tracking(-0.6)
+            Text("Who’s in it?").font(.fig(26)).tracking(-0.6)
             Sideways {
                 HStack(spacing: 16) {
                     ForEach(store.likely(with: with)) { f in
-                        let on = with.contains(f)
+                        let on = with.contains { $0.id == f.id }
                         Button {
                             withAnimation(.settle) {
-                                if on { with.removeAll { $0 == f }; named = named.filter { $0.value != f } } else { with.append(f) }
+                                if on {
+                                    with.removeAll { $0.id == f.id }; named = named.filter { $0.value.id != f.id }
+                                } else {
+                                    with.append(f)
+                                }
                             }
                         } label: {
                             VStack(spacing: 7) {
                                 FaceStamp(friend: f, size: 58).overlay { GreaseRing(on: on, width: 4).padding(-3) };
                                 Text(f.name).font(.fig(14)).lineLimit(1)
                             }.frame(width: 74)
-                        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        }.buttonStyle(Dips()).accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }.padding(.horizontal, 24).padding(.vertical, 5)
             }.scrollIndicators(.hidden).padding(.horizontal, -24)
             Text(
                 with.isEmpty
                     ? "Naming is optional."
-                    : "\(with.map(\.name).formatted(.list(type: .and))) will be asked. Until then, nobody else sees the name."
+                    : "\(with.map(\.name).formatted(.list(type: .and))) will be asked. Until then, nobody else sees the name. They can also take the photo down."
             ).font(.fig(16, .regular)).foregroundStyle(Color.soft)
         }.padding(.horizontal, 24).padding(.top, 30)
     }
     private func post() {
         sent = true; writing = false; let images = router.picks.map { ($0.image, $0.taken) }
-        guard store.share(images, text: text, with: with) != nil else { sent = false; return }
-        router.composed += 1; router.picks = []; router.home(.issue); router.paths[.make] = []
+        Task { @MainActor in
+            let ready = await Task.detached(priority: .userInitiated) { Negative.pack(images) }.value
+            guard store.share(packed: ready, text: text, with: with) != nil else { sent = false; Feel.play(.no); return }
+            router.composed += 1; router.picks = []; router.home(.issue); router.paths[.make] = []
+        }
     }
 }
 
@@ -303,8 +325,8 @@ struct TakenMark: View {
     var ink = Color.pencil
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "camera.fill").font(.system(size: 9)); Text("Taken in Papped").font(.fig(12))
-        }.foregroundStyle(ink).padding(.horizontal, 9).frame(height: 23).overlay(Capsule().stroke(ink, lineWidth: 1.2)).rotationEffect(
+            Image(systemName: "camera.fill").font(.system(size: 11)); Text("Taken in Papped").font(.fig(13))
+        }.foregroundStyle(ink).padding(.horizontal, 9).frame(height: 25).overlay(Capsule().stroke(ink, lineWidth: 1.2)).rotationEffect(
             .degrees(-1.5)
         ).fixedSize()
     }
@@ -331,7 +353,7 @@ struct PostGrid: View {
                                 ).padding(8)
                             }
                         }
-                    }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString).accessibilityLabel(
+                    }.buttonStyle(Dips()).zoomFrom("pap-" + p.id.uuidString).accessibilityLabel(
                         p.text?.isEmpty == false ? p.text! : "Photo")
                 }
             }.padding(.horizontal, 0)

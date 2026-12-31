@@ -47,7 +47,10 @@ struct Drawer<C: View>: View {
         .task {
             // Made just after the camera has opened, so neither has to wait for the other.
             try? await Task.sleep(for: .milliseconds(650)); ready = true
-            guard peek > 0, !calm, !pull.held, !router.posting else { return }
+            // Only while you're still learning that it's there.
+            let seen = UserDefaults.standard.integer(forKey: "drawer")
+            guard peek > 0, !calm, !pull.held, !router.posting, seen < 3 else { return }
+            UserDefaults.standard.set(seen + 1, forKey: "drawer")
             // Up, over the edge, and down again. Then once more, lower, the way something with weight in it would.
             Feel.play(.bounce)
             for (up, wait) in [(74.0, 260), (26.0, 190)] {
@@ -121,11 +124,8 @@ private struct Peeks: View {
                             [Color.envelope, .flashRed, Ink.blue.color, Ink.pink.color, .ink, .envelope][i]
                         }
                     }.frame(width: w, height: w * 1.2).clipped().padding([.top, .horizontal], 4).padding(.bottom, 12).background {
-                        Stock(.card)
-                    }
-                    .shadow(
-                        color: .ink.opacity(0.25), radius: 4, y: 2
-                    ).rotationEffect(.degrees([-4, 2.5, -1.5, 3.5, -3, 2][i] * (1 - min(1, open * 4)))).offset(
+                        Stock(.card).shadow(color: .ink.opacity(0.25), radius: 4, y: 2)
+                    }.rotationEffect(.degrees([-4, 2.5, -1.5, 3.5, -3, 2][i] * (1 - min(1, open * 4)))).offset(
                         y: [4, 0, 6, 1, 5, 2][i] - open * 40 * Double(6 - i) / 6 - max(0, hop) * [6, 15, 9, 18, 8, 13][i])
                 }
             }.fixedSize().frame(width: screen.size.width, alignment: .leading).padding(.leading, 18)
