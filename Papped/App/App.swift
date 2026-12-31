@@ -34,6 +34,8 @@ enum Route: Hashable {
     /// The "Add a friend" sheet, with whatever link opened it.
     struct Adding: Identifiable { let id = UUID(); var invite: Invite? }
     var adder: Adding?
+    /// A friend's link that was opened before signing up.
+    var kept: Invite?
     /// The face check, when it's done after signing up.
     var checking = false
     /// Finishing sign-up, for someone who only looked around first.
@@ -98,9 +100,10 @@ struct Root: View {
                         ?? .welcome
                 ) { guest in
                     withAnimation(.easeInOut(duration: 0.8)) {
-                        if guest { store.data.name = "You" }; store.data.joined = true; store.seed(); store.setNight()
+                        if guest { store.data.name = "You" }; store.startKey(); store.data.joined = true; store.seed(); store.setNight()
+                        // A guest's phone has nothing online to put back. If there turns out to be something, the first round finds it.
                     }
-                    if !Camera.isTest { store.identity.save() }
+                    if let i = router.kept { router.kept = nil; router.adder = .init(invite: i) }
                 }.transition(.opacity)
             }
             if let c = router.capture { capture(c).modifier(Behind()).underClock().transition(.opacity).zIndex(2) }
@@ -125,9 +128,17 @@ struct Root: View {
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
                 Feel.warm(); Store.sweep(); nearby.desk = store; store.dropOld(); online.attach(store)
+                online.still = { [store] in MenuFace.still(store) }
                 store.tell = { id, t in if store.data.shy != true { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
             }
-            .onChange(of: phase, initial: true) { _, p in if p == .active { store.setNight(); store.freshenCast() } }
+            .onChange(of: phase, initial: true) { _, p in
+                if p == .active { if store.keyless { store.settleKey() }; store.setNight(); store.freshenCast() } else { store.flush() }
+            }
+            .alert("Your iPhone is full", isPresented: Binding(get: { store.noRoom }, set: { store.noRoom = $0 })) {
+                Button("OK") {}
+            } message: {
+                Text("Papped couldn't save the last thing. Make some room, or it won't be here when you come back.")
+            }
             .task(id: store.data.joined) {
                 guard store.data.joined, !Camera.isTest else { return }
                 // While it's being tried out, everyone starts with company. Once.
@@ -142,7 +153,10 @@ struct Root: View {
             .onChange(of: store.tray, initial: true) { _, s in stock(s) }
             .onOpenURL { u in
                 // A friend's link, or their code seen through the camera.
-                if store.data.joined, let i = Invite(u) { router.capture = nil; router.adder = .init(invite: i); return }
+                if let i = Invite(u) {
+                    // Not joined yet, so it waits until you have. It's probably why you're here.
+                    if store.data.joined { router.capture = nil; router.adder = .init(invite: i) } else { router.kept = i }; return
+                }
                 // Tapping the widget opens the photo it was showing.
                 guard store.data.joined, u.host() == "pap", let p = store.feed.first(where: { $0.id.uuidString == u.lastPathComponent })
                 else {
@@ -165,7 +179,7 @@ struct Root: View {
             .fullScreenCover(isPresented: Binding(get: { router.checking }, set: { router.checking = $0 })) { recheck }
             .fullScreenCover(isPresented: Binding(get: { router.joining }, set: { router.joining = $0 })) {
                 SignUp(start: .phone, close: { router.joining = false }) { _ in
-                    router.joining = false; store.identity.save()
+                    router.joining = false; store.startKey()
                 }.environment(store).environment(online).environment(\.screen, screen)
             }
             .onChange(of: wantsCamera, initial: true) { _, on in on ? camera.start() : camera.stop() }
@@ -207,6 +221,7 @@ struct Root: View {
             selection: Binding(
                 get: { router.tab },
                 set: { t in
+                    if MenuBar.shared.helping { return }
                     if t == .camera {
                         Feel.play(.focus); router.open(.camera(nil))
                     } else if t == router.tab {
@@ -244,7 +259,7 @@ struct Root: View {
         }
         .tint(.ink)
         // Out of the way as you scroll down, and back as soon as you scroll up.
-        .modifier(Shrinks()).onChange(of: router.tab) { _, _ in MenuBar.shared.reset() }.feel(.scribble, router.tab)
+        .tabBarMinimizeBehavior(.onScrollDown).onChange(of: router.tab) { _, _ in MenuBar.shared.reset() }.feel(.tab, router.tab)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
