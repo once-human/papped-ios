@@ -35,20 +35,26 @@ import UIKit
     @ObservationIgnored private var saved = Data()
     @ObservationIgnored private var savedAt = Date.distantPast
     @ObservationIgnored private var faces: [String: UIImage] = [:]
+    /// The still picture strangers may see, made only when it's needed.
+    @ObservationIgnored var still: (() -> UIImage?)?
 
     init(_ server: Server? = Server()) { self.server = server }
     var exists: Bool { server != nil }
     var isOn: Bool { me?.phone == true && me?.inside == true }
     private func need() throws -> (Server, Store, Identity) {
-        guard let server, let store else { throw Trouble.refused(0, "Papped isn't online yet.") }; return (server, store, store.identity)
+        guard let server, let store else { throw Trouble.refused(0, "Papped isn't online yet.") }
+        guard !store.keyless else {
+            throw Trouble.refused(0, "Your key hasn't come from iCloud Keychain yet. Check that it's on, then try again.")
+        }
+        return (server, store, store.identity)
     }
     func attach(_ s: Store) { store = s }
 
     // MARK: Signing up
     /// The text to send us. Whoever's number it comes from is who you are, so nobody can type in somebody else's.
     func askForText() async throws -> Text {
-        let (s, st, me) = try need(); if !st.data.joined, !Camera.isTest { me.save() }
-        return try await s.json(Text.self, "POST", "/v1/start", [:], as: me)
+        let (s, st, _) = try need(); if !st.data.joined { st.startKey() }
+        return try await s.json(Text.self, "POST", "/v1/start", [:], as: st.identity)
     }
     @discardableResult func refresh() async throws -> Me {
         let (s, st, i) = try need(), m = try await s.json(Me.self, "GET", "/v1/me", as: i)
@@ -131,16 +137,31 @@ import UIKit
         let (s, st, i) = try need()
         try await refresh(); if offline { offline = false }
         guard isOn else { try await Task.sleep(for: .seconds(hold == 0 ? 0 : 8)); return }
-        try await openDoors()
+        // A phone that starts again has to get everything back before it says or saves anything. Otherwise nothing replaces everything.
+        if st.data.whole != true { _ = try await bringBack() }
+        try await openDoors(); try await showPicture()
         let a = try await s.json([Person].self, "GET", "/v1/asks", as: i).filter {
             !st.isFriend($0.id) && !st.isBlocked($0.id) && Identity.id(of: $0.card) == $0.id
         }
         if a != asks { asks = a }
-        kick(); try await collect(try await s.json([Waiting].self, "GET", "/v1/box?wait=0", as: i)); await pushing?.value
+        kick(); try await collect(try await s.json([Waiting].self, "GET", "/v1/box?wait=0", as: i))
+        // Something big going out doesn't hold up what's coming in.
+        if hold == 0 { await pushing?.value }
         try await receipts(); try await fetchMissing(); try await backUp()
         if hold > 0 {
-            try await collect(try await s.json([Waiting].self, "GET", "/v1/box?wait=\(hold)", as: i, timeout: Double(hold) + 20))
+            let l = try await s.json([Waiting].self, "GET", "/v1/box?wait=\(hold)", as: i, timeout: Double(hold) + 20)
+            // Only things that can't be taken in yet. The server answers at once, so wait here instead.
+            if !l.isEmpty, l.allSatisfy({ stuck.contains($0.letter) }) {
+                try await Task.sleep(for: .seconds(hold)); if st.waiting.count < 500, !st.full { stuck = [] }
+            }
+            try await collect(l)
         }
+    }
+    /// What strangers see matches the switch, even if the phone was offline when it was changed.
+    private func showPicture() async throws {
+        guard let m = me, let st = store, let has = m.portrait else { return }; let want = st.data.strangers == true
+        if has, !want { try await sendPicture(nil); me?.portrait = false }
+        if want, !has, let u = still?() { try await sendPicture(u); me?.portrait = true }
     }
     /// Something new to send. Runs beside the line that's waiting, so nothing you do has to wait for it.
     func kick() {
@@ -166,6 +187,8 @@ import UIKit
             guard let card = f.card, (shut[f.id] ?? .distantPast) < .now, let door = i.door(to: card, box: f.id) else { continue }
             for l in st.waitingFor(f.id) where !stuck.contains(l.id) {
                 if let d = st.data.posted?[l.id.uuidString], -d.timeIntervalSinceNow < 30 * 86400 { continue }
+                // From here on it's too late to change it quietly. Taking it back means telling their phone.
+                st.leaving.insert(l.id); defer { st.leaving.remove(l.id) }
                 guard var n = st.note(l.id, for: f.id) else { st.delivered(l.id); continue }
                 do {
                     if n.kind == .pap, var p = n.pap {
@@ -211,13 +234,26 @@ import UIKit
         let (s, st, i) = try need(), k = file.uuidString
         if let b = st.data.blobs?[k], st.data.lent?.contains(k) == true { return b }
         guard let raw = st.raw(file) else { throw Trouble.refused(413, "That photo is missing.") }
-        let key = SymmetricKey(size: .bits256), id = Server.hex(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) })
-        let box = try ChaChaPoly.seal(raw, using: key, authenticating: Data(id.utf8)).combined
-        try await s.call("PUT", "/v1/blob/\(id)", box, as: i, timeout: 180)
-        let b = Blob(id: id, key: key.withUnsafeBytes { Data($0) })
+        // Its place and key are written down first. If this stops halfway, the next try goes to the same place.
+        let b: Blob
+        if let old = st.data.blobs?[k] {
+            b = old
+        } else {
+            b = Blob(id: Server.hex(Self.random()), key: Self.random()); st.data.blobs = (st.data.blobs ?? [:]).merging([k: b]) { $1 }
+        }
+        let box = try ChaChaPoly.seal(raw, using: .init(data: b.key), authenticating: Data(b.id.utf8)).combined
+        try await s.call("PUT", "/v1/blob/\(b.id)", box, as: i, timeout: 180)
         // Deleted while it was uploading.
-        guard st.raw(file) != nil else { st.data.trash = (st.data.trash ?? []) + [id]; throw Trouble.refused(413, "That photo is gone.") }
-        st.data.blobs = (st.data.blobs ?? [:]).merging([k: b]) { $1 }; st.data.lent = (st.data.lent ?? []) + [k]; return b
+        guard st.has(file) else { st.data.trash = (st.data.trash ?? []) + [b.id]; throw Trouble.refused(413, "That photo is gone.") }
+        st.data.lent = (st.data.lent ?? []).filter { $0 != k } + [k]; return b
+    }
+    private static func random() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
+    /// Lends each photo. One that won't go doesn't hold up the others.
+    private func lendAll(_ files: [UUID]) async throws {
+        guard let st = store else { return }
+        for f in files where st.has(f) {
+            do { _ = try await lend(f) } catch Trouble.refused(_, _) { continue }
+        }
     }
     private func open(_ b: Blob) async throws -> Data {
         let (s, _, _) = try need()
@@ -254,7 +290,9 @@ import UIKit
                     // Only somebody holding their key could have written this, so they've said yes.
                     if let p = st.data.pending?.first(where: { $0.id == from }), !st.isFriend(from) { st.befriend(p.card, p.name) }
                     shut[from] = nil
-                    for (f, b) in n.pap?.blobs ?? [:] {
+                    // Only the photos that are in it, and never more than a post can have.
+                    let named = Set((n.pap?.files ?? []).prefix(Negative.most).map(\.uuidString))
+                    for (f, b) in n.pap?.blobs ?? [:] where named.contains(f) {
                         do { n.photos = (n.photos ?? [:]).merging([f: try await open(b)]) { $1 } } catch Trouble.refused(404, _) {}
                     }
                     guard st.receive(n, from: from, by: nil) else { stuck.insert(w.letter); continue }
@@ -266,7 +304,12 @@ import UIKit
         if !list.isEmpty { try await openDoors(); kick() }
     }
     private func receipts() async throws {
-        let (s, st, _) = try need(), all = (st.data.posted ?? [:]).keys.sorted()
+        let (s, st, _) = try need(), live = Set((st.data.mail ?? [:]).values.joined().map(\.id.uuidString))
+        // Taken back while it was on its way, so there's nothing left to hear about.
+        if st.data.posted?.keys.contains(where: { !live.contains($0) }) == true {
+            st.data.posted = st.data.posted?.filter { live.contains($0.key) }
+        }
+        let all = (st.data.posted ?? [:]).keys.sorted()
         for k in stride(from: 0, to: all.count, by: 200) {
             let r = try await s.json([Signed].self, "POST", "/v1/receipts", ["letters": Array(all[k..<min(all.count, k + 200)])])
             if !r.isEmpty { st.confirmed(r.map { Receipt(letter: $0.letter, sig: $0.sig) }) }
@@ -277,16 +320,16 @@ import UIKit
     /// Everything except chats and undeveloped film, locked with a key only your iPhones have.
     private func backUp(now: Bool = false) async throws {
         let (s, st, i) = try need(); guard st.data.joined, now || -savedAt.timeIntervalSinceNow > 60 else { return }
-        for x in st.data.shots where x.stage == .printed && x.example != true { _ = try await lend(x.id) }
-        for f in st.own.flatMap(\.files) + st.myFaces.compactMap({ $0 }) where st.raw(f) != nil {
-            _ = try await lend(f)
-        }
+        try await lendAll(
+            st.data.shots.filter { $0.stage != .roll && $0.example != true }.map(\.id) + st.own.flatMap(\.files)
+                + (st.myFaces + [st.data.cover]).compactMap { $0 })
         var d = Store.withoutCast(st.data); d.chats = nil; d.held = nil; d.taken = nil;
         // The photo from the face check isn't backed up, not even locked. A new iPhone asks you to do the check again.
         if let p = d.portrait { d.blobs?[p.uuidString] = nil }; d.portrait = nil; d.faced = nil;
-        d.shots = d.shots.filter { $0.stage == .printed && $0.example != true }
+        d.shots = d.shots.filter { $0.stage != .roll && $0.example != true }; d.me = nil; d.whole = nil
         d.mail = d.mail?.mapValues { $0.filter { $0.kind != .chat && $0.kind != .photo } }
-        let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+        let e = JSONEncoder(); e.outputFormatting = .sortedKeys;
+        e.nonConformingFloatEncodingStrategy = Store.writer.nonConformingFloatEncodingStrategy
         guard let j = try? e.encode(d) else { return }; let h = Data(SHA256.hash(data: j)); guard h != saved else { return }
         try await s.call("PUT", "/v1/vault", try ChaChaPoly.seal(j, using: i.vaultKey).combined, as: i, timeout: 180); saved = h;
         savedAt = .now
@@ -294,14 +337,18 @@ import UIKit
     #if DEBUG
         func forceBackup() { savedAt = .distantPast }
     #endif
-    /// On a new iPhone, with the key back from iCloud Keychain: everything as it was.
+    /// On a new iPhone, with the key back from iCloud Keychain: everything as it was. False means there was no backup.
     func bringBack() async throws -> Bool {
         let (s, st, i) = try need(), d: Data
-        do { d = try await s.call("GET", "/v1/vault", as: i, timeout: 180) } catch Trouble.refused(404, _) { return false }
+        do { d = try await s.call("GET", "/v1/vault", as: i, timeout: 180) } catch Trouble.refused(404, _) {
+            st.data.whole = true; return false
+        }
+        // It's there and it won't open. That isn't the same as having none, so nothing here may replace it.
         guard let j = try? ChaChaPoly.open(ChaChaPoly.SealedBox(combined: d), using: i.vaultKey),
-            var v = try? JSONDecoder().decode(Store.Saved.self, from: j)
-        else { return false }
-        v.joined = true; v.seeded = true; v.cast = true; v.seen = nil; st.restore(v); doors = ""
+            var v = (try? Store.reader.decode(Store.Saved.self, from: j)) ?? Store.rescue(j)
+        else { throw Trouble.refused(0, "Your backup is there, but it won't open on this iPhone yet. Update Papped and try again.") }
+        // `whole` comes last. If the connection drops halfway, the next round carries on from here.
+        v.joined = true; v.seeded = true; v.cast = true; v.seen = nil; v.whole = nil; st.restore(v); doors = ""
         // A month of chats, both sides.
         var after = ""; later = []; defer { later = nil }
         while true {
@@ -314,13 +361,13 @@ import UIKit
         try await fetchMissing()
         // Friends' pictures aren't in the backup. Their phones send them again.
         for f in st.friends where f.card != nil { st.post([Letter(kind: .wave, ref: UUID())], to: f.id) }
-        return true
+        st.data.whole = true; return true
     }
     /// Photos we know about but don't have, which only happens after moving to a new phone.
     private func fetchMissing() async throws {
         let (_, st, _) = try need()
         for (k, b) in st.data.blobs ?? [:] {
-            guard let f = UUID(uuidString: k), st.raw(f) == nil else { continue }
+            guard let f = UUID(uuidString: k), !st.has(f) else { continue }
             do { let d = try await open(b); _ = st.write(d, f, UIImage(data: d)) } catch Trouble.refused(404, _) { st.data.blobs?[k] = nil }
         }
     }
