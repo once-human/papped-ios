@@ -45,8 +45,7 @@ struct ChatScreen: View {
                             .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 3)
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 12).animation(.settle, value: all)
-                }.defaultScrollAnchor(.bottom).scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).background(
-                    Color.paper.ignoresSafeArea())
+                }.defaultScrollAnchor(.bottom).scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).onPaper()
             }
         } glass: {
             EmptyView()
@@ -348,7 +347,7 @@ struct Bubble: View {
         }
     }
     private func print(_ p: Print, _ w: CGFloat) -> some View {
-        Photo(print: p).frame(width: w, height: w * 1.25).padding(6).padding(.bottom, 8).background(Color.card).shadow(
+        Photo(print: p).frame(width: w, height: w * 1.25).padding(6).padding(.bottom, 8).background { Stock(.card) }.shadow(
             color: .ink.opacity(0.22), radius: 6, y: 4
         ).rotationEffect(.degrees(message.mine ? 1.5 : -1.5)).padding(6).accessibilityElement().accessibilityLabel("Photo")
     }

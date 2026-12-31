@@ -5,7 +5,7 @@ enum Darkcloth {
     /// Draws a view, paper and all, at three times its size.
     @MainActor static func image<V: View>(_ v: V, store: Store, screen: Screen) -> Image? {
         let r = ImageRenderer(
-            content: v.overlay { Paper() }.environment(store).environment(\.screen, screen).environment(\.still, true).environment(
+            content: v.environment(store).environment(\.screen, screen).environment(\.still, true).environment(
                 \.colorScheme, .light))
         r.scale = 3; r.isOpaque = true
         return r.uiImage.map { Image(uiImage: $0) }
@@ -34,7 +34,7 @@ struct Wanted: View {
                     GreaseRing(on: true, width: 6).frame(width: 150, height: 170).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Text("no photo yet").font(.pen(28)).foregroundStyle(Color.envelope).padding(14).opacity(photo == nil ? 1 : 0)
-            }.frame(height: 218).padding(10).padding(.bottom, 54).background(Color.card).overlay(alignment: .bottomLeading) {
+            }.frame(height: 218).padding(10).padding(.bottom, 54).background { Stock(.card) }.overlay(alignment: .bottomLeading) {
                 Text(name).font(.pen(52)).lineLimit(1).minimumScaleFactor(0.5).padding(.horizontal, 18).padding(.bottom, 4)
             }
             .shadow(color: .ink.opacity(0.3), radius: 10, y: 6).rotationEffect(.degrees(-1.6)).padding(.top, 18)
@@ -44,7 +44,7 @@ struct Wanted: View {
             Text(times == 0 ? "If found, hold still." : "They had it coming.").font(.pen(33)).foregroundStyle(Color.pencil).padding(.top, 2)
             Spacer(minLength: 0)
             Text("Papped").font(.fig(26, .semibold)).tracking(-1.2)
-        }.foregroundStyle(Color.ink).padding(26).frame(width: 360, height: 640, alignment: .topLeading).background(Color.paper)
+        }.foregroundStyle(Color.ink).padding(26).frame(width: 360, height: 640, alignment: .topLeading).background { Stock(.paper) }
     }
 }
 
@@ -58,7 +58,7 @@ struct WantedSheet: View {
     var body: some View {
         let poster = Wanted(name: name, by: store.data.name, times: store.times(name), photo: store.shots(of: name).first.map(store.print))
         VStack(spacing: 22) {
-            poster.overlay { Paper() }.compositingGroup().scaleEffect(0.8).frame(width: 288, height: 512).shadow(
+            poster.compositingGroup().scaleEffect(0.8).frame(width: 288, height: 512).shadow(
                 color: .black.opacity(0.3), radius: 18, y: 10
             ).expose()
             HStack(spacing: 10) {

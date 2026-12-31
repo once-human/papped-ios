@@ -149,7 +149,7 @@ struct StickerMaker: View {
                     button("Paste", "doc.on.clipboard") { if let u = UIPasteboard.general.image { start(u) } }
                 }
             }.padding(.horizontal, 14).padding(.bottom, 14)
-        }.foregroundStyle(Color.ink).background { Color.paper.overlay { Paper() }.ignoresSafeArea() }.ignoresSafeArea(
+        }.foregroundStyle(Color.ink).onPaper().ignoresSafeArea(
             .keyboard, edges: typing ? [] : .bottom
         )
         #if DEBUG
@@ -287,7 +287,7 @@ struct StickerScreen: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Stickers").font(.fig(60)).tracking(-3).foregroundStyle(Color.ink).padding(.horizontal, 20)
                 StickerDrawer()
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Color.paper.ignoresSafeArea())
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).onPaper()
         } glass: {
             EmptyView()
         }

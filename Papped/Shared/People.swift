@@ -47,7 +47,7 @@ struct FriendList<R: View>: View {
                     Text(find.isEmpty ? "Nobody to show yet." : "Nobody called that.").font(.pen(32)).foregroundStyle(Color.soft)
                 }
             }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.bottom, 30)
-        }.scrollDismissesKeyboard(.interactively).background(Color.paper.ignoresSafeArea()).presentationDetents([.medium, .large])
+        }.scrollDismissesKeyboard(.interactively).onPaper().presentationDetents([.medium, .large])
     }
 }
 extension Friend {
@@ -127,6 +127,6 @@ struct TagSheet: View {
                 Button("It's me, add my name") { withAnimation { store.claim(now) } }.buttonStyle(InkButton()).padding(.horizontal, 22)
                     .padding(.vertical, 12)
             }
-        }.background(Color.paper.ignoresSafeArea()).feel(.done, told)
+        }.onPaper().feel(.done, told)
     }
 }

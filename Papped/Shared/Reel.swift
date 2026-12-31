@@ -120,7 +120,7 @@ struct FlipView: View {
             if still, let i = r?.first {
                 Image(decorative: i, scale: 1).resizable().interpolation(.high)
             } else if let r {
-                Projector(reel: r, late: Double(flip.file?.uuid.0 ?? 0) / 30, calm: calm)
+                Projector(reel: r, late: Double(flip.file?.uuid.0 ?? 0) / 30, calm: calm || store.data.stillFaces == true)
             } else {
                 Color.clear
             }

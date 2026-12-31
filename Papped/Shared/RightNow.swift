@@ -21,7 +21,7 @@ struct Around: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Right now").font(.fig(32)).tracking(-0.9); Spacer(); Text("gone in a day").font(.pen(26)).foregroundStyle(Color.soft)
             }.foregroundStyle(Color.ink).padding(.horizontal, 22)
-            ScrollView(.horizontal) {
+            Sideways {
                 LazyHStack(alignment: .bottom, spacing: 14) {
                     note(
                         my?.text.isEmpty == false ? my!.text : my != nil ? "a photo" : "What are you up to?", photo: my?.file, name: "You",
@@ -146,25 +146,23 @@ struct NowWriter: View {
                 .foregroundStyle(Color.soft)
                 .multilineTextAlignment(.center).padding(.horizontal, 20)
             Spacer(minLength: 0)
-        }.foregroundStyle(Color.ink).padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity).background(
-            Color.paper.ignoresSafeArea()
-        )
-        .presentationDetents([.large]).onAppear {
-            on = true; if let n = store.myNow { text = n.text; photo = n.file.flatMap(store.image) }
-        }
-        .onChange(of: picked) { _, p in
-            guard let p else { return }; picked = nil
-            Task { @MainActor in
-                if let d = try? await p.loadTransferable(type: Data.self), !PostScreen.isMade(d), let u = UIImage(data: d) {
-                    withAnimation { photo = u }
+        }.foregroundStyle(Color.ink).padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity).onPaper()
+            .presentationDetents([.large]).onAppear {
+                on = true; if let n = store.myNow { text = n.text; photo = n.file.flatMap(store.image) }
+            }
+            .onChange(of: picked) { _, p in
+                guard let p else { return }; picked = nil
+                Task { @MainActor in
+                    if let d = try? await p.loadTransferable(type: Data.self), !PostScreen.isMade(d), let u = UIImage(data: d) {
+                        withAnimation { photo = u }
+                    }
                 }
             }
-        }
-        .fullScreenCover(isPresented: $shooting) {
-            QuickCamera { u in
-                shooting = false; if let u { withAnimation { photo = u } }
-            }.ignoresSafeArea()
-        }
+            .fullScreenCover(isPresented: $shooting) {
+                QuickCamera { u in
+                    shooting = false; if let u { withAnimation { photo = u } }
+                }.ignoresSafeArea()
+            }
     }
     private func chip(_ t: String, _ i: String) -> some View {
         Label(t, systemImage: i).font(.fig(16)).padding(.horizontal, 15).frame(height: 42).background(Color.card, in: Capsule()).shadow(
@@ -228,7 +226,7 @@ struct NowReader: View {
                     }
                 }
             }
-        }.foregroundStyle(Color.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper.ignoresSafeArea())
+        }.foregroundStyle(Color.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).onPaper()
             .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible).feel(.send, sent)
     }
     private func answer(_ t: String) {

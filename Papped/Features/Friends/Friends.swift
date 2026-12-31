@@ -59,7 +59,7 @@ struct FriendsScreen: View {
                     }
                     Color.clear.frame(height: 40)
                 }.foregroundStyle(Color.ink)
-            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).onPaper()
         } glass: {
             EmptyView()
         }
@@ -106,7 +106,7 @@ struct FriendsScreen: View {
                     Button("Not now") { Task { await online.decline(p) } }.font(.fig(18)).frame(maxWidth: .infinity, minHeight: 58).overlay(
                         Capsule().stroke(Color.ink, lineWidth: 1.5))
                 }.buttonStyle(.plain)
-            }.padding(22).background(Color.envelope).padding(.top, 14).transition(.opacity)
+            }.padding(22).background { Stock(.envelope) }.padding(.top, 14).transition(.opacity)
         }
     }
     private var empty: some View {
@@ -212,7 +212,7 @@ struct FriendsScreen: View {
                         }.buttonStyle(.plain).disabled(nearby.asking.contains(p.id))
                     }.frame(height: 72)
                 }
-            }.padding(22).padding(.vertical, 8).background(Color.envelope).padding(.top, 34).transition(.opacity)
+            }.padding(22).padding(.vertical, 8).background { Stock(.envelope) }.padding(.top, 34).transition(.opacity)
         }
         ForEach(store.data.pending ?? []) { p in
             HStack {
@@ -303,7 +303,7 @@ struct FriendScreen: View {
                             line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
                             sub: (f.username.map { "@\($0), " } ?? "")
                                 + (f.isExample ? "an example" : "friends since \(f.since.formatted(.dateTime.day().month(.wide)))"),
-                            live: f.portrait, faced: f.faced,
+                            faced: f.faced,
                             face: .friend(f),
                             papped: f.papped ?? issues.first?.pappedBy,
                             caught: f.caught ?? issues.first?.caught
@@ -340,7 +340,7 @@ struct FriendScreen: View {
                                             : "They'll arrive when you, or a friend you share, next see them."))
                             ).font(
                                 .fig(18)
-                            ).padding(22).frame(maxWidth: .infinity, alignment: .leading).background(Color.envelope).padding(.top, 40)
+                            ).padding(22).frame(maxWidth: .infinity, alignment: .leading).background { Stock(.envelope) }.padding(.top, 40)
                         }
                         Together(friend: f)
                         if !posts.isEmpty { PostGrid(posts: posts).padding(.top, 50) }
@@ -348,7 +348,7 @@ struct FriendScreen: View {
                             .top, 50)
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
-                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
             } glass: {
                 EmptyView()
             }

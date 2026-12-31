@@ -90,7 +90,7 @@ struct RealScreen: View {
                         "Nobody can promise zero fakes. We make them slow, lonely and pointless."
                     ).font(.pen(31)).foregroundStyle(Color.pencil).floatIn()
                 }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.bottom, 70)
-            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
         } glass: {
             EmptyView()
         }

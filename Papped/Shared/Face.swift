@@ -176,7 +176,7 @@ struct PictureEditor: View {
     }
     /// Your letter, and the pictures you kept. Tap to wear one, hold to delete it.
     private func shelf(_ all: [Flip]) -> some View {
-        ScrollView(.horizontal) {
+        Sideways {
             HStack(spacing: 12) {
                 if store.data.flip != nil {
                     Button {
@@ -297,7 +297,7 @@ struct FaceFlow: View {
                                 : "That isn't the face this account was made with, so nothing changed."
                             withAnimation { show = true }; return
                         }
-                        store.setPortrait(u); Task { try? await online.sendPortrait() }
+                        store.setPortrait(u); Task { try? await online.sendPicture(MenuFace.still(store)) }
                         withAnimation(.easeInOut(duration: 0.6)) { show = true }
                     }
                 }.transition(.opacity)
