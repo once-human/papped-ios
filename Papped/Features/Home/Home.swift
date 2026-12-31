@@ -25,6 +25,9 @@ struct HomeScreen: View {
     /// The post it opened on, chosen again whenever you come back after a while.
     @State private var front: UUID?
     @State private var left: Date?
+    /// What happened while you were away, and one old photo. Both are chosen when you arrive, so they don't move while you're reading.
+    @State private var since: [News] = []
+    @State private var back: (shot: Shot, friend: Friend?)?
     @Environment(\.scenePhase) private var phase
 
     /// The example article sits after the third photo, wherever that is.
@@ -44,15 +47,23 @@ struct HomeScreen: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let p = top { cover(p).id("cover") } else { empty.id("cover") }
                         press.id("press")
-                        if store.data.noNow != true { Around().id("around") }
                         ForEach(store.asks) { NameCard(ask: $0).id("ask") }
+                        if let n = store.data.instead { CastGone(name: n) }
+                        ForEach(store.owing.prefix(1), id: \.friend.id) {
+                            OwedCard(friend: $0.friend, shots: $0.shots).padding(.top, 24).id("owed")
+                        }
+                        if !since.isEmpty { SinceYouLeft(news: since).id("since").onAppear { store.heard(since) } }
+                        if store.data.noNow != true { Around().id("around") }
                         ForEach(items(feed, but: top?.id)) { i in
                             switch i {
                             case .pap(let p, let n): PapCard(pap: p, n: n)
                             case .article(let a): ArticleCard(article: a)
                             }
                         }
-                        if !feed.isEmpty { end.id("end") }
+                        if !feed.isEmpty {
+                            if let b = back { LookBack(shot: b.shot, friend: b.friend).id("back") }
+                            end.id("end")
+                        }
                     }
                 }
                 .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
@@ -75,13 +86,22 @@ struct HomeScreen: View {
             }
         }
         .toolbarVisibility(.hidden, for: .navigationBar)
-        .onAppear { if front == nil { front = store.nextFront() } }
+        .onAppear {
+            if front == nil { front = store.nextFront() }; catchUp()
+        }
         .onChange(of: phase) { _, p in
-            if p == .background { left = .now }
+            if p == .background { left = .now; since = [] }
+            if p == .active { catchUp() }
             if p == .active, let l = left, -l.timeIntervalSinceNow > 300 {
                 left = nil; withAnimation(.easeInOut(duration: 0.6)) { front = store.nextFront() }
             }
         }
+    }
+
+    private func catchUp() {
+        // Only what's new since the last time you looked. What you've already read this visit stays where it is.
+        let new = store.news.filter { n in !since.contains { $0.id == n.id } }; if !new.isEmpty { since = new + since }
+        if back == nil { back = store.lookBack() }
     }
 
     /// The front page writes itself, and it's never the same one twice running.
@@ -116,7 +136,7 @@ struct HomeScreen: View {
     private var end: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("You're all\ncaught up.").font(.fig(64)).tracking(-2.8).lineSpacing(-10).floatIn()
-            Text("That's everyone you know. Go and do something worth a photo.").font(.fig(19, .regular)).foregroundStyle(Color.soft)
+            Text("That's everything from your friends.").font(.fig(19, .regular)).foregroundStyle(Color.soft)
                 .floatIn(0.1)
             Button("Open the camera") { router.open(.camera(nil)) }.buttonStyle(InkButton()).floatIn(0.2)
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
@@ -183,6 +203,7 @@ struct NameCard: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     let ask: Ask
+    @State private var sure = false
     var body: some View {
         if let p = store.pap(ask.pap) {
             VStack(alignment: .leading, spacing: 0) {
@@ -193,7 +214,7 @@ struct NameCard: View {
                 Text(
                     ask.sig == nil
                         ? "A friend thinks you're in \(p.who)'s photo."
-                        : "\(p.who) wants to put your name on this. Nobody else sees it unless you say yes."
+                        : "\(p.who) posted this to their friends. Your name isn't on it unless you say yes."
                 ).font(.fig(18)).padding(.top, 6)
                 Button {
                     router.go(.pap(p))
@@ -205,12 +226,24 @@ struct NameCard: View {
                 }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 24)
                 Button("Yes, add my name") { say(.yes) }.buttonStyle(InkButton())
                 HStack {
-                    Button("Leave me out") { say(.no) }; Spacer(); Button("Ask to take it down") { say(.down) }
+                    Button("Leave my name off") { say(.no) }; Spacer();
+                    Button(ask.sig == nil ? "Ask \(p.who) to take it down" : "Take it down") { sure = true }
                 }.font(.fig(17)).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 50).padding(.horizontal, 6).padding(
                     .top, 4)
             }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 24).background { Stock(.envelope) }
                 .padding(
-                    .bottom, 44)
+                    .bottom, 44
+                )
+                .confirmationDialog(
+                    ask.sig == nil
+                        ? "\(p.who) decides. They'll know it was you who asked."
+                        : "It comes off everyone's phone as each one connects. \(p.who) will know it was you.", isPresented: $sure,
+                    titleVisibility: .visible
+                ) {
+                    Button(ask.sig == nil ? "Ask \(p.who)" : "Take it down", role: .destructive) {
+                        Feel.play(.tear); say(.down)
+                    }
+                }
         }
     }
     private func say(_ a: Store.Answer) { withAnimation(.settle) { store.answer(ask, a) } }
@@ -334,13 +367,15 @@ struct Envelope: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { open() };
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { flood = false }
                 } label: {
-                    Text("Develop it").font(.fig(18)).foregroundStyle(Color.paper).padding(.horizontal, 28).frame(minHeight: 52).background(
-                        Color.ink, in: Capsule())
+                    Text("Pull it out").font(.fig(18)).foregroundStyle(Color.paper).padding(.horizontal, 28).frame(minHeight: 52)
+                        .background(
+                            Color.ink, in: Capsule())
                 }.buttonStyle(.plain).padding(.top, 10)
                 if shot.example == true || shot.via != nil || more > 0 {
                     Text(
                         more > 0
-                            ? "and \(more) more in the tray" : shot.via.map { "carried here by \($0)" } ?? "an example, to try the darkroom"
+                            ? "and \(more) more waiting"
+                            : shot.via.map { "carried here by \($0)" } ?? "an example, so you can see how it feels"
                     ).font(.fig(14, .regular))
                         .foregroundStyle(Color.soft).padding(.top, 4)
                 }
