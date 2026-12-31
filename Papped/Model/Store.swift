@@ -35,6 +35,8 @@ struct Shot: Codable, Identifiable, Hashable {
     var via: String?
     /// Who took it, and their signature for it, so it can count towards "Papped by".
     var from: String?, sig: Data?
+    /// The friend in it, by id, because two friends can have the same name and anybody can change theirs.
+    var whoID: String?
     var file: String { id.uuidString + ".jpg" }
 }
 
@@ -89,8 +91,21 @@ extension Pic {
             quietScroll: Bool?,
             paper: Int?, feel: Int?, stuckOnce: Bool?
         var quick: Bool?, copies: Bool?, hidden: Bool?, mono: Bool?, flash: Bool?, carries: Bool?
+        /// Your own id, so a missing key is noticed instead of quietly replaced.
+        var me: String?
+        /// The backup has been put back, or there was none. Until then nothing here may take its place.
+        var whole: Bool?
+        /// Things friends took back, remembered in case the thing itself is still on its way.
+        var withdrawn: [String]?
     }
     var data = Saved() { didSet { save() } }
+    /// There was no room to save something. The person is told, because anything after it could be lost.
+    @ObservationIgnored var full = false { didSet { if full { noRoom = true } } }
+    var noRoom = false
+    /// Your key isn't on this iPhone yet. It's in your iCloud Keychain, and nothing is sent until it arrives.
+    private(set) var keyless = false
+    /// Letters on their way out this moment. Too late to change them, too early to know they arrived.
+    @ObservationIgnored var leaving: Set<UUID> = []
     /// Friends who have your chat open. Never saved.
     var present: [String: Presence] = [:]
     /// Tells a friend you're in their chat, however they can be reached.
@@ -104,27 +119,104 @@ extension Pic {
         try? FileManager.default.createDirectory(at: t, withIntermediateDirectories: true); return t
     }()
     @ObservationIgnored private var loaded = false
-    @ObservationIgnored private(set) var identity = Camera.isTest ? Identity() : Identity.saved() ?? Identity()
+    @ObservationIgnored private var saving = false
+    @ObservationIgnored private let desk = DispatchQueue(label: "papped.save", qos: .userInitiated)
+    @ObservationIgnored private(set) var identity = Identity()
+    private var home: URL { dir.appending(path: "papped.json") }
 
     init() {
-        let url = dir.appending(path: "papped.json")
-        if let d = try? Data(contentsOf: url) {
-            if let s = try? JSONDecoder().decode(Saved.self, from: d) {
-                data = s
-            } else {
-                try? d.write(to: dir.appending(path: "papped-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
-            }
+        switch Self.open(home) {
+        case .new: loaded = true
+        case .read(let s): data = s; loaded = true
+        // It's there and it won't open. Nothing is written over it.
+        case .shut: break
         }
-        loaded = true
-        // Existing accounts move their key to iCloud Keychain. New ones wait until sign-up, in case an old key is still on its way.
-        if data.joined, !Camera.isTest { identity.save() }
+        if !Camera.isTest { settleKey() }
+        // Accounts from before this was written down have been backing up all along.
+        if data.joined, data.phoned == true, data.whole == nil, data.me != nil { data.whole = true }
+        hidePortrait()
         // Letters from older versions that nobody can read any more.
         data.mail = data.mail?.mapValues { $0.filter { $0.kind != .reply } }
         if data.joined { seed() }
     }
+    /// Finds your key. If it should be here and isn't, that's said out loud: a new one would make you a stranger to your friends.
+    @discardableResult func settleKey() -> Bool {
+        switch Identity.look() {
+        case .found(let i) where data.me == nil || data.me == i.id || !data.joined:
+            identity = i; keyless = false; if data.joined { i.save(); data.me = i.id }
+        case .none where data.me == nil || !data.joined:
+            keyless = false; if data.joined { identity.save(); data.me = identity.id }
+        default: keyless = true
+        }
+        return !keyless
+    }
+    /// Signing up. A key that's already in your iCloud Keychain is still you, so it's used instead of a new one.
+    func startKey() {
+        if !data.joined { _ = findKey() }; if !Camera.isTest { identity.save() }; data.me = identity.id
+    }
+
+    // MARK: Saving
+    private enum Opened { case new, read(Saved), shut }
+    private static func open(_ u: URL) -> Opened {
+        guard FileManager.default.fileExists(atPath: u.path) else { return .new }
+        guard let d = try? Data(contentsOf: u) else { return .shut }
+        if let s = try? reader.decode(Saved.self, from: d) { return .read(s) }
+        // One bad entry shouldn't cost you the rest. The original is kept, and everything that still opens is used.
+        let copy = u.deletingLastPathComponent().appending(path: "papped-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+        guard (try? d.write(to: copy, options: .atomic)) != nil, let s = rescue(d) else { return .shut }; return .read(s)
+    }
+    /// Tries every part on its own, then every entry of the parts that don't open.
+    static func rescue(_ d: Data) -> Saved? {
+        guard let all = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let e = try? writer.encode(Saved()),
+            var good = (try? JSONSerialization.jsonObject(with: e)) as? [String: Any]
+        else { return nil }
+        func opens(_ k: String, _ v: Any) -> Bool {
+            var t = good; t[k] = v;
+            return (try? JSONSerialization.data(withJSONObject: t)).flatMap { try? reader.decode(Saved.self, from: $0) } != nil
+        }
+        for (k, v) in all {
+            if opens(k, v) {
+                good[k] = v
+            } else if let l = v as? [Any] {
+                good[k] = l.filter { opens(k, [$0]) }
+            } else if let m = v as? [String: Any] {
+                let kept = m.compactMapValues { x -> Any? in
+                    if opens(k, ["k": x]) { return x }; return (x as? [Any]).map { $0.filter { opens(k, ["k": [$0]]) } }
+                }
+                if opens(k, kept) { good[k] = kept }
+            }
+        }
+        return (try? JSONSerialization.data(withJSONObject: good)).flatMap { try? reader.decode(Saved.self, from: $0) }
+    }
+    /// A number that isn't one can't stop everything else from being saved.
+    static let writer: JSONEncoder = {
+        let e = JSONEncoder();
+        e.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return e
+    }()
+    static let reader: JSONDecoder = {
+        let d = JSONDecoder();
+        d.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
+        return d
+    }()
+    /// Changes come in bursts, so they're written together a moment later, and not on the thread that's drawing.
     private func save() {
-        guard loaded, let d = try? JSONEncoder().encode(data) else { return }
-        try? d.write(to: dir.appending(path: "papped.json"), options: .atomic)
+        guard loaded, !saving else { return }; saving = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, saving else { return }; saving = false; let d = data, to = home
+            desk.async { [weak self] in
+                let ok = Self.write(d, to); DispatchQueue.main.async { self?.note(saved: ok) }
+            }
+        }
+    }
+    private static func write(_ s: Saved, _ to: URL) -> Bool {
+        guard let d = try? writer.encode(s) else { return false }; return (try? d.write(to: to, options: .atomic)) != nil
+    }
+    private func note(saved ok: Bool) { if full == ok { full = !ok } }
+    /// Writes it now: before you leave, and before telling a friend that something arrived.
+    @discardableResult func flush() -> Bool {
+        guard loaded else { return false }; saving = false; let d = data, to = home, ok = desk.sync { Self.write(d, to) }
+        note(saved: ok); return ok
     }
     /// One example photo of you, waiting in the darkroom, so there's something to develop on day one.
     func seed() {
@@ -152,7 +244,12 @@ extension Pic {
         let named = Set(ofMe.filter { $0.example != true }.map { s in s.from ?? friends.first { $0.name == s.by }?.id ?? s.by })
         return named.union((data.credits ?? [:]).keys).count
     }
-    var caught: Int { Set(sheet.map(\.who).filter { $0 != Event.night && $0 != data.name }).count }
+    /// How many different people you've photographed. Yourself, and frames with nobody named, don't count.
+    var caught: Int {
+        Set(sheet.filter { ![Event.night, data.name, Self.nobody, "You", ""].contains($0.who) }.map { $0.whoID ?? $0.who }).count
+    }
+    /// What a photo says when nobody has been named on it.
+    static let nobody = "Someone"
     func times(_ name: String) -> Int { sheet.filter { $0.who == name }.count }
 
     func keep(_ u: UIImage, _ id: UUID) { cache.setObject(u, forKey: (id.uuidString + ".jpg") as NSString) }
@@ -182,12 +279,13 @@ extension Pic {
         return Int64(f.compactMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }.reduce(0, +)).formatted(
             .byteCount(style: .file))
     }
-    func add(_ image: UIImage, who: String, by: String, ofMe: Bool, date: Date = Date(), example: Bool? = nil, event: String? = nil)
-        -> Shot?
-    {
-        let s = Shot(who: who, by: by, date: date, ofMe: ofMe, example: example, event: event)
+    func add(
+        _ image: UIImage, who: String, whoID: String? = nil, by: String, ofMe: Bool, date: Date = Date(), example: Bool? = nil,
+        event: String? = nil
+    ) -> Shot? {
+        var s = Shot(who: who, by: by, date: date, ofMe: ofMe, example: example, event: event); s.whoID = whoID
         guard let d = image.jpegData(compressionQuality: 0.88), (try? d.write(to: dir.appending(path: s.file), options: .atomic)) != nil
-        else { return nil }
+        else { full = true; return nil }
         cache.setObject(image, forKey: s.file as NSString)
         data.shots.append(s); return s
     }
@@ -233,7 +331,9 @@ extension Pic {
                 + friends.flatMap(\.faces) + (data.remarks ?? []).compactMap(\.art?.file)
                 + ([data.portrait, data.now?.file, data.cover] + myFaces).compactMap { $0 } + (data.chats ?? [:]).keys.flatMap(chatFiles))
         data = Saved(); files.forEach(erase); try? FileManager.default.removeItem(at: safe)
-        if !Camera.isTest { Identity.forget() }; identity = Identity()
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        where f.lastPathComponent.hasPrefix("papped-unreadable") { try? FileManager.default.removeItem(at: f) }
+        if !Camera.isTest { Identity.forget() }; identity = Identity(); keyless = false; flush()
     }
     /// A key that arrived from your iCloud Keychain, before you've signed up here.
     func findKey() -> Bool {
@@ -244,7 +344,22 @@ extension Pic {
         func adopt(_ i: Identity) { identity = i }
     #endif
     /// Puts a backup in place of what's here.
-    func restore(_ s: Saved) { data = s }
+    func restore(_ s: Saved) {
+        var s = s; s.me = identity.id
+        // Photos taken while only looking around come along.
+        let have = Set(s.shots.map(\.id)); s.shots += data.shots.filter { $0.example != true && !have.contains($0.id) }
+        data = s; flush()
+    }
+    /// A new name goes on what you've already done, too. Otherwise you'd count as somebody you photographed.
+    func rename(_ new: String) {
+        let n = String(new.trimmed.prefix(24)), old = data.name; guard !n.isEmpty, n != old else { return }; var d = data
+        for i in d.shots.indices {
+            if d.shots[i].who == old, d.shots[i].whoID == nil { d.shots[i].who = n }
+            if d.shots[i].by == old, !d.shots[i].ofMe { d.shots[i].by = n }
+        }
+        for i in (d.own ?? []).indices { d.own?[i].who = n }
+        d.name = n; data = d
+    }
     func print(_ s: Shot) -> Print {
         Print(id: s.id.uuidString, file: s.id, shot: s, caption: s.ofMe ? "\(s.who), by \(s.by)" : s.who, back: s.note ?? "", by: s.by)
     }
@@ -315,14 +430,19 @@ extension Pic {
         data = d; p.files.forEach(scrap)
     }
 
-    /// Clears up after tests on this phone. They keep everything in folders of their own.
+    /// Throws away what's been finished with: shared files from an earlier day, and anything tests left on this phone.
     static func sweep() {
-        guard !Camera.isTest else { return }; let t = FileManager.default.temporaryDirectory
+        let t = FileManager.default.temporaryDirectory, test = Camera.isTest, now = Date.now
         Task.detached(priority: .background) {
-            for f in (try? FileManager.default.contentsOfDirectory(at: t, includingPropertiesForKeys: nil)) ?? []
-            where f.lastPathComponent.hasPrefix("test-") {
-                try? FileManager.default.removeItem(at: f)
+            let m = FileManager.default, day = now.addingTimeInterval(-86400)
+            for f in (try? m.contentsOfDirectory(at: t, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                let made = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                // A test only throws away the ones before it.
+                let old = f.lastPathComponent.hasPrefix("test-") ? !test || made < now.addingTimeInterval(-600) : made < day
+                if old { try? m.removeItem(at: f) }
             }
+            guard !test else { return }
+            for n in ["tour", "film", "bar.txt"] { try? m.removeItem(at: URL.documentsDirectory.appending(path: n)) }
         }
     }
 
@@ -350,18 +470,24 @@ extension Pic {
         draft = d
     }
     func publish() -> Article {
-        var i = draft; i.id = UUID(); i.date = Date(); i.owner = data.name;
+        var i = draft; let old = i.replaces.flatMap(issue); i.replaces = nil; i.id = UUID(); i.date = Date(); i.owner = data.name;
         i.pappedBy = pappedBy; i.caught = caught
         i.masthead = i.masthead.trimmed.isEmpty ? "Papped" : i.masthead.trimmed
         var d = data; d.issues = issues + [i]; d.draft = nil
         for f in friends { d.mail = (d.mail ?? [:]).merging([f.id: [Letter(kind: .issue, ref: i.id)]]) { $0 + $1 } }
-        data = d; return i
+        // The new one is out, so the one it was made from can go.
+        data = d; if let old, !old.isExample, old.ownerID.isEmpty { drop(old) }; return i
     }
+    /// The old one stays up until the new one is out.
     func editAgain(_ i: Article) {
-        var c = i; c.id = UUID(); c.isExample = false; c.owner = ""; draft = c; if !i.isExample { drop(i) }
+        var c = i; c.id = UUID(); c.isExample = false; c.owner = ""; c.replaces = i.isExample ? nil : i.id; draft = c
     }
     func drop(_ i: Article) {
-        var d = data; d.issues = issues.filter { $0.id != i.id }; d.mail = d.mail?.mapValues { $0.filter { $0.ref != i.id } }; data = d
+        var d = data; d.issues = issues.filter { $0.id != i.id }; d.mail = d.mail?.mapValues { $0.filter { $0.ref != i.id } }
+        if i.ownerID.isEmpty, !i.isExample {
+            for f in friends { d.mail = (d.mail ?? [:]).merging([f.id: [Letter(kind: .gone, ref: i.id)]]) { $0 + $1 } }
+        }
+        data = d
         let used = Set(issues.flatMap(\.pics).compactMap(\.file) + draft.pics.compactMap(\.file) + data.shots.map(\.id))
         i.pics.compactMap(\.file).filter { !used.contains($0) }.forEach(erase)
     }
@@ -403,7 +529,7 @@ extension Pic {
     var blocked: [Friend] { data.blocked ?? [] }
     func isBlocked(_ id: String) -> Bool { blocked.contains { $0.id == id } }
     func block(_ f: Friend) {
-        data.shots.filter { $0.ofMe && $0.by == f.name && $0.example != true }.forEach(remove)
+        data.shots.filter { $0.ofMe && $0.example != true && ($0.from ?? friend(named: $0.by)?.id) == f.id }.forEach(remove)
         unfriend(f); if !isBlocked(f.id) { data.blocked = blocked + [f] }
     }
     func unblock(_ f: Friend) { data.blocked = blocked.filter { $0.id != f.id } }
@@ -415,6 +541,23 @@ extension Pic {
     }
     func look(_ n: String, _ on: Bool) { data.lookouts = lookouts.filter { $0 != n } + (on ? [n] : []) }
     func shots(of n: String) -> [Shot] { printed.filter { $0.who == n } }
+    /// The one friend with this name. With two of them it's nobody, because guessing sends a photo to the wrong person.
+    func friend(named n: String) -> Friend? { let f = friends.filter { $0.name == n }; return f.count == 1 ? f[0] : nil }
+    func isOf(_ s: Shot, _ f: Friend) -> Bool { s.whoID.map { $0 == f.id } ?? (friend(named: s.who)?.id == f.id) }
+    func shots(of f: Friend) -> [Shot] { printed.filter { isOf($0, f) } }
+    /// Photos of them from before they were here. They're handed over only when you say so.
+    func owed(_ f: Friend) -> [Shot] {
+        data.shots.filter {
+            !$0.ofMe && $0.whoID == nil && $0.example != true && $0.stage == .printed && $0.who == f.name && f.card != nil
+                && $0.date < f.since
+        }
+    }
+    func handOver(_ s: [Shot], to f: Friend) {
+        let ids = Set(s.map(\.id)); var d = data
+        for i in d.shots.indices where ids.contains(d.shots[i].id) { d.shots[i].whoID = f.id }
+        d.mail = (d.mail ?? [:]).merging([f.id: s.map { Letter(kind: .photo, ref: $0.id) }]) { $0 + $1 }; data = d
+    }
+    func has(_ file: UUID) -> Bool { FileManager.default.fileExists(atPath: dir.appending(path: file.uuidString + ".jpg").path) }
 }
 
 extension Date {
