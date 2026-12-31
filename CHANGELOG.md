@@ -8,7 +8,7 @@
 - Fixed: the face check had left and right the wrong way round.
 - The photo from the face check is private. It isn't shown, sent or backed up.
 - Drag a reaction off the edge and drop it anywhere on a photo. Two taps puts one where you tapped. Touch yours to take it off.
-- New menu icons of our own: a front page, shades, a red flash and a drink. You are the fifth, as your own face, in the same bar.
+- New menu icons of our own: a front page, shades, a red flash and a drink. You are the fifth, as your own face, in the same bar. It opens as soon as you scroll up.
 - The paper scrolls with the page, and photos are left clean. Both can be changed in Settings.
 - The phone's clock shows, white over photos and black on paper.
 - The welcome screen turns at one speed, and no photo jumps in front of another.

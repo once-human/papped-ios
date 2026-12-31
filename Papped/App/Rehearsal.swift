@@ -89,6 +89,11 @@
             check("touching your own takes it off, on both phones", aisha.mine(on: post) == nil && kabir.data.remarks?.isEmpty != false)
             var off = Remark.Spot(0.5, 0.5); off.x = 4000; check("a place outside the photo isn't one", !off.ok)
 
+            // The menu opens on the way up, wherever you are.
+            let bar = MenuBar(); (0..<9).forEach { _ in bar.moved(40) }; let down = bar.open
+            bar.moved(-3); let nudge = bar.open; bar.moved(-7); let up = bar.open; bar.moved(20)
+            check("scrolling up a little opens the menu, and down closes it", !down && !nudge && up && !bar.open)
+
             // Only a head may come out of the sides of a postcard, never what's under it.
             func seen(_ sides: [Double], _ x: Double, _ y: Double) -> Bool {
                 let p = PopOut(card: 74, chin: 0.62, hands: 0, sides: sides, top: 0.44).path(
