@@ -23,7 +23,7 @@ struct WhoButton<L: View>: View {
             router.who(id, name, store)
         } label: {
             label.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(id == store.identity.id ? "Your profile" : "\(name)'s profile")
+        }.buttonStyle(Dips()).accessibilityLabel(id == store.identity.id ? "Your profile" : "\(name)’s profile")
     }
 }
 
@@ -68,7 +68,7 @@ struct FindBox: View {
                     text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Color.soft).frame(width: 34, height: 44)
-                }.buttonStyle(.plain).accessibilityLabel("Clear")
+                }.buttonStyle(Dips()).accessibilityLabel("Clear")
             }
         }.padding(.leading, 16).padding(.trailing, text.isEmpty ? 16 : 4).frame(height: 46).background(
             Color.ink.opacity(0.07), in: Capsule())
@@ -101,10 +101,10 @@ struct TagSheet: View {
         let mine = store.isMine(pap), now = store.pap(pap.id) ?? pap
         VStack(spacing: 0) {
             FriendList(
-                title: "Who's in this?",
+                title: "Who’s in this?",
                 note: mine
-                    ? "They're asked first. Nobody sees their name until they say yes."
-                    : "Only they'll be told. If it's them, they can add their name.", skip: [pap.owner]
+                    ? "They’re asked first. Nobody sees their name until they say yes."
+                    : "Only they’ll be told. If it’s them, they can add their name.", skip: [pap.owner]
             ) { f in
                 let on = now.tags?.first { $0.id == f.id }
                 HStack(spacing: 14) {
@@ -124,7 +124,7 @@ struct TagSheet: View {
                 }
             }
             if !mine, !store.isNamed(now), now.posted, now.asset == nil {
-                Button("It's me, add my name") { withAnimation { store.claim(now) } }.buttonStyle(InkButton()).padding(.horizontal, 22)
+                Button("It’s me, add my name") { withAnimation { store.claim(now) } }.buttonStyle(InkButton()).padding(.horizontal, 22)
                     .padding(.vertical, 12)
             }
         }.onPaper().feel(.done, told)

@@ -41,10 +41,9 @@ struct PersonCard: View {
                 Stock(.envelope)
                 if let face { Image(uiImage: face).resizable().scaledToFill() } else { Text(person.name.prefix(1)).font(.pen(80)) }
             }
-            .frame(width: 112, height: 140).clipped().padding([.horizontal, .top], 7).padding(.bottom, 22).background { Stock(.card) }
-            .shadow(
-                color: .ink.opacity(0.28), radius: 8, y: 5
-            ).rotationEffect(.degrees(-2))
+            .frame(width: 112, height: 140).clipped().padding([.horizontal, .top], 7).padding(.bottom, 22).background {
+                Stock(.card).shadow(color: .ink.opacity(0.28), radius: 8, y: 5)
+            }.rotationEffect(.degrees(-2))
             VStack(alignment: .leading, spacing: 3) {
                 Text(person.name).font(.fig(36)).tracking(-1.3).lineLimit(2).minimumScaleFactor(0.6)
                 if let u = person.username { Text("@\(u)").font(.fig(17, .regular)).foregroundStyle(Color.soft) }
@@ -100,13 +99,13 @@ struct AddFriendSheet: View {
     @ViewBuilder private func person(_ p: Online.Person) -> some View {
         PersonCard(person: p)
         if p.id == store.identity.id {
-            Text("That's you.").font(.pen(36))
+            Text("That’s you.").font(.pen(36))
         } else if store.isFriend(p.id) {
-            Text("You're already friends.").font(.pen(36))
+            Text("You’re already friends.").font(.pen(36))
         } else if store.isBlocked(p.id) {
             Text("You blocked them. You can undo that in Settings.").font(.fig(17))
         } else if store.isPending(p.id), !online.asks.contains(where: { $0.id == p.id }) {
-            Text("Asked. You'll see their photos when they say yes.").font(.pen(34))
+            Text("Asked. You’ll see their photos when they say yes.").font(.pen(34))
         } else {
             Button(online.asks.contains { $0.id == p.id } ? "Say yes" : "Ask to be friends") { act { try await online.ask(p) } }
                 .buttonStyle(InkButton()).disabled(busy)
@@ -115,15 +114,15 @@ struct AddFriendSheet: View {
     @ViewBuilder private func offline(_ i: Invite) -> some View {
         Text(i.name).font(.fig(58)).tracking(-2.6).lineLimit(2).minimumScaleFactor(0.5)
         if i.id == store.identity.id {
-            Text("That's your own link.").font(.pen(36))
+            Text("That’s your own link.").font(.pen(36))
         } else if store.isFriend(i.id) {
-            Text("You're already friends.").font(.pen(36))
+            Text("You’re already friends.").font(.pen(36))
         } else if store.isPending(i.id) {
             Text("Nearly. Put your phones near each other with Papped open, and \(i.name) can say yes.").font(.fig(19))
         } else if busy {
             ProgressView()
         } else {
-            Text("wants to be friends on Papped.").font(.fig(20))
+            Text("shared their link with you.").font(.fig(20))
             Button("Add \(i.name)") {
                 withAnimation {
                     store.data.pending = (store.data.pending ?? []) + [Pending(id: i.id, card: i.card, name: i.name, username: i.username)]
@@ -140,9 +139,9 @@ struct AddFriendSheet: View {
                     .accessibilityLabel("Your code")
             }
             Text(store.data.username.map { "@\($0)" } ?? store.data.name).font(.pen(42))
-            Text("A friend can point their iPhone's camera at this.").font(.fig(17, .regular)).foregroundStyle(Color.soft)
+            Text("A friend can point their iPhone’s camera at this.").font(.fig(17, .regular)).foregroundStyle(Color.soft)
                 .multilineTextAlignment(.center)
-            ShareLink(item: u, message: Text(store.data.username.map { "Add me on Papped. I'm @\($0)." } ?? "Add me on Papped.")) {
+            ShareLink(item: u, message: Text(store.data.username.map { "Add me on Papped. I’m @\($0)." } ?? "Add me on Papped.")) {
                 Text("Send my link")
             }.buttonStyle(InkButton())
         }.frame(maxWidth: .infinity).padding(.top, 8)

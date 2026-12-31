@@ -26,7 +26,14 @@ struct FriendsScreen: View {
         Page {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    Text("Friends").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
+                    HStack {
+                        Text("Friends").font(.fig(84)).tracking(-4.6).lineLimit(1).minimumScaleFactor(0.7); Spacer()
+                        Button {
+                            router.adder = .init()
+                        } label: {
+                            Image(systemName: "person.badge.plus").font(.system(size: 18, weight: .medium)).frame(width: 30, height: 32)
+                        }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Add a friend")
+                    }.padding(.horizontal, 20)
                     requests
                     ForEach(store.owing.prefix(1), id: \.friend.id) { OwedCard(friend: $0.friend, shots: $0.shots).padding(.top, 14) }
                     if store.friends.isEmpty {
@@ -43,7 +50,7 @@ struct FriendsScreen: View {
                                 near; list
                                 ForEach(find.isEmpty ? store.carrying : [], id: \.friend.id) { f, n in
                                     Text(
-                                        "You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking."
+                                        "You’re carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It’s sealed, so no peeking."
                                     )
                                     .font(
                                         .pen(32)
@@ -59,16 +66,7 @@ struct FriendsScreen: View {
         } glass: {
             EmptyView()
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    router.adder = .init()
-                } label: {
-                    Image(systemName: "person.badge.plus")
-                }.accessibilityLabel("Add a friend")
-            }
-        }
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarVisibility(.hidden, for: .navigationBar)
         .task {
             if Camera.isTest, Camera.testScreen == "everyone" { part = 1 }
         }
@@ -81,19 +79,18 @@ struct FriendsScreen: View {
                 HStack(spacing: 10) {
                     Button("Add them") { Task { do { try await online.accept(p) } catch { trouble = Trouble.words(error) } } }.buttonStyle(
                         InkButton())
-                    Button("Not now") { Task { await online.decline(p) } }.font(.fig(18)).frame(maxWidth: .infinity, minHeight: 58).overlay(
-                        Capsule().stroke(Color.ink, lineWidth: 1.5))
-                }.buttonStyle(.plain)
+                    Button("Not now") { Task { await online.decline(p) } }.buttonStyle(LineButton())
+                }
             }.padding(22).background { Stock(.envelope) }.padding(.top, 14).transition(.opacity)
         }
     }
     private var empty: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("It's quiet\nin here.").font(.fig(50)).tracking(-2).lineSpacing(-7)
-            Text("Send a friend your link. Their photos show up here once you've both said yes.").font(.fig(19, .regular))
+            Text("It’s quiet\nin here.").font(.fig(34)).tracking(-1.1)
+            Text("Send a friend your link. Their photos show up here once you’ve both said yes.").font(.fig(19, .regular))
                 .foregroundStyle(Color.soft)
             ShareLink(
-                item: Invite.link(store), message: Text(store.data.username.map { "Add me on Papped. I'm @\($0)." } ?? "Add me on Papped.")
+                item: Invite.link(store), message: Text(store.data.username.map { "Add me on Papped. I’m @\($0)." } ?? "Add me on Papped.")
             ) { Text("Send my link") }.buttonStyle(InkButton()).padding(.top, 6)
         }.padding(.horizontal, 22).padding(.top, 30).floatIn()
     }
@@ -132,7 +129,7 @@ struct FriendsScreen: View {
                         Text(m.date.brief).font(.fig(14, .regular)).foregroundStyle(Color.soft)
                     }
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(Dips())
         }.padding(.horizontal, 22).padding(.vertical, 11).contentShape(Rectangle()).contextMenu {
             Button(pin ? "Unpin" : "Keep at the top", systemImage: pin ? "pin.slash" : "pin") {
                 withAnimation(.settle) { store.data.pins = (store.data.pins ?? []).filter { $0 != f.id } + (pin ? [] : [f.id]) }
@@ -162,7 +159,7 @@ struct FriendsScreen: View {
                         }
                         Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
                     }.padding(.horizontal, 22).padding(.vertical, 8).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(Dips())
             }
         }
         if all.isEmpty, !find.trimmed.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
@@ -172,7 +169,7 @@ struct FriendsScreen: View {
     }
     /// Works with no internet at all, so it's always here.
     @ViewBuilder private var near: some View {
-        let p = nearby.peers.filter { !store.isFriend($0.id) }
+        let p = nearby.peers.filter { !store.isFriend($0.id) && !$0.name.isEmpty }
         if !p.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Near you now").font(.fig(34)).tracking(-0.9)
@@ -185,7 +182,7 @@ struct FriendsScreen: View {
                             Text(nearby.asking.contains(p.id) ? "Asked" : "Add").font(.fig(17)).foregroundStyle(Color.paper).padding(
                                 .horizontal, 22
                             ).frame(minHeight: 46).background(Color.ink, in: Capsule())
-                        }.buttonStyle(.plain).disabled(nearby.asking.contains(p.id))
+                        }.buttonStyle(Dips()).disabled(nearby.asking.contains(p.id))
                     }.frame(height: 72)
                 }
             }.padding(22).padding(.vertical, 8).background { Stock(.envelope) }.padding(.top, 34).transition(.opacity)
@@ -211,8 +208,8 @@ struct FriendsScreen: View {
                         ZStack {
                             if let s = shots.first {
                                 Photo(print: store.print(s)).frame(width: 46, height: 56).padding(4).padding(.bottom, 6).background {
-                                    Stock(.card)
-                                }.shadow(color: .ink.opacity(0.25), radius: 3, y: 2).rotationEffect(.degrees(-3))
+                                    Stock(.card).shadow(color: .ink.opacity(0.25), radius: 3, y: 2)
+                                }.rotationEffect(.degrees(-3))
                             } else {
                                 FaceStamp(.letter(n), size: 52)
                             }
@@ -282,7 +279,7 @@ struct FriendScreen: View {
                             } label: {
                                 Text("Pap \(f.name)").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 54)
                                     .background(Color.card, in: Capsule())
-                            }.buttonStyle(.plain).padding(.leading, 20).padding(.trailing, 132).padding(.bottom, 112)
+                            }.buttonStyle(Dips()).padding(.leading, 20).padding(.trailing, 132).padding(.bottom, 112)
                         }
                         .overlay(alignment: .bottomTrailing) {
                             Button {
@@ -290,10 +287,10 @@ struct FriendScreen: View {
                             } label: {
                                 Text("Chat").font(.fig(18)).foregroundStyle(Color.card).frame(width: 102, height: 54).background(
                                     Color.flashRed, in: Capsule())
-                            }.buttonStyle(.plain).padding(.trailing, 20).padding(.bottom, 112)
+                            }.buttonStyle(Dips()).padding(.trailing, 20).padding(.bottom, 112)
                         }
                         if let i = issues.first {
-                            Text("\(f.name)'s articles").font(.fig(32)).tracking(-0.7).padding(.top, 46).padding(.horizontal, 22).padding(
+                            Text("\(f.name)’s articles").font(.fig(32)).tracking(-0.7).padding(.top, 46).padding(.horizontal, 22).padding(
                                 .bottom, 18)
                             Shelf(issues: issues)
                         } else {
@@ -304,8 +301,8 @@ struct FriendScreen: View {
                                 (wait == 1 ? "One thing on its way" : "\(wait) things on their way") + " to \(f.name). "
                                     + (store.carriers(for: id).first.map { "\($0) is carrying it, sealed." }
                                         ?? (online.isOn
-                                            ? "They'll arrive when \(f.name) opens Papped."
-                                            : "They'll arrive when you, or a friend you share, next see them."))
+                                            ? "They’ll arrive when \(f.name) opens Papped."
+                                            : "They’ll arrive when you, or a friend you share, next see them."))
                             ).font(
                                 .fig(18)
                             ).padding(22).frame(maxWidth: .infinity, alignment: .leading).background { Stock(.envelope) }.padding(.top, 40)
@@ -314,7 +311,7 @@ struct FriendScreen: View {
                         if !posts.isEmpty { PostGrid(posts: posts).padding(.top, 50) }
                         Prints(
                             caught: kept + shots, shot: theirs, names: ("Of \(f.name)", "By \(f.name)"),
-                            none: ("You haven't caught them yet.", "Nothing by them yet.")
+                            none: ("You haven’t caught them yet.", "Nothing by them yet.")
                         ).padding(
                             .top, 50)
                         Color.clear.frame(height: 80)
@@ -336,7 +333,7 @@ struct FriendScreen: View {
             }
             .modifier(Reporting(on: $reporting, friend: f, about: f.name, ref: f.id, words: "the account") {})
             .confirmationDialog(
-                "Block \(f.name)? Everything they sent goes, and they can't find you or reach you.", isPresented: $blocking,
+                "Block \(f.name)? Everything they sent goes, and they can’t find you or reach you.", isPresented: $blocking,
                 titleVisibility: .visible
             ) {
                 Button("Block", role: .destructive) {

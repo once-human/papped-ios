@@ -81,7 +81,7 @@ struct ChatScreen: View {
                             if friend?.isExample == true { Text("example").font(.fig(12, .regular)).foregroundStyle(Color.soft) }
                         }
                     }
-                }.buttonStyle(.plain)
+                }.buttonStyle(Dips())
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -126,7 +126,6 @@ struct ChatScreen: View {
         .onChange(of: all.count) { _, _ in store.saw(id) }
         .onChange(of: all.count) { a, b in if b > a { Feel.play(all.last?.mine == true ? .send : .arrive) } else { Feel.play(.gone) } }
         .feel(.lift, held?.id)
-        .feel(.tick, reply?.id)
     }
 
     // MARK: Writing
@@ -150,21 +149,21 @@ struct ChatScreen: View {
                     } label: {
                         Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.soft).frame(
                             width: 40, height: 40)
-                    }.buttonStyle(.plain).accessibilityLabel("Cancel")
+                    }.buttonStyle(Dips()).accessibilityLabel("Cancel")
                 }.padding(.leading, 10).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let e = enclosed {
                 HStack(alignment: .top, spacing: 0) {
                     Photo(print: Print(id: e.uuidString, file: e)).frame(width: 74, height: 92).padding(5).padding(.bottom, 9).background {
-                        Stock(.card)
-                    }.shadow(color: .ink.opacity(0.3), radius: 6, y: 3).rotationEffect(.degrees(-3))
+                        Stock(.card).shadow(color: .ink.opacity(0.3), radius: 6, y: 3)
+                    }.rotationEffect(.degrees(-3))
                     Button {
                         Feel.play(.peel); withAnimation(.quick) { enclosed = nil }
                     } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 22)).foregroundStyle(Color.card, Color.ink.opacity(0.7))
                             .frame(
                                 width: 44, height: 44)
-                    }.buttonStyle(.plain).offset(x: -20, y: -14).accessibilityLabel("Take the photo off")
+                    }.buttonStyle(Dips()).offset(x: -20, y: -14).accessibilityLabel("Take the photo off")
                 }.padding(.leading, 14).padding(.bottom, 4).transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             }
             if faces { tray }
@@ -237,7 +236,10 @@ struct ChatScreen: View {
         let r = reply?.id; picked = []; withAnimation { reply = nil }
         Task { @MainActor in
             for i in p {
-                if let d = try? await i.loadTransferable(type: Data.self), let u = UIImage(data: d) { store.send(u, to: id, reply: r) }
+                guard let d = try? await i.loadTransferable(type: Data.self),
+                    let small = await Task.detached(operation: { UIImage(data: d).flatMap { Negative.save($0, side: 1800)?.1 } }).value
+                else { Feel.play(.no); continue }
+                store.say("", to: id, photo: small, reply: r)
             }
         }
     }
@@ -288,9 +290,9 @@ struct ChatScreen: View {
                 } label: {
                     HStack(spacing: 7) {
                         Capsule().fill(Color.ink.opacity(0.3)).frame(width: 2.5, height: 17)
-                        Text(of?.short ?? "A message that's gone").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(1)
+                        Text(of?.short ?? "A message that’s gone").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(1)
                     }
-                }.buttonStyle(.plain).padding(.horizontal, 8).padding(.top, 8).disabled(of == nil).accessibilityLabel(
+                }.buttonStyle(Dips()).padding(.horizontal, 8).padding(.top, 8).disabled(of == nil).accessibilityLabel(
                     "Replying to: \(of?.short ?? "a message that's gone")")
             }
             if let q = m.quote {
@@ -398,9 +400,9 @@ struct Bubble: View {
         }
     }
     private func print(_ p: Print, _ w: CGFloat) -> some View {
-        Photo(print: p).frame(width: w, height: w * 1.25).padding(6).padding(.bottom, 8).background { Stock(.card) }.shadow(
-            color: .ink.opacity(0.22), radius: 6, y: 4
-        ).rotationEffect(.degrees(message.mine ? 1.5 : -1.5)).padding(6).accessibilityElement().accessibilityLabel("Photo")
+        Photo(print: p).frame(width: w, height: w * 1.25).padding(6).padding(.bottom, 8).background {
+            Stock(.card).shadow(color: .ink.opacity(0.22), radius: 6, y: 4)
+        }.rotationEffect(.degrees(message.mine ? 1.5 : -1.5)).padding(6).accessibilityElement().accessibilityLabel("Photo")
     }
     /// Links can be tapped.
     private var words: AttributedString {
@@ -485,9 +487,9 @@ private struct Lifted: View {
         if message.flip == nil, let u = message.file.flatMap(store.image) {
             ShareLink(item: Image(uiImage: u), preview: SharePreview("Photo", image: Image(uiImage: u))) {
                 line("Share", "square.and.arrow.up", false)
-            }.buttonStyle(.plain)
+            }.buttonStyle(Dips())
         } else if !message.text.isEmpty {
-            ShareLink(item: message.text) { line("Share", "square.and.arrow.up", false) }.buttonStyle(.plain)
+            ShareLink(item: message.text) { line("Share", "square.and.arrow.up", false) }.buttonStyle(Dips())
         }
     }
     private func item(_ t: String, _ i: String, _ a: Act, red: Bool = false) -> some View {
@@ -495,7 +497,7 @@ private struct Lifted: View {
             leave(a)
         } label: {
             line(t, i, red)
-        }.buttonStyle(.plain)
+        }.buttonStyle(Dips())
     }
     private func line(_ t: String, _ i: String, _ red: Bool) -> some View {
         HStack {
