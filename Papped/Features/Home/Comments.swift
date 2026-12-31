@@ -3,7 +3,7 @@ import SwiftUI
 /// What you're writing: something new, an answer, or a change to your own words.
 struct Speaking: Equatable { var answer: Remark?, edit: Remark? }
 
-/// Everything said about a photo. Each comment can be liked, answered and reacted to, and yours can be changed or taken back.
+/// Everything said about a photo, and nothing else until you touch one. Then you can answer it, stick something on it, or change your own.
 struct Comments: View {
     @Environment(Store.self) private var store
     let pap: Pap
@@ -54,8 +54,7 @@ private struct CommentLine: View {
     var answer: () -> Void, edit: () -> Void, report: () -> Void
     @State private var strip = false
     var body: some View {
-        let own = r.byID == store.identity.id, on = store.stuck(to: r, on: pap), my = on.last { $0.byID == store.identity.id },
-            liked = my?.text == "❤️"
+        let own = r.byID == store.identity.id, on = store.stuck(to: r, on: pap), my = on.last { $0.byID == store.identity.id }
         HStack(alignment: .top, spacing: 12) {
             WhoButton(id: r.byID, name: r.by) { FaceStamp(r, store, size: size) }
             VStack(alignment: .leading, spacing: 2) {
@@ -67,47 +66,34 @@ private struct CommentLine: View {
                         ).lineLimit(1)
                 }
                 Text(r.text).font(.fig(18, .regular)).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 18) {
-                    Button("Reply", action: answer)
-                    Button("React") { withAnimation(.spring(duration: 0.35, bounce: 0.35)) { strip.toggle() } }
-                    if own {
-                        Button("Edit", action: edit)
-                    }
-                    if !on.isEmpty { stuck(on) }
-                }.font(.fig(14)).foregroundStyle(Color.soft).buttonStyle(.plain).frame(minHeight: 32)
+                if !on.isEmpty { stuck(on).padding(.top, 5) }
                 if strip {
-                    EmojiStrip(chosen: my?.text) { m in
-                        switch m {
-                        case .emoji(let e): store.stick(e, on: pap, re: r.id)
-                        case .art(let f): store.stick(f, on: pap, re: r.id)
-                        case .face: break
+                    VStack(alignment: .leading, spacing: 6) {
+                        EmojiStrip(chosen: my?.text) { m in
+                            switch m {
+                            case .emoji(let e): store.stick(e, on: pap, re: r.id)
+                            case .art(let f): store.stick(f, on: pap, re: r.id)
+                            case .face: break
+                            }
+                            withAnimation(.settle) { strip = false }
                         }
-                        withAnimation(.settle) { strip = false }
-                    }.transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity)).padding(.bottom, 4)
+                        Button("Answer") {
+                            withAnimation(.settle) { strip = false }; answer()
+                        }.font(.fig(16)).foregroundStyle(Color.ink).buttonStyle(Pop()).padding(.leading, 10).frame(minHeight: 36)
+                    }.padding(.top, 6).transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 0) {
-                Button {
-                    withAnimation(.spring(duration: 0.3, bounce: 0.5)) { store.stick("❤️", on: pap, re: r.id) }
-                } label: {
-                    Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 16, weight: .medium)).foregroundStyle(
-                        liked ? Color.flashRed : Color.soft
-                    ).frame(width: 40, height: 38).contentShape(Rectangle())
-                }.buttonStyle(Pop()).accessibilityLabel(liked ? "Unlike this comment" : "Like this comment")
-                Menu {
-                    Button("Reply", systemImage: "arrowshape.turn.up.left", action: answer)
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.text }
-                    if own { Button("Edit", systemImage: "pencil", action: edit) }
-                    if !own { Button("Report", systemImage: "flag", action: report) }
-                    if own || store.isMine(pap) {
-                        Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.settle) { store.unsay(r) } }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 15)).foregroundStyle(Color.soft).frame(width: 40, height: 30)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("More")
-            }.padding(.trailing, -8)
-        }.contentShape(Rectangle()).sensoryFeedback(.impact(weight: .light), trigger: my?.id)
+        }.contentShape(Rectangle()).onTapGesture { withAnimation(.spring(duration: 0.35, bounce: 0.3)) { strip.toggle() } }.contextMenu {
+            Button("Answer", systemImage: "arrowshape.turn.up.left", action: answer)
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = r.text }
+            if own { Button("Change the words", systemImage: "pencil", action: edit) }
+            if !own { Button("Report", systemImage: "flag", action: report) }
+            if own || store.isMine(pap) {
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    Feel.play(.gone); withAnimation(.settle) { store.unsay(r) }
+                }
+            }
+        }.accessibilityElement(children: .contain).feel(strip, on: .press, off: .tick).feel(my != nil, on: .stick, off: .peel)
     }
     /// What people stuck on it, and who when you tap.
     private func stuck(_ on: [Remark]) -> some View {
