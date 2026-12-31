@@ -38,8 +38,8 @@ struct StickerDrawer: View {
             Button("Send to a friend") { sending = f }
             if f.sticker == true { Button("Delete", role: .destructive) { withAnimation(.settle) { store.peel(f) } } }
         }
-        .sheet(item: $sending) { f in SendSheet { store.send(f, to: $0.id) } }.sensoryFeedback(
-            .impact(weight: .medium), trigger: store.stickers.count
+        .sheet(item: $sending) { f in SendSheet { store.send(f, to: $0.id) } }.feel(
+            .stick, store.stickers.count
         )
         #if DEBUG
             .task { if Camera.isTest, Camera.testScreen == "maker" { try? await Task.sleep(for: .milliseconds(300)); making = true } }

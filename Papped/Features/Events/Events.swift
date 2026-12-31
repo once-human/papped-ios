@@ -260,8 +260,8 @@ struct Strip: View {
                         withAnimation(.easeOut(duration: 0.35)) { at = event.frames[k].id }
                     }.onEnded { _ in scrubbing = false })
         }
-        .padding(.horizontal, 16).frame(height: 56).glassEffect(.regular, in: .capsule).sensoryFeedback(.selection, trigger: at) { _, _ in
-            scrubbing
+        .padding(.horizontal, 16).frame(height: 56).glassEffect(.regular, in: .capsule).onChange(of: at) { _, _ in
+            if scrubbing { Feel.notch(0.5) }
         }
         .accessibilityElement().accessibilityLabel("The night, by time").accessibilityValue(
             event.frames.first { $0.id == at }?.at.clock ?? "Start"
@@ -483,8 +483,7 @@ struct AddYours: View {
                         }.buttonStyle(.glassProminent).tint(.ink).padding(.horizontal, 22).padding(.bottom, 10)
                     }
                 }
-            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible).sensoryFeedback(
-                .selection, trigger: store.posts(at: id).count)
+            }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible).feel(.tick, store.posts(at: id).count)
         }
     }
 }

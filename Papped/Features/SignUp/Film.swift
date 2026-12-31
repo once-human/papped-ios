@@ -94,7 +94,7 @@ struct FilmScreen: View {
             camera.stop(); UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: camera.state) { _, s in if s == .done { develop() } }
-        .sensoryFeedback(.impact, trigger: camera.count).sensoryFeedback(.success, trigger: take != nil)
+        .feel(.focus, camera.count).feel(.done, take != nil)
     }
     private var words: String {
         if take != nil { return "That's how it plays." }

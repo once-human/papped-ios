@@ -509,8 +509,8 @@ struct FaceCheckScreen: View {
                 check.stop(); bright(false); UIApplication.shared.isIdleTimerDisabled = false
             }
             .onChange(of: check.lamp != nil) { _, on in bright(on) }
-            .sensoryFeedback(.impact(weight: .medium), trigger: check.passed).sensoryFeedback(.success, trigger: check.state == .done)
-            .sensoryFeedback(.impact, trigger: check.count)
+            .feel(.press, check.passed).feel(.done, check.state == .done)
+            .feel(.focus, check.count)
             .onChange(of: check.state) { _, s in
                 guard s == .done, let p = check.portrait else { return }
                 Task { @MainActor in

@@ -251,7 +251,7 @@ struct CoverEditor: View {
         }
         .statusBarHidden()
         .sheet(isPresented: $picking) { Picker(limit: 1, chosen: d.cover.map { [$0] } ?? []) { p in self.store.draft.cover = p.first } }
-        .sensoryFeedback(.selection, trigger: d.ink).sensoryFeedback(.selection, trigger: d.layout)
+        .feel(.tick, d.ink).feel(.tick, d.layout)
     }
 }
 
@@ -510,6 +510,6 @@ struct Out: View {
             try? await Task.sleep(for: .seconds(2.2)); let f = Press.pdf(issue, store: store, screen: screen);
             withAnimation(.easeInOut) { file = f }
         }
-        .sensoryFeedback(.success, trigger: up)
+        .feel(.send, up)
     }
 }

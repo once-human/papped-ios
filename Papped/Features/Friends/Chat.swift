@@ -107,8 +107,9 @@ struct ChatScreen: View {
         }
         .onChange(of: typing) { _, t in if t, faces { withAnimation(.settle) { faces = false } } }
         .onChange(of: all.count) { _, _ in store.saw(id) }
-        .sensoryFeedback(.impact(weight: .light), trigger: all.count).sensoryFeedback(.impact(weight: .medium), trigger: held?.id)
-        .sensoryFeedback(.selection, trigger: reply?.id)
+        .onChange(of: all.count) { a, b in if b > a { Feel.play(all.last?.mine == true ? .send : .arrive) } else { Feel.play(.gone) } }
+        .feel(.lift, held?.id)
+        .feel(.tick, reply?.id)
     }
 
     // MARK: Writing

@@ -171,7 +171,7 @@ struct PictureEditor: View {
             }.buttonStyle(.plain).padding(.top, 22).disabled(busy)
             if let trouble { Text(trouble).font(.fig(17)).foregroundStyle(Color.pencil).multilineTextAlignment(.center).padding(.top, 14) }
         }.foregroundStyle(Color.ink).padding(.horizontal, 22).frame(maxWidth: .infinity)
-            .sensoryFeedback(.selection, trigger: store.data.flip?.back)
+            .feel(.tick, store.data.flip?.back)
             .onChange(of: picked) { _, p in if let p { use(p) } }.fullScreenCover(isPresented: $filming) { FilmScreen() }
     }
     /// Your letter, and the pictures you kept. Tap to wear one, hold to delete it.

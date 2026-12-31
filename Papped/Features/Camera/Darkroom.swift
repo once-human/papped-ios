@@ -94,8 +94,7 @@ struct Darkroom: View {
         .onDisappear {
             tray.stop(); UIApplication.shared.isIdleTimerDisabled = false
         }
-        .sensoryFeedback(.success, trigger: ready).sensoryFeedback(.impact(weight: .medium), trigger: lit).sensoryFeedback(
-            .impact(weight: .heavy), trigger: count)
+        .feel(.develop, ready).feel(.develop, lit).feel(.focus, count)
     }
 
     /// Each frame comes up at its own pace.
@@ -297,7 +296,7 @@ struct ContactSheet: View {
                     }.onEnded { _ in from = nil }
                 )
                 .onTapGesture { if let h = hit(p) { tap(h) } }
-                .sensoryFeedback(.selection, trigger: over)
+                .feel(.tick, over)
                 .accessibilityLabel("Loupe").accessibilityHint("Drag to magnify the contact sheet").transition(.opacity)
             }
         }.frame(width: width, height: height)

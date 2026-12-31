@@ -229,8 +229,7 @@ struct NowReader: View {
                 }
             }
         }.foregroundStyle(Color.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper.ignoresSafeArea())
-            .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible).sensoryFeedback(
-                .success, trigger: sent)
+            .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible).feel(.send, sent)
     }
     private func answer(_ t: String) {
         guard !t.trimmed.isEmpty else { return }; store.say(t, to: friend.id, quote: now.text.isEmpty ? "your photo" : now.text); text = ""

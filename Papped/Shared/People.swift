@@ -89,7 +89,7 @@ struct SendSheet: View {
                     send(f); withAnimation { _ = sent.insert(f.id) }
                 }.font(.fig(16)).buttonStyle(.glassProminent).tint(.flashRed).disabled(sent.contains(f.id))
             }
-        }.sensoryFeedback(.success, trigger: sent)
+        }.feel(.send, sent)
     }
 }
 /// Who's in a photo, after it was posted. On yours you put names on it. On somebody else's you tell the person, and they decide.
@@ -127,6 +127,6 @@ struct TagSheet: View {
                 Button("It's me, add my name") { withAnimation { store.claim(now) } }.buttonStyle(InkButton()).padding(.horizontal, 22)
                     .padding(.vertical, 12)
             }
-        }.background(Color.paper.ignoresSafeArea()).sensoryFeedback(.success, trigger: told)
+        }.background(Color.paper.ignoresSafeArea()).feel(.done, told)
     }
 }
