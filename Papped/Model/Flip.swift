@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 import Vision
 
-/// A moving picture of somebody: up to thirty frames on one sheet, cut out like paper and played like a flipbook.
+/// A moving picture of somebody: up to forty frames on one sheet, cut out like paper and played like a flipbook.
 ///
 /// A sheet with one frame is an ordinary picture, so everything that shows a flipbook shows those too.
 struct Flip: Codable, Hashable {
@@ -13,7 +13,7 @@ struct Flip: Codable, Hashable {
         /// Everyone starts with a colour of their own.
         static func of(_ name: String) -> Back { [.yellow, .red, .blue, .pink][name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 4] }
     }
-    static let most = 30, cell = CGSize(width: 400, height: 500), biggest = 2_500_000
+    static let most = 40, cell = CGSize(width: 400, height: 500), biggest = 2_500_000
     /// Cut out, and as it was filmed. You keep both. Friends are only sent the one you chose.
     var cut: UUID?, room: UUID?
     var count = Flip.most
@@ -24,30 +24,67 @@ struct Flip: Codable, Hashable {
     var sticker: Bool?
     var file: UUID? { back == .room ? room : cut }
 
-    /// The first version had sixteen frames, four to a row.
-    static func across(_ n: Int) -> Int { n > 16 ? 5 : min(n, 4) }
+    /// The first version had sixteen frames, four to a row. The second had thirty, five to a row.
+    static func across(_ n: Int) -> Int { n > 30 ? 8 : n > 16 ? 5 : min(n, 4) }
     static func rows(_ n: Int) -> Int { (n + across(n) - 1) / across(n) }
-    static func each(_ n: Int) -> Double { n > 16 ? 1 / 12 : 0.115 }
-    /// There and back again, then a rest, so a list of friends isn't a wall of things moving.
-    static func frame(_ t: Double, of n: Int, resting: Bool) -> Int {
-        guard n > 1 else { return 0 }
-        let loop = 2 * n - 2, k = Int((t / each(n)).rounded(.down)) % (resting ? loop + 40 : loop)
-        return k >= loop ? 0 : k < n ? k : loop - k
+    /// Steps a second.
+    static func pace(_ n: Int) -> Double { n > 16 ? 30 : 12 }
+    /// Which frame to show at each step, there and back, forever. It slows down a little into each turn instead of bouncing off it.
+    static func path(from a: Int, to b: Int) -> [Int] {
+        guard b > a else { return [a] }
+        let n = Int((Double(b - a) * 1.25).rounded(.up))
+        let there = (0...n).map { i -> Int in
+            let u = Double(i) / Double(n), e = u + 0.5 * (u * u * (3 - 2 * u) - u); return a + Int((e * Double(b - a)).rounded())
+        }
+        return there + there.dropFirst().dropLast().reversed()
     }
-    /// How far a still picture leans, a few times a second, so it isn't stuck to the page.
-    static func rock(_ t: Double) -> Double { (sin((t * 7).rounded(.down) / 7 * 2.1) * 3.4 * 2).rounded() / 2 }
-    /// The frames on a sheet. Checked first, because sheets also arrive from other people's phones.
-    static func frames(_ d: Data, count n: Int, small: Bool) -> [CGImage]? {
+    /// Where to turn round: the stillest moments near the start and the end, because turning in the middle of a move is what looks wrong.
+    static func turns(_ moved: [Double]) -> (Int, Int) {
+        let n = moved.count + 1, q = n / 4; guard n > 8 else { return (0, n - 1) }
+        let a = (0..<q).min { moved[$0] < moved[$1] } ?? 0, b = (n - 1 - q..<n - 1).min { moved[$0] < moved[$1] } ?? n - 2
+        return (a, b + 1)
+    }
+    /// How far to nudge each frame so a shaky hand doesn't show. Slow moves are left alone; only the wobble on top of them goes.
+    static func steady(_ p: [CGPoint]) -> [CGSize] {
+        p.indices.map { i in
+            var x = 0.0, y = 0.0, w = 0.0
+            for j in max(0, i - 6)...min(p.count - 1, i + 6) {
+                let d = Double(i - j), k = exp(-d * d / 18); x += p[j].x * k; y += p[j].y * k; w += k
+            }
+            return CGSize(width: p[i].x - x / w, height: p[i].y - y / w)
+        }
+    }
+    /// The part of a wide film to keep: their whole head, wherever it went, with room for hair. And how far to nudge each frame.
+    static func fit(_ faces: [CGRect], in s: CGSize) -> (CGRect, [CGSize])? {
+        let ok = faces.filter { $0.width > 10 }; guard !ok.isEmpty, let start = ok.first else { return nil }
+        let f = faces.map { $0.width > 10 ? $0 : start }, move = steady(f.map { CGPoint(x: $0.midX, y: $0.midY) })
+        var need = CGRect.null
+        for (b, d) in zip(f, move) {
+            need = need.union(
+                CGRect(
+                    x: b.minX - b.width * 0.42 - d.width, y: b.minY - b.height * 0.62 - d.height, width: b.width * 1.84,
+                    height: b.height * 1.87))
+        }
+        let mid = f.map(\.width).sorted()[f.count / 2], w = min(s.width, max(mid * 2.35, need.width, need.height / 1.25)), h = w * 1.25
+        let x = need.midX - w / 2, y = min(need.minY, need.midY - h * 0.47)
+        return (CGRect(x: max(0, min(s.width - w, x)), y: max(0, min(s.height - h, y)), width: w, height: h), move)
+    }
+    /// The whole sheet, smaller if that's all that's needed. Checked first, because sheets also arrive from other people's phones.
+    static func sheet(_ d: Data, count n: Int, scale: Double) -> CGImage? {
         guard (1...most).contains(n), d.count <= biggest, let s = CGImageSourceCreateWithData(d as CFData, nil),
             let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Int,
-            let h = p[kCGImagePropertyPixelHeight] as? Int, w == Int(cell.width) * across(n), h == Int(cell.height) * rows(n),
-            let all = CGImageSourceCreateThumbnailAtIndex(
-                s, 0,
-                [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: small ? max(w, h) * 2 / 3 : max(w, h),
-                ] as CFDictionary)
+            let h = p[kCGImagePropertyPixelHeight] as? Int, w == Int(cell.width) * across(n), h == Int(cell.height) * rows(n)
         else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(
+            s, 0,
+            [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: Int((Double(max(w, h)) * scale).rounded()),
+            ] as CFDictionary)
+    }
+    static func frames(_ d: Data, count n: Int, small: Bool) -> [CGImage]? {
+        // Three fifths of a frame is a whole number of dots. Anything else and the frames don't line up.
+        guard let all = sheet(d, count: n, scale: small ? 0.6 : 1) else { return nil }
         let x = all.width / across(n), y = all.height / rows(n)
         return (0..<n).compactMap { all.cropping(to: CGRect(x: $0 % across(n) * x, y: $0 / across(n) * y, width: x, height: y)) }
     }
@@ -154,14 +191,21 @@ extension Store {
         // The last few are kept, so you can go back to one.
         var d = data, kept = [d.flip].compactMap { $0 } + (d.flips ?? []); let gone = kept.dropFirst(Store.faces - 1);
         kept = Array(kept.prefix(Store.faces - 1))
-        d.flips = kept; d.flip = Flip(cut: a, room: b, count: count, back: d.flip?.back ?? .of(d.name), live: live); data = d
+        d.flips = kept; d.flip = Flip(cut: a, room: b, count: count, back: d.flip?.back ?? Flip.Back.none, live: live); data = d
         gone.flatMap { [$0.cut, $0.room] }.compactMap { $0 }.forEach(scrap); announce(faces: true)
     }
     /// Just your letter. The picture you were wearing goes back with the others.
     func bare() { guard let f = data.flip else { return }; var d = data; d.flips = [f] + (d.flips ?? []); d.flip = nil; data = d }
     /// Cuts it out again from how it was filmed. For pictures made when the edge was rougher.
     func recut() async {
-        guard data.cuts != 2 else { return }
+        guard data.cuts != 3 else { return }
+        if data.cuts != 2 { await recutMine() }
+        for i in (data.friends ?? []).indices where data.friends?[i].isExample == true {
+            if let c = data.friends?[i].flip?.cut { erase(c) }; data.friends?[i].flip = nil
+        }
+        data.cuts = 3; if data.flip != nil { announce(faces: true) }
+    }
+    private func recutMine() async {
         for f in [data.flip].compactMap({ $0 }) + (data.flips ?? []) {
             guard let old = f.cut, let d = f.room.flatMap(raw) else { continue }; let n = f.count
             let new = await Task.detached(priority: .utility) { Flip.frames(d, count: n, small: false).flatMap(Scissors.cut)?.cut }.value
@@ -170,10 +214,6 @@ extension Store {
             if let i = data.flips?.firstIndex(where: { $0.cut == old }) { data.flips?[i].cut = id }
             scrap(old)
         }
-        for i in (data.friends ?? []).indices where data.friends?[i].isExample == true {
-            if let c = data.friends?[i].flip?.cut { erase(c) }; data.friends?[i].flip = nil
-        }
-        data.cuts = 2; if data.flip != nil { announce(faces: true) }
     }
     func back(_ b: Flip.Back) { guard data.flip != nil, data.flip?.back != b else { return }; data.flip?.back = b }
     /// The friend, or you, by name. Used where only a name was written down.
