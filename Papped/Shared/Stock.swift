@@ -57,20 +57,41 @@ private struct Weave: UIViewRepresentable {
     var y: CGFloat = 0
     @ObservationIgnored var live = false
 }
+/// Opens the menu as soon as you start going back up. iOS on its own waits until you're nearly at the top.
+@MainActor @Observable final class MenuBar {
+    static let shared = MenuBar()
+    private(set) var open = false
+    /// How far it's gone in one direction. A few points, so a resting thumb doesn't make it flicker.
+    @ObservationIgnored private var run: CGFloat = 0
+    func moved(_ d: CGFloat) {
+        run = (d < 0) == (run < 0) ? run + d : d
+        if run < -8, !open { open = true } else if run > 8, open { open = false }
+    }
+    func reset() { run = 0; if open { open = false } }
+}
+struct Shrinks: ViewModifier {
+    func body(content: Content) -> some View { content.tabBarMinimizeBehavior(MenuBar.shared.open ? .never : .onScrollDown) }
+}
 /// Puts a page on paper, and the paper goes up with the page.
 struct OnPaper: ViewModifier {
     let colour: Color
     @State private var roll = Roll()
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden).onScrollPhaseChange { _, p in roll.live = p == .interacting || p == .decelerating }
-            .onScrollGeometryChange(for: CGFloat.self) {
-                $0.contentOffset.y + $0.contentInsets.top
-            } action: { a, b in
-                roll.y = b; guard roll.live, Feel.scrolling else { return }
+            .onScrollGeometryChange(for: Spot.self) {
+                let y = $0.contentOffset.y + $0.contentInsets.top
+                return Spot(
+                    y: y, last: y >= $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.containerSize.height - 1)
+            } action: { was, now in
+                let a = was.y, b = now.y; roll.y = b
+                // Springing back from the very end isn't scrolling up.
+                if roll.live, !was.last { MenuBar.shared.moved(b - a) }
+                guard roll.live, Feel.scrolling else { return }
                 // The paper has a grain to it, and an end.
                 if a > 2, b <= 0 { Feel.play(.edge) } else if Int(a / 210) != Int(b / 210) { Feel.rub() }
             }.background { Behind(roll: roll, colour: colour).ignoresSafeArea() }
     }
+    private struct Spot: Equatable { var y: CGFloat, last: Bool }
     private struct Behind: View {
         let roll: Roll, colour: Color
         var body: some View {

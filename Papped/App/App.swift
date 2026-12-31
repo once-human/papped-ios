@@ -244,7 +244,7 @@ struct Root: View {
         }
         .tint(.ink)
         // Out of the way as you scroll down, and back as soon as you scroll up.
-        .tabBarMinimizeBehavior(.onScrollDown).feel(.scribble, router.tab)
+        .modifier(Shrinks()).onChange(of: router.tab) { _, _ in MenuBar.shared.reset() }.feel(.scribble, router.tab)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
