@@ -52,7 +52,7 @@ struct Ticket: View {
                 Text(event.state == .soon ? "soon" : "look in").font(.pen(27)).foregroundStyle(Color.card).padding(10)
             }.frame(width: width - tear)
         }
-        .frame(width: width, height: 190).foregroundStyle(ink).background(event.tone.color)
+        .frame(width: width, height: 190).foregroundStyle(ink).background { Stock(event.tone.color) }
         .overlay(alignment: .leading) {
             Path { p in
                 p.move(to: .init(x: 0, y: 16)); p.addLine(to: .init(x: 0, y: 174))
@@ -174,7 +174,7 @@ struct EventScreen: View {
 
     private func cover(_ e: Event) -> some View {
         ZStack(alignment: .bottomLeading) {
-            Photo(print: e.cover.print()).modifier(Parallax(on: true))
+            Photo(print: e.cover.print()).modifier(Parallax(on: true)).underClock()
             LinearGradient(
                 stops: [
                     .init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.35), .init(color: .film, location: 1),
@@ -305,7 +305,8 @@ struct FrameScreen: View {
                     }.padding(.horizontal, 20).padding(.top, 14)
                     Text("\(e.title), \(e.place)").font(.fig(16, .regular)).opacity(0.75).padding(.horizontal, 20)
                     Spacer(minLength: 0)
-                }.foregroundStyle(Color.card).frame(width: screen.size.width, height: screen.size.height).background(Color.film).physical()
+                }.foregroundStyle(Color.card).frame(width: screen.size.width, height: screen.size.height).background { Stock(.film) }
+                    .physical()
             } glass: {
                 EmptyView()
             }
@@ -413,7 +414,7 @@ struct PersonScreen: View {
                         }
                     }
                 }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, screen.top + 58).padding(.bottom, 110)
-            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
         } glass: {
             EmptyView()
         }
@@ -431,7 +432,7 @@ struct AddYours: View {
             let shots = store.shots(at: id), rolls = shots.filter { $0.stage == .roll }, ready = shots.filter { $0.stage != .roll },
                 left = Event.limit - store.posts(at: id).count
             ZStack {
-                Color.paper.ignoresSafeArea()
+                Stock(.paper).ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(e.state == .live ? "Add yours." : "Were you there?").font(.fig(50)).tracking(-2.2).padding(.top, 34)
@@ -463,7 +464,7 @@ struct AddYours: View {
                                     withAnimation(.settle) { if on { store.unpost(s.id, from: id) } else { store.post(s.id, to: id) } }
                                 } label: {
                                     Photo(print: store.print(s)).aspectRatio(0.8, contentMode: .fit).padding(5).padding(.bottom, 12)
-                                        .background(Color.card).overlay { GreaseRing(on: on, width: 5).padding(4) }.shadow(
+                                        .background { Stock(.card) }.overlay { GreaseRing(on: on, width: 5).padding(4) }.shadow(
                                             color: .ink.opacity(0.22), radius: 5, y: 3
                                         ).opacity(!on && left == 0 ? 0.45 : 1)
                                 }.buttonStyle(.plain).disabled(!on && left == 0).accessibilityLabel("\(s.who), \(s.date.clock)")
@@ -472,7 +473,6 @@ struct AddYours: View {
                         }.padding(.top, 24)
                     }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.bottom, 110)
                 }.scrollIndicators(.hidden)
-                Paper().ignoresSafeArea()
                 VStack {
                     Spacer()
                     if e.state == .live {

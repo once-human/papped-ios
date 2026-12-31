@@ -26,12 +26,13 @@ struct NightsScreen: View {
                     }
                     Color.clear.frame(height: 60)
                 }.foregroundStyle(Color.ink)
-            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).onPaper()
         } glass: {
             EmptyView()
         }
         .task(id: "\(allowed.rawValue)\(phase == .active)") {
-            allowed = PHPhotoLibrary.authorizationStatus(for: .readWrite); if phase == .active { await eye.look() }
+            allowed = PHPhotoLibrary.authorizationStatus(for: .readWrite);
+            if phase == .active, store.data.noNights != true { await eye.look() }
         }
         .task(id: store.feed.count) { await eye.read(store) }
         #if DEBUG
@@ -41,7 +42,7 @@ struct NightsScreen: View {
     @ViewBuilder private var good: some View {
         if allowed == .authorized || allowed == .limited || Camera.isTest {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(eye.nights) { NightCard(night: $0) }
+                ForEach(store.data.noNights == true ? [] : eye.nights) { NightCard(night: $0) }
                 if eye.nights.isEmpty {
                     Text(
                         eye.busy
@@ -65,7 +66,7 @@ struct NightsScreen: View {
                         Task { allowed = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
                     }
                 }.buttonStyle(InkButton()).padding(.top, 6)
-            }.padding(22).padding(.vertical, 10).background(Color.envelope).padding(.top, 28)
+            }.padding(22).padding(.vertical, 10).background { Stock(.envelope) }.padding(.top, 28)
         }
     }
     @ViewBuilder private var people: some View {
@@ -138,7 +139,7 @@ struct NightCard: View {
             Text(note ?? "\(night.count) photos. These are the ones.").font(.fig(18, .regular)).foregroundStyle(Color.soft).padding(
                 .horizontal, 22
             ).padding(.top, 2)
-            ScrollView(.horizontal) {
+            Sideways {
                 HStack(spacing: 14) {
                     ForEach(Array(night.picks.enumerated()), id: \.element) { i, id in
                         let gone = out.contains(id)
@@ -146,7 +147,7 @@ struct NightCard: View {
                             withAnimation(.settle) { if gone { out.remove(id) } else { out.insert(id) } }
                         } label: {
                             Kept(id: id).frame(width: 148, height: 190).clipped().padding([.horizontal, .top], 8).padding(.bottom, 24)
-                                .background(Color.card).overlay(alignment: .bottomTrailing) {
+                                .background { Stock(.card) }.overlay(alignment: .bottomTrailing) {
                                     Image(systemName: gone ? "circle" : "checkmark.circle.fill").font(.system(size: 21)).foregroundStyle(
                                         gone ? Color.soft : .flashRed
                                     ).padding(5)
@@ -212,7 +213,7 @@ struct Together: View {
                 ).font(.fig(17, .regular)).foregroundStyle(
                     Color.soft
                 ).padding(.horizontal, 22).padding(.top, 2)
-                ScrollView(.horizontal) {
+                Sideways {
                     HStack(spacing: 14) {
                         ForEach(Array(all.prefix(20).enumerated()), id: \.element.id) { i, p in
                             Button {
@@ -220,7 +221,7 @@ struct Together: View {
                             } label: {
                                 Photo(print: p.pic.print()).frame(width: 128, height: 160).padding([.horizontal, .top], 7).padding(
                                     .bottom, 22
-                                ).background(Color.card).shadow(
+                                ).background { Stock(.card) }.shadow(
                                     color: .ink.opacity(0.24), radius: 6, y: 4
                                 ).rotationEffect(.degrees(i % 2 == 0 ? -1.5 : 1.6))
                             }.buttonStyle(.plain).accessibilityLabel(p.date.spoken)

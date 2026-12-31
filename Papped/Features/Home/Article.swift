@@ -69,7 +69,8 @@ struct ArticleCover: View {
                 head(tone).padding(.horizontal, 20).padding(.bottom, !titled ? 196 : edit == nil ? 128 : 178).frame(
                     maxWidth: .infinity, maxHeight: .infinity, alignment: issue.layout == .low ? .bottomLeading : .bottom)
             }
-        }.frame(width: s.width, height: s.height).clipped()
+        }.frame(width: s.width, height: s.height).clipped().modifier(
+            Dark(on: issue.cover != nil && issue.lightText && !still && edit == nil))
     }
     private var topInk: Color {
         issue.layout == .high && issue.lightText ? .card : !issue.lightText || issue.cover == nil ? .ink : .card
@@ -93,6 +94,11 @@ struct ArticleCover: View {
             Text(prompt).font(f).opacity(0.55)
         }
     }
+}
+/// A photo the clock has to stay readable on.
+private struct Dark: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View { if on { content.underClock() } else { content } }
 }
 struct Parallax: ViewModifier {
     let on: Bool
@@ -171,7 +177,7 @@ struct StoryView: View {
                 }
             case .words: words(60).padding(.vertical, 76)
             }
-        }.foregroundStyle(story.tone.text).frame(width: w, alignment: .leading).background(story.tone.color)
+        }.foregroundStyle(story.tone.text).frame(width: w, alignment: .leading).background { Stock(story.tone.color) }
     }
     private func words(_ s: CGFloat, note: String = "", first: AnyView? = nil) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -204,7 +210,7 @@ struct RollStrip: View {
             ForEach(0..<(copies * n), id: \.self) { i in
                 Photo(print: pics.isEmpty ? Print(id: "e") : pics[i % n].print(i)).frame(width: cell - 7, height: 156).padding(.trailing, 7)
             }
-        }.padding(.vertical, 24).background(Color.film).overlay {
+        }.padding(.vertical, 24).background { Stock(.film) }.overlay {
             VStack {
                 Holes().padding(.top, 3); Spacer(); Holes().padding(.bottom, 3)
             }
@@ -230,7 +236,7 @@ struct Shelf: View {
     let issues: [Article]
     var body: some View {
         let w = screen.size.width
-        ScrollView(.horizontal) {
+        Sideways {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(issues) { i in
                     Button {
@@ -282,8 +288,8 @@ struct Reader: View {
                             ).font(.fig(19, .regular)).foregroundStyle(Color.soft)
                             if i.isExample { Button("Make one like it") { copy(i) }.buttonStyle(InkButton()).padding(.top, 12) }
                         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
-                    }.background(Color.paper)
-                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                    }.background { Stock(.paper) }
+                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
             } glass: {
                 EmptyView()
             }
@@ -351,7 +357,7 @@ enum Press {
             for p in pages {
                 autoreleasepool {
                     let v = ImageRenderer(
-                        content: p.overlay { Paper() }.environment(store).environment(\.screen, screen).environment(\.still, true)
+                        content: p.environment(store).environment(\.screen, screen).environment(\.still, true)
                             .environment(\.colorScheme, .light));
                     v.scale = 2; v.isOpaque = true
                     guard let u = v.uiImage, let d = u.jpegData(compressionQuality: 0.8), let j = UIImage(data: d) else { return }

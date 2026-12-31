@@ -37,14 +37,14 @@ struct HomeScreen: View {
         return out
     }
     var body: some View {
-        let feed = store.ranked, top = feed.first { $0.id == front } ?? feed.first
+        let feed = store.data.newest == true ? store.feed : store.ranked, top = feed.first { $0.id == front } ?? feed.first
         ScrollViewReader { proxy in
             Page {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let p = top { cover(p).id("cover") } else { empty.id("cover") }
                         press.id("press")
-                        Around().id("around")
+                        if store.data.noNow != true { Around().id("around") }
                         ForEach(store.asks) { NameCard(ask: $0).id("ask") }
                         ForEach(items(feed, but: top?.id)) { i in
                             switch i {
@@ -53,9 +53,9 @@ struct HomeScreen: View {
                             }
                         }
                         if !feed.isEmpty { end.id("end") }
-                    }.background(Color.paper)
+                    }
                 }
-                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()
                 .onScrollGeometryChange(for: CGFloat.self) {
                     $0.contentOffset.y
                 } action: { _, y in
@@ -89,17 +89,12 @@ struct HomeScreen: View {
         var i = Article(); i.cover = p.pic; i.date = p.date;
         let who = store.isMine(p) ? "You" : p.who, said = p.text ?? ""
         i.headline = (4...34).contains(said.count) ? "\u{201C}\(said)\u{201D}" : "\(who),\n\(p.posted ? p.date.spoken : p.how)."
-        return Button {
-            router.go(.pap(p))
-        } label: {
-            ArticleCover(issue: i, note: "\(who), \(p.date.spoken)", titled: false).overlay(alignment: .bottomLeading) {
-                StuckOn(pap: p, size: 60).padding(.leading, 18).padding(.bottom, 112)
-            }
-        }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
+        return ArticleCover(issue: i, note: "\(who), \(p.date.spoken)", titled: false).modifier(Slap(pap: p) { router.go(.pap(p)) })
+            .overlay { StuckOn(pap: p, size: 60, lead: 18, drop: -112) }.zoomFrom("pap-" + p.id.uuidString)
     }
     private var empty: some View {
         ZStack(alignment: .bottomLeading) {
-            Color.envelope
+            Stock(.envelope)
             VStack(alignment: .leading, spacing: 16) {
                 Color.clear.frame(height: 108)
                 Spacer()
@@ -205,7 +200,7 @@ struct NameCard: View {
                 } label: {
                     Photo(print: p.pic.print()).frame(width: screen.size.width * 0.56, height: screen.size.width * 0.66).padding(
                         [.horizontal, .top], 10
-                    ).padding(.bottom, 38).background(Color.card).shadow(color: .black.opacity(0.3), radius: 10, y: 6).rotationEffect(
+                    ).padding(.bottom, 38).background { Stock(.card) }.shadow(color: .black.opacity(0.3), radius: 10, y: 6).rotationEffect(
                         .degrees(-2))
                 }.buttonStyle(.plain).frame(maxWidth: .infinity).padding(.vertical, 24)
                 Button("Yes, add my name") { say(.yes) }.buttonStyle(InkButton())
@@ -213,8 +208,9 @@ struct NameCard: View {
                     Button("Leave me out") { say(.no) }; Spacer(); Button("Ask to take it down") { say(.down) }
                 }.font(.fig(17)).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 50).padding(.horizontal, 6).padding(
                     .top, 4)
-            }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 24).background(Color.envelope).padding(
-                .bottom, 44)
+            }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.top, 40).padding(.bottom, 24).background { Stock(.envelope) }
+                .padding(
+                    .bottom, 44)
         }
     }
     private func say(_ a: Store.Answer) { withAnimation(.settle) { store.answer(ask, a) } }
@@ -236,7 +232,7 @@ struct PapCard: View {
             case 1:
                 VStack(alignment: .leading, spacing: 0) {
                     photo(w * 0.8 - 22, w * 0.95).padding([.horizontal, .top], 11); words(.ink).padding(.leading, 13).padding(.bottom, 6)
-                }.frame(width: w * 0.8).background(Color.card).shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(
+                }.frame(width: w * 0.8).background { Stock(.card) }.shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(
                     color: .ink.opacity(0.22), radius: 12, y: 8
                 )
                 .rotationEffect(.degrees(n % 2 == 0 ? -1.4 : 1.5)).floatIn(x: n % 2 == 0 ? -30 : 30, y: 44, turn: 2)
@@ -245,8 +241,9 @@ struct PapCard: View {
                 photo(w * 0.74, w * 0.92).frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 54).burnIn()
                 words(tone.text).padding(.horizontal, 20).padding(.bottom, 26)
             }
-        }.padding(.bottom, k == 2 ? 0 : 34).padding(.top, k == 2 ? 20 : 0).background(tone.color.padding(.top, k == 2 ? 20 : 0)).padding(
-            .bottom, k == 2 ? 44 : 0)
+        }.padding(.bottom, k == 2 ? 0 : 34).padding(.top, k == 2 ? 20 : 0).background { if k == 2 { Stock(tone.color).padding(.top, 20) } }
+            .padding(
+                .bottom, k == 2 ? 44 : 0)
     }
     private func photo(_ w: CGFloat, _ h: CGFloat) -> some View {
         Photo(print: pap.pic.print()).frame(width: w, height: h).overlay(alignment: .topTrailing) {
@@ -258,7 +255,9 @@ struct PapCard: View {
             .accessibilityElement().accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)").accessibilityAddTraits(
                 .isButton
             )
-            .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 52).padding(.leading, 14).offset(y: 20) }.zIndex(1)
+            .overlay { StuckOn(pap: pap, size: 52, lead: 14, drop: 20) }.zIndex(1).onScrollVisibilityChange(threshold: 0.6) {
+                if $0 { Feel.passing() }
+            }
     }
     private func words(_ ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -298,7 +297,7 @@ struct ArticleCard: View {
                 Spacer()
                 Text(article.pics.count == 1 ? "1 photo" : "\(article.pics.count) photos").font(.pen(29))
             }
-        }.foregroundStyle(Color.card).padding(.horizontal, 30).padding(.vertical, 48).background(Color.film).padding(.bottom, 44)
+        }.foregroundStyle(Color.card).padding(.horizontal, 30).padding(.vertical, 48).background { Stock(.film) }.padding(.bottom, 44)
     }
 }
 
@@ -321,7 +320,7 @@ struct Envelope: View {
                     colors: [Color(red: 0.2, green: 0.13, blue: 0.09), Color(red: 0.1, green: 0.06, blue: 0.045)], startPoint: .topLeading,
                     endPoint: .bottomTrailing)
             }
-            .padding([.horizontal, .top], 11).background(Color.card).frame(width: w * 0.6, height: 210).shadow(
+            .padding([.horizontal, .top], 11).background { Stock(.card) }.frame(width: w * 0.6, height: 210).shadow(
                 color: .black.opacity(0.25), radius: 6, y: 3
             )
             .rotationEffect(.degrees(up ? 3.5 : 0)).offset(y: up ? -172 : -40)
