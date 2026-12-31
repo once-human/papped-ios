@@ -68,13 +68,13 @@ struct Root: View {
     @State private var pull = Pull()
     /// The photo drawer is there whenever the camera is just the camera.
     private var drawer: Bool { router.capture == .camera(nil) && router.event == nil }
-    static func peek(_ s: Screen) -> CGFloat { 84 + s.bottom * 0.7 }
+    static func peek(_ s: Screen) -> CGFloat { 74 + s.bottom * 0.7 }
     @State private var screen = Screen()
     @State private var step = 0
 
     var body: some View {
         ZStack {
-            Color.paper.ignoresSafeArea()
+            Stock(.paper).ignoresSafeArea()
             // Measured on its own, so nothing on screen can change the measurement.
             Color.clear.onGeometryChange(for: Screen.self) { g in
                 Screen(
@@ -85,6 +85,7 @@ struct Root: View {
             }
             #if DEBUG
                 if let f = Camera.testScreen, f.hasPrefix("flat-") { SheetSheet(which: f).id(step).zIndex(9) }
+                if let f = Camera.testScreen, f.hasPrefix("set-") { NavigationStack { SetTest(which: f) }.id(step).zIndex(9) }
                 if Camera.testScreen == "icons" { IconSheet().zIndex(9) }
                 if Camera.testScreen == "widget" { WidgetPreview().zIndex(9) }
             #endif
@@ -102,7 +103,7 @@ struct Root: View {
                     if !Camera.isTest { store.identity.save() }
                 }.transition(.opacity)
             }
-            if let c = router.capture { capture(c).modifier(Behind()).transition(.opacity).zIndex(2) }
+            if let c = router.capture { capture(c).modifier(Behind()).underClock().transition(.opacity).zIndex(2) }
             if router.posting || drawer {
                 Drawer(peek: drawer ? Self.peek(screen) : 0) { Stack(tab: .make, nearby: nearby) { PostScreen() } }.transition(
                     .move(edge: .bottom)
@@ -110,7 +111,12 @@ struct Root: View {
             }
             if let i = router.out { Out(issue: i).transition(.opacity).zIndex(3) }
         }.id(step)
-            .environment(\.screen, screen).environment(eye).environment(pull).statusBarHidden()
+            .environment(\.screen, screen).environment(eye).environment(pull).environment(\.paper, [0, 0.4, 0.72][store.data.paper ?? 2])
+            .environment(\.printed, store.data.printed == true)
+            .onChange(of: store.data.feel, initial: true) { _, v in Feel.strength = Swift.Float(v ?? 12) / 12 }.onChange(
+                of: store.data.quietScroll, initial: true
+            ) { _, v in Feel.scrolling = v != true }
+            .onChange(of: router.posting, initial: true) { _, on in Clock.covered = on }
             .onAppear {
                 #if DEBUG
                     openForTest()
@@ -166,9 +172,8 @@ struct Root: View {
     }
     private var recheck: some View {
         ZStack(alignment: .topLeading) {
-            Color.paper.ignoresSafeArea();
+            Stock(.paper).ignoresSafeArea()
             FaceFlow(only: true) { router.checking = false }.padding(.top, 60)
-            Paper().ignoresSafeArea()
             Button {
                 router.checking = false
             } label: {
@@ -197,6 +202,9 @@ struct Root: View {
     }
     private var wantsCamera: Bool { if phase == .active, !router.posting, case .camera = router.capture { return true }; return false }
 
+    private func word(_ t: String, _ v: Router.Tab, _ n: Int = 0) -> some View {
+        Image(uiImage: MenuIcon.word(t, router.tab == v, n)).accessibilityLabel(n > 0 ? "\(t), \(n) new" : t)
+    }
     private var tabs: some View {
         TabView(
             selection: Binding(
@@ -211,27 +219,33 @@ struct Root: View {
                     }
                 })
         ) {
-            Tab("Home", image: router.tab == .issue ? "tab-home-on" : "tab-home", value: Router.Tab.issue) {
+            Tab(value: Router.Tab.issue) {
                 Stack(tab: .issue, nearby: nearby) { HomeScreen() }
+            } label: {
+                word("Home", .issue)
             }
-            Tab("Friends", image: router.tab == .people ? "tab-friends-on" : "tab-friends", value: Router.Tab.people) {
+            Tab(value: Router.Tab.people) {
                 Stack(tab: .people, nearby: nearby) { FriendsScreen(nearby: nearby) }
-            }.badge(store.unreadChats + online.asks.count)
-            Tab("Nights", image: router.tab == .nights ? "tab-nights-on" : "tab-nights", value: Router.Tab.nights) {
+            } label: {
+                word("Friends", .people, store.unreadChats + online.asks.count)
+            }
+            Tab(value: Router.Tab.camera) {
+                Color.film.ignoresSafeArea()
+            } label: {
+                Image(uiImage: MenuIcon.post).accessibilityLabel("Post, opens the camera")
+            }
+            Tab(value: Router.Tab.nights) {
                 Stack(tab: .nights, nearby: nearby) { NightsScreen() }
+            } label: {
+                word("Nights", .nights)
             }
             Tab(value: Router.Tab.you) {
                 Stack(tab: .you, nearby: nearby) { YouScreen() }
             } label: {
-                Label {
-                    Text("You")
-                } icon: {
-                    Image(uiImage: MenuIcon.you(store, router.tab == .you))
-                }
-            }.badge(store.waiting.count)
-            Tab("Camera", image: "tab-camera", value: Router.Tab.camera, role: .search) { Color.film.ignoresSafeArea() }
+                word("You", .you, store.waiting.count)
+            }
         }
-        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown).feel(.tick, router.tab)
+        .tint(.flashRed).tabBarMinimizeBehavior(.onScrollDown).feel(.scribble, router.tab)
     }
 
     @ViewBuilder private func capture(_ c: Router.Capture) -> some View {
@@ -504,7 +518,9 @@ struct Root: View {
             case "pap": router.go(.pap(store.feed.first { $0.asset == "redcup" } ?? store.feed[0]))
             case "person": router.go(.person("Zoya"))
             case "widget": store.data.joined = true
-            case "settings": router.tab = .you; router.go(.settings)
+            case "settings": social("cast"); router.tab = .you; router.go(.settings)
+            case let g where g.hasPrefix("set-"): social("cast"); Camera.testScreen = g
+            case "bar1", "bar2", "bar3": social("cast"); router.tab = go == "bar1" ? .people : go == "bar2" ? .nights : .you
             default: break
             }
         }
