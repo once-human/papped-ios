@@ -13,7 +13,8 @@ struct PapScreen: View {
     @State private var removing = false
     @State private var editing = false
     @State private var words = ""
-    @State private var telling = false
+    @State private var speaking = Speaking()
+    @State private var tagging = false
     @State private var reported: Remark?
     @State private var flagging = false
     @FocusState private var typing: Bool
@@ -31,9 +32,12 @@ struct PapScreen: View {
                         Text(t).font(.fig(20, .regular)).textSelection(.enabled).padding(.horizontal, 20).padding(.top, 10)
                     }
                     named.padding(.horizontal, 20).padding(.top, 10)
-                    if mine { circles }
                     pleas
-                    talk
+                    Comments(pap: pap, speaking: $speaking) {
+                        text = speaking.edit?.text ?? ""; typing = true
+                    } report: {
+                        reported = $0; flagging = true
+                    }
                     Color.clear.frame(height: 24)
                 }.foregroundStyle(Color.ink)
             }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).ignoresSafeArea(edges: .top).background(
@@ -52,10 +56,6 @@ struct PapScreen: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            if let friend {
-                ToolbarItem(placement: .topBarTrailing) { Button("Profile") { router.go(.friend(friend.id)) } };
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            }
             if pap.asset == nil { ToolbarItem(placement: .topBarTrailing) { menu } }
         }
         .confirmationDialog(
@@ -64,10 +64,7 @@ struct PapScreen: View {
         ) {
             Button(mine ? "Delete it" : "Hide it", role: .destructive) { gone() }
         }
-        .confirmationDialog("Who is it? Only they'll be told.", isPresented: $telling, titleVisibility: .visible) {
-            ForEach(store.friends.filter { $0.id != pap.owner && $0.reachable }.prefix(12)) { f in Button(f.name) { store.nudge(f, pap) }
-            }
-        }
+        .sheet(isPresented: $tagging) { TagSheet(pap: pap) }.sensoryFeedback(.selection, trigger: speaking)
         .alert("Change the words", isPresented: $editing) {
             TextField("Say something", text: $words); Button("Save") { store.edit(pap, text: words) }; Button("Cancel", role: .cancel) {}
         }
@@ -108,7 +105,6 @@ struct PapScreen: View {
                 if pap.posted, !store.isNamed(pap) {
                     Button("That's me, add my name", systemImage: "hand.raised") { withAnimation { store.claim(pap) } }
                 }
-                if store.friends.count > 1 { Button("Tell a friend they're in this", systemImage: "bubble") { telling = true } }
                 Button("Report", systemImage: "flag") { reporting = true }
                 Button("Hide this post", systemImage: "eye.slash") { removing = true }
             }
@@ -122,8 +118,7 @@ struct PapScreen: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) { ForEach(Array(pics.enumerated()), id: \.offset) { i, p in frame(p, w).id(i) } }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $page).scrollDisabled(pics.count < 2)
-                .overlay { GreaseRing(on: store.isCircled(pap), width: 8).padding(26) }
-                .onTapGesture(count: 2) { if !mine { store.circle(pap) } }
+                .modifier(HeartBurst(pap: pap) {})
                 .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 62).padding(.leading, 18).offset(y: 22) }.zIndex(1)
             if pics.count > 1 { Text("\((page ?? 0) + 1) of \(pics.count)").font(.pen(30)).foregroundStyle(Color.pencil).padding(.top, 8) }
         }
@@ -139,23 +134,47 @@ struct PapScreen: View {
         return Photo(print: p.print()).frame(width: w, height: h)
     }
     private var heading: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            PapActions(pap: pap) { typing = true }
+            WhoButton(id: mine ? store.identity.id : pap.owner, name: pap.who) {
                 HStack(spacing: 12) {
                     FaceStamp(pap, store, size: 56);
                     Text(mine ? "You" : pap.who).font(.fig(50)).tracking(-2.2).lineLimit(1).minimumScaleFactor(0.6)
                 }
-                Text("\(pap.how) \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1).minimumScaleFactor(0.7)
             }
-            Spacer(minLength: 6)
-            if !mine { StickButton(pap: pap); CircleButton(pap: pap) }
-        }.padding(.horizontal, 20).padding(.top, store.stuck(on: pap).isEmpty ? 14 : 34).zIndex(2)
+            Text("\(pap.how) \(pap.date.spoken)").font(.pen(30)).foregroundStyle(Color.pencil).lineLimit(1).minimumScaleFactor(0.7)
+        }.padding(.horizontal, 20).padding(.top, store.stuck(on: pap).isEmpty ? 8 : 30).zIndex(2)
     }
+    /// Who's in it, each with their face, and a way to say who's missing.
     @ViewBuilder private var named: some View {
         let yes = store.names(on: pap).filter(\.ok), wait = mine ? store.names(on: pap).filter { !$0.ok } : []
-        VStack(alignment: .leading, spacing: 8) {
-            if !yes.isEmpty {
-                Text("with \(yes.map { $0.id == store.identity.id ? "you" : $0.name }.formatted(.list(type: .and)))").font(.fig(18))
+        VStack(alignment: .leading, spacing: 12) {
+            if pap.posted || !yes.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(yes) { n in
+                            WhoButton(id: n.id, name: n.name) {
+                                chip {
+                                    FaceStamp(
+                                        n.id == store.identity.id
+                                            ? .me : store.friends.first { $0.id == n.id }.map(FaceStamp.Who.friend) ?? .name(n.name),
+                                        size: 26);
+                                    Text(n.id == store.identity.id ? "You" : n.name)
+                                }
+                            }
+                        }
+                        if pap.posted, pap.asset == nil {
+                            Button {
+                                tagging = true
+                            } label: {
+                                chip {
+                                    Image(systemName: "person.badge.plus").font(.system(size: 15, weight: .medium));
+                                    Text(yes.isEmpty ? "Who's in this?" : "Somebody else?")
+                                }
+                            }.buttonStyle(Pop())
+                        }
+                    }.padding(.horizontal, 20).padding(.vertical, 3)
+                }.scrollIndicators(.hidden).padding(.horizontal, -20)
             }
             if !wait.isEmpty {
                 Text("Waiting for \(wait.map(\.name).formatted(.list(type: .and))) to say yes.").font(.fig(16, .regular)).foregroundStyle(
@@ -170,13 +189,12 @@ struct PapScreen: View {
             if pap.taken == true { TakenMark() }
         }
     }
-    @ViewBuilder private var circles: some View {
-        let by = store.circledBy(pap.id)
-        if !by.isEmpty {
-            Text("Circled by \(by.formatted(.list(type: .and))).").font(.fig(17, .regular)).foregroundStyle(Color.soft).padding(
-                .horizontal, 20
-            ).padding(.top, 10)
-        }
+    private func chip<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        HStack(spacing: 7, content: c).font(.fig(16)).foregroundStyle(Color.ink).padding(.leading, 9).padding(.trailing, 14).frame(
+            height: 40
+        ).background(
+            Color.card, in: Capsule()
+        ).shadow(color: .ink.opacity(0.14), radius: 2, y: 1)
     }
     @ViewBuilder private var pleas: some View {
         if mine, let w = store.data.pleas?[pap.id.uuidString], !w.isEmpty {
@@ -186,56 +204,57 @@ struct PapScreen: View {
             }.padding(18).background(Color.envelope).padding(.top, 18)
         }
     }
-    @ViewBuilder private var talk: some View {
-        let all = store.said(on: pap)
-        if !all.isEmpty {
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(all) { r in
-                    let own = r.byID == store.identity.id
-                    HStack(alignment: .top, spacing: 12) {
-                        FaceStamp(own ? .me : store.friends.first { $0.id == r.byID }.map(FaceStamp.Who.friend) ?? .name(r.by), size: 40);
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(own ? "You" : r.by).font(.fig(17, .semibold));
-                                Text(r.date.formatted(.relative(presentation: .named))).font(.fig(13, .regular)).foregroundStyle(Color.soft)
-                            }
-                            Text(r.text).font(.fig(18, .regular))
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).transition(.opacity)
-                        .contextMenu {
-                            if own || mine {
-                                Button("Delete", systemImage: "trash", role: .destructive) { withAnimation { store.unsay(r) } }
-                            }
-                            if !own {
-                                Button("Report", systemImage: "flag") {
-                                    reported = r; flagging = true
-                                }
-                            }
-                        }
-                }
-            }.padding(.horizontal, 20).padding(.top, 30)
-        }
-    }
     private var box: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("Say something", text: $text, axis: .vertical).lineLimit(1...4).focused($typing).font(.fig(17)).padding(
-                .horizontal, 18
-            ).padding(.vertical, 12).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
-            if !mine, let friend, friend.reachable, !text.trimmed.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+            if let r = speaking.edit ?? speaking.answer {
+                HStack(spacing: 10) {
+                    Capsule().fill(Color.flashRed).frame(width: 3, height: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(
+                            speaking.edit != nil
+                                ? "Changing your words" : r.byID == store.identity.id ? "Answering yourself" : "Answering \(r.by)"
+                        ).font(
+                            .fig(14)
+                        ).foregroundStyle(Color.pencil)
+                        Text(r.text).font(.fig(15, .regular)).foregroundStyle(Color.soft).lineLimit(1)
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(.settle) {
+                            if speaking.edit != nil { text = "" }; speaking = Speaking()
+                        }
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.soft).frame(
+                            width: 40, height: 40)
+                    }.buttonStyle(.plain).accessibilityLabel("Cancel")
+                }.padding(.leading, 10).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Say something", text: $text, axis: .vertical).lineLimit(1...4).focused($typing).font(.fig(17)).padding(
+                    .horizontal, 18
+                ).padding(.vertical, 12).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+                if !mine, speaking == Speaking(), let friend, friend.reachable, !text.trimmed.isEmpty {
+                    Button {
+                        store.say(text, to: friend.id, about: pap.id); text = ""; typing = false; router.go(.chat(friend.id))
+                    } label: {
+                        Text("Just \(friend.name)").font(.fig(15)).lineLimit(1).frame(maxWidth: 92, minHeight: 32)
+                    }.buttonStyle(.glass).accessibilityLabel("Send privately to \(friend.name)")
+                }
                 Button {
-                    store.say(text, to: friend.id, about: pap.id); text = ""; typing = false; router.go(.chat(friend.id))
+                    withAnimation(.settle) {
+                        if let e = speaking.edit { store.reword(e, text) } else { store.remark(text, on: pap, re: speaking.answer?.id) };
+                        speaking = Speaking()
+                    }
+                    text = ""
                 } label: {
-                    Text("Just \(friend.name)").font(.fig(15)).lineLimit(1).frame(maxWidth: 92, minHeight: 32)
-                }.buttonStyle(.glass).accessibilityLabel("Send privately to \(friend.name)")
+                    Image(systemName: speaking.edit == nil ? "arrow.up" : "checkmark").font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(
+                            Color.paper
+                        ).frame(width: 30, height: 32)
+                }
+                .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(.flashRed).disabled(text.trimmed.isEmpty).accessibilityLabel(
+                    speaking.edit == nil ? "Comment" : "Save")
             }
-            Button {
-                withAnimation(.settle) { store.remark(text, on: pap) }; text = ""
-            } label: {
-                Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.paper).frame(
-                    width: 30, height: 32)
-            }
-            .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(.flashRed).disabled(text.trimmed.isEmpty).accessibilityLabel(
-                "Comment")
         }.padding(.horizontal, 12).padding(.bottom, 8)
     }
 }
