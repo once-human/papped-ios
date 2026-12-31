@@ -89,6 +89,18 @@
             check("touching your own takes it off, on both phones", aisha.mine(on: post) == nil && kabir.data.remarks?.isEmpty != false)
             var off = Remark.Spot(0.5, 0.5); off.x = 4000; check("a place outside the photo isn't one", !off.ok)
 
+            // Only a head may come out of the sides of a postcard, never what's under it.
+            func seen(_ sides: [Double], _ x: Double, _ y: Double) -> Bool {
+                let p = PopOut(card: 74, chin: 0.62, hands: 0, sides: sides, top: 0.44).path(
+                    in: CGRect(x: 0, y: 0, width: 100, height: 125))
+                return p.contains(CGPoint(x: x, y: y))
+            }
+            let leaning = [0.02, 0.7], middle = [0.2, 0.8]
+            check("a head that leans over the side isn't cut", seen(leaning, 5, 62))
+            let arms = [seen(leaning, 5, 80), seen(leaning, 95, 80), seen(middle, 5, 62), seen(middle, 95, 62)]
+            check("a shoulder or an arm never comes out", !arms.contains(true))
+            check("hair over the top is never cut", seen(middle, 5, 40) && seen(middle, 95, 40))
+
             // The photo from the face check stays where it was taken.
             aisha.setPortrait(u); hand(aisha, kabir)
             check("nobody gets the face check photo", aisha.data.portrait != nil && kabir.friends.allSatisfy { $0.portrait == nil })
