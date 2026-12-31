@@ -1,0 +1,139 @@
+import SwiftUI
+
+extension EnvironmentValues {
+    /// How much of the paper shows, from none to all of it.
+    @Entry var paper = 0.72
+    /// Whether photos are printed on the paper too, or left exactly as they were taken.
+    @Entry var printed = false
+}
+
+/// A coloured surface with the paper's texture in it. The texture belongs to the surface, so it moves when the surface does,
+/// and whatever is put on top, a photo above all, stays clean.
+struct Stock: View {
+    @Environment(\.still) private var still
+    @Environment(\.paper) private var strength
+    let colour: Color
+    init(_ c: Color) { colour = c }
+    var body: some View {
+        if strength < 0.05 {
+            colour
+        } else if still {
+            // Pages drawn to a file can't use the phone's own tiling.
+            colour.overlay { Paper(strength: strength) }.compositingGroup()
+        } else {
+            Weave(tile: Mill.tile(UIColor(colour), strength)).contentShape(Rectangle())
+        }
+    }
+}
+private struct Weave: UIViewRepresentable {
+    let tile: UIImage
+    final class Sheet: UIView { var tile: UIImage? }
+    func makeUIView(context: Context) -> Sheet { let v = Sheet(); v.isUserInteractionEnabled = false; return v }
+    func updateUIView(_ v: Sheet, context: Context) {
+        if v.tile !== tile { v.tile = tile; v.backgroundColor = UIColor(patternImage: tile) }
+    }
+    func sizeThatFits(_ p: ProposedViewSize, uiView: Sheet, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions() }
+}
+/// Makes each colour of paper once.
+@MainActor enum Mill {
+    private static var made: [String: UIImage] = [:]
+    private static let sheet = UIImage(named: "paper-tile")
+    static var height: CGFloat { (sheet?.size.height ?? 1600) / 2 }
+    static func tile(_ c: UIColor, _ k: Double) -> UIImage {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let key = "\(Int(r * 255)).\(Int(g * 255)).\(Int(b * 255)).\(Int(k * 100))"; if let i = made[key] { return i }
+        let s = CGSize(width: (sheet?.size.width ?? 600) / 2, height: height), f = UIGraphicsImageRendererFormat(); f.scale = 2;
+        f.opaque = true
+        let i = UIGraphicsImageRenderer(size: s, format: f).image { x in
+            c.setFill(); x.fill(CGRect(origin: .zero, size: s));
+            sheet?.draw(in: CGRect(origin: .zero, size: s), blendMode: .hardLight, alpha: k)
+        }
+        if made.count > 14 { made = [:] }; made[key] = i; return i
+    }
+}
+
+/// How far a page has been scrolled, for the sheet behind it and nothing else.
+@MainActor @Observable final class Roll {
+    var y: CGFloat = 0
+    @ObservationIgnored var live = false
+}
+/// Puts a page on paper, and the paper goes up with the page.
+struct OnPaper: ViewModifier {
+    let colour: Color
+    @State private var roll = Roll()
+    func body(content: Content) -> some View {
+        content.scrollContentBackground(.hidden).onScrollPhaseChange { _, p in roll.live = p == .interacting || p == .decelerating }
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentOffset.y + $0.contentInsets.top
+            } action: { a, b in
+                roll.y = b; guard roll.live, Feel.scrolling else { return }
+                // The paper has a grain to it, and an end.
+                if a > 2, b <= 0 { Feel.play(.edge) } else if Int(a / 210) != Int(b / 210) { Feel.rub() }
+            }.background { Behind(roll: roll, colour: colour).ignoresSafeArea() }
+    }
+    private struct Behind: View {
+        let roll: Roll, colour: Color
+        var body: some View {
+            let h = Mill.height, m = roll.y.truncatingRemainder(dividingBy: h)
+            Color.clear.overlay(alignment: .top) {
+                GeometryReader { g in Stock(colour).frame(height: g.size.height + h).offset(y: -(m < 0 ? m + h : m)) }
+            }.clipped()
+        }
+    }
+}
+extension View {
+    func onPaper(_ c: Color = .paper) -> some View { modifier(OnPaper(colour: c)) }
+    /// Dark enough at the top that the phone's clock has to be white. Knows by itself when it has scrolled away.
+    func underClock() -> some View { modifier(UnderClock()) }
+}
+
+/// Things that go sideways click as they pass, and stop with a knock.
+struct Sideways<C: View>: View {
+    var every: CGFloat = 58
+    @ViewBuilder var content: C
+    @State private var roll = Roll()
+    var body: some View {
+        ScrollView(.horizontal) { content }.onScrollPhaseChange { _, p in roll.live = p == .interacting || p == .decelerating }
+            .onScrollGeometryChange(for: Int.self) {
+                $0.contentOffset.x <= 0
+                    ? -1 : $0.contentOffset.x + $0.containerSize.width >= $0.contentSize.width ? 9999 : Int($0.contentOffset.x / every)
+            } action: { a, b in
+                guard roll.live, Feel.scrolling else { return }; if b == -1 || b == 9999 { Feel.play(.edge) } else { Feel.notch(0.12) }
+            }
+    }
+}
+
+/// The phone's own clock and battery: black on paper, white on a photo.
+@MainActor enum Clock {
+    private static var dark: Set<UUID> = [], ready = false, light = false
+    /// Something made of paper is over everything.
+    static var covered = false { didSet { apply() } }
+    static func set(_ id: UUID, _ on: Bool) { if on { dark.insert(id) } else { dark.remove(id) }; apply() }
+    private static func apply() {
+        guard
+            let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.windows.first?.rootViewController }).first
+        else { return }
+        if !ready {
+            // SwiftUI has no way to ask for this, so the page that holds everything is told what to answer.
+            ready = true; let c: AnyClass = type(of: root)
+            let style: @convention(block) (AnyObject) -> Int = { _ in (Clock.light ? UIStatusBarStyle.lightContent : .darkContent).rawValue
+            }
+            let child: @convention(block) (AnyObject) -> UIViewController? = { _ in nil }
+            class_replaceMethod(c, #selector(getter: UIViewController.preferredStatusBarStyle), imp_implementationWithBlock(style), "q@:")
+            class_replaceMethod(c, #selector(getter: UIViewController.childForStatusBarStyle), imp_implementationWithBlock(child), "@@:")
+        }
+        let now = !covered && !dark.isEmpty; guard now != light || !ready else { root.setNeedsStatusBarAppearanceUpdate(); return }
+        light = now; UIView.animate(withDuration: 0.25) { root.setNeedsStatusBarAppearanceUpdate() }
+    }
+}
+private struct UnderClock: ViewModifier {
+    @State private var id = UUID()
+    @State private var over = false
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: Bool.self) {
+            let f = $0.frame(in: .global); return f.minY < 24 && f.maxY > 44 && f.minX < 60 && f.maxX > 60
+        } action: {
+            over = $0; Clock.set(id, $0)
+        }.onAppear { Clock.set(id, over) }.onDisappear { Clock.set(id, false) }
+    }
+}

@@ -22,17 +22,18 @@ struct Ridges: View {
     }
 }
 
-/// Paper goes over the content. Glass goes over the paper.
+/// A page, and the glass over it. The paper is in the page's own surfaces, so it scrolls with them.
 ///
-/// Over live video, use ridges instead. iOS can't blend a layer with the camera's picture, so paper shows as a grey sheet.
+/// Over live video there's only paper if photos are printed on it too, and then only its ridges, because iOS can't blend with the camera.
 struct Page<Content: View, Glass: View>: View {
+    @Environment(\.printed) private var printed
     var live = false
     @ViewBuilder var content: Content
     @ViewBuilder var glass: Glass
     var body: some View {
         ZStack {
             content
-            if live { Ridges().ignoresSafeArea() } else { Paper().ignoresSafeArea() }
+            if live, printed { Ridges().ignoresSafeArea() }
             glass
         }
     }
@@ -41,6 +42,7 @@ struct Page<Content: View, Glass: View>: View {
 /// Draws a photo cropped the way it was placed. Loads a small copy when it is shown small.
 struct Photo: View {
     @Environment(Store.self) private var store
+    @Environment(\.printed) private var printed
     let print: Print
     var body: some View {
         GeometryReader { g in
@@ -55,7 +57,7 @@ struct Photo: View {
                 Color.film
             }
         }
-        .clipped().contentShape(Rectangle())
+        .overlay { if printed { Paper() } }.clipped().contentShape(Rectangle())
     }
 }
 
@@ -70,7 +72,7 @@ struct PrintCard: View {
             Text(print.caption).font(.pen(pen)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 5)
                 .frame(height: pen * 1.75)
         }
-        .padding([.horizontal, .top], 10).background(Color.card)
+        .padding([.horizontal, .top], 10).background { Stock(.card) }
         .shadow(color: .ink.opacity(0.28), radius: 1, y: 1).shadow(color: .ink.opacity(0.22), radius: 12, y: 8)
     }
 }
@@ -95,6 +97,7 @@ struct GreaseRing: View {
             Color(red: 0.93, green: 0.23, blue: 0.16), style: .init(lineWidth: width, lineCap: .round)
         )
         .opacity(on ? 0.95 : 0).animation(on ? .easeInOut(duration: 0.55) : .easeOut(duration: 0.2), value: on).allowsHitTesting(false)
+        .feel(on, on: .scribble)
     }
 }
 
