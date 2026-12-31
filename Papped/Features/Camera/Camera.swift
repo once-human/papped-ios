@@ -192,7 +192,7 @@ struct Shutter: ButtonStyle {
                     colors: [Color(red: 0.98, green: 0.36, blue: 0.27), .flashRed, Color(red: 0.62, green: 0.08, blue: 0.05)],
                     center: .init(x: 0.42, y: 0.32), startRadius: 0, endRadius: 52)
             ).padding(12).scaleEffect(c.isPressed ? 0.93 : 1).brightness(c.isPressed ? -0.08 : 0)
-        }.frame(width: 94, height: 94).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
+        }.frame(width: 88, height: 88).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
     }
 }
 
@@ -236,13 +236,15 @@ struct CameraScreen: View {
 
     var body: some View {
         let w = screen.size.width, h = w * 1.2725, foot = plain ? Root.peek(screen) + 8 : max(20, screen.bottom + 4)
-        // Whatever room is left goes above the photo, so everything your thumb needs sits together at the bottom.
-        let top = max(8, screen.size.height - foot - (event == nil ? 142 : 178) - h - 52)
+        // The film starts just under the clock. A little room, then the names and the shutter. Whatever is left goes at the very bottom.
+        let spare = max(8, screen.size.height - foot - (event == nil ? 136 : 172) - h - 36), low = min(spare, max(8, screen.top - 15))
+        // On a bigger iPhone the photo comes down with the shutter, so they stay together.
+        let top = max(low, spare - 40), gap = min(16, spare - top), rest = min(24, spare - top - gap)
         Page(live: true) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: top)
                 VStack(spacing: 0) {
-                    Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
+                    Holes(phase: -wind * (w + 12))
                     ZStack {
                         finder.frame(width: w, height: h).overlay { Color.black.opacity(open ? 0 : 1) }.overlay { frameLines(w, h) }
                             .contentShape(Rectangle())
@@ -259,7 +261,7 @@ struct CameraScreen: View {
                         exposed.frame(width: w, height: h).offset(x: -wind * (w + 12))
                         Color.black.opacity(shut ? 1 : 0)
                     }.frame(width: w, height: h).clipped()
-                    Holes(phase: -wind * (w + 12)).padding(.vertical, 4)
+                    Holes(phase: -wind * (w + 12))
                 }.background { Stock(.film) }
                 Spacer(minLength: 0)
             }.frame(width: w, height: screen.size.height).background { Stock(Color(red: 0.07, green: 0.06, blue: 0.055)) }.physical()
@@ -284,8 +286,8 @@ struct CameraScreen: View {
                             }.accessibilityLabel(camera.flash ? "Flash on" : "Flash off")
                         }.buttonStyle(.glass(.clear))
                     }
-                }.font(.fig(15)).padding(.horizontal, 16).padding(.top, top + 36)
-                Spacer().frame(height: h - 118); lenses
+                }.font(.fig(15)).padding(.horizontal, 16).padding(.top, top + 30)
+                Spacer().frame(height: h - 120); lenses
                 Spacer(minLength: 0)
                 controls
                 if catcher == nil, let event {
@@ -294,7 +296,7 @@ struct CameraScreen: View {
                             1
                         ).minimumScaleFactor(0.7).padding(.horizontal, 24)
                 }
-                Color.clear.frame(height: foot)
+                Color.clear.frame(height: foot + rest)
             }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
         }
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
@@ -478,7 +480,7 @@ struct CameraScreen: View {
                         Color.clear
                     }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
-            }.frame(height: 94).padding(.horizontal, 20)
+            }.frame(height: 88).padding(.horizontal, 20)
         }
     }
 
