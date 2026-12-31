@@ -1,35 +1,35 @@
 import SwiftUI
 
-/// The menu is set in type, like the contents line of a magazine. Where you are gets circled in grease pencil, the way a photo does.
-/// The one thing that isn't a word on its own is Post, which is the red button.
+/// The menu's icons come from the world of being papped: the front page you end up on, the shades you hide behind, the flash that gets you,
+/// and the drink you had in your hand. Thin lines, one weight. The flash is always red, and the only picture is your own face.
 @MainActor enum MenuIcon {
+    static let home = "tab-home", friends = "tab-friends", post = "tab-post", nights = "tab-nights"
     private static var made: [String: UIImage] = [:]
-    /// One colour, so the bar can turn it white over a dark photo.
-    /// How many things are waiting goes after it, small and raised, like a footnote.
-    static func word(_ t: String, _ on: Bool, _ n: Int = 0) -> UIImage {
-        draw("\(t)\(on)\(min(n, 10))", .alwaysTemplate) {
-            HStack(alignment: .top, spacing: 1.5) {
-                Text(t).font(.fig(17, .semibold)).tracking(-0.6)
-                if n > 0 { Text(n > 9 ? "9+" : "\(n)").font(.fig(11, .bold)).offset(y: -1) }
-            }.fixedSize().padding(.horizontal, 7).frame(height: 38).background {
-                if on {
-                    Ring().stroke(style: .init(lineWidth: 2.4, lineCap: .round)).padding(.vertical, 2).padding(.horizontal, -3)
-                        .rotationEffect(.degrees(-2))
-                }
-            }.padding(.horizontal, 5)
-        }
-    }
-    static var post: UIImage {
-        draw("post", .alwaysOriginal) {
-            Text("Post").font(.fig(17, .semibold)).tracking(-0.6).foregroundStyle(Color.card).fixedSize().padding(.horizontal, 15).frame(
-                height: 38
-            ).background(
-                Color.flashRed, in: Capsule())
-        }
-    }
-    private static func draw<V: View>(_ k: String, _ m: UIImage.RenderingMode, @ViewBuilder _ v: () -> V) -> UIImage {
-        if let i = made[k] { return i }; let r = ImageRenderer(content: v().foregroundStyle(.black)); r.scale = 3; r.isOpaque = false
-        guard let i = r.uiImage?.withRenderingMode(m) else { return UIImage() }; made[k] = i; return i
+    /// You, in a plain circle. Your letter if you haven't got a picture.
+    static func you(_ s: Store, _ on: Bool) -> UIImage {
+        let f = s.data.flip, key = "\(f?.file?.uuidString ?? s.data.name)\(f.map { "\($0.back)" } ?? "")\(on)"
+        if let i = made[key] { return i }
+        let size = CGSize(width: 30, height: 30), o = UIGraphicsImageRendererFormat(); o.scale = 3; o.opaque = false
+        var whole = f == nil
+        let i = UIGraphicsImageRenderer(size: size, format: o).image { _ in
+            let all = CGRect(origin: .zero, size: size), r = all.insetBy(dx: on ? 3 : 1.5, dy: on ? 3 : 1.5)
+            if on {
+                UIColor(Color.flashRed).setStroke(); let p = UIBezierPath(ovalIn: all.insetBy(dx: 1, dy: 1)); p.lineWidth = 2; p.stroke()
+            }
+            UIBezierPath(ovalIn: r).addClip(); let own = Flip.Back.of(s.data.name)
+            UIColor(f.flatMap { [.none, .room].contains($0.back) ? nil : $0.back.color } ?? own.color ?? .envelope).setFill(); UIRectFill(r)
+            if let f, let g = Reels.now(f, 0.6, s)?.first {
+                let w = r.width * 1.25;
+                UIImage(cgImage: g).draw(in: CGRect(x: r.midX - w / 2, y: r.minY + 0.5, width: w, height: w * 1.25)); whole = true
+            } else if let font = UIFont(name: "Figtree-Regular", size: 16) ?? UIFont(name: "Figtree", size: 16) {
+                let
+                    t = NSAttributedString(
+                        string: String(s.data.name.prefix(1)),
+                        attributes: [.font: font, .foregroundColor: UIColor([.red, .blue].contains(own) ? Color.card : .ink)]), b = t.size()
+                t.draw(at: CGPoint(x: r.midX - b.width / 2, y: r.midY - b.height / 2))
+            }
+        }.withRenderingMode(.alwaysOriginal)
+        if whole { if made.count > 12 { made = [:] }; made[key] = i }; return i
     }
 }
 
@@ -50,19 +50,19 @@ import SwiftUI
             }.padding(.top, 40).frame(maxWidth: .infinity, maxHeight: .infinity).background { Stock(.paper).ignoresSafeArea() }
         }
     }
-    /// The menu's words, large, and at the size they really are.
+    /// The menu's icons at the size they really are, and larger.
     struct IconSheet: View {
+        @Environment(Store.self) private var store
         var body: some View {
-            let w = ["Home", "Friends", "Nights", "You"]
-            VStack(spacing: 24) {
-                ForEach(w, id: \.self) { t in
-                    HStack(spacing: 40) {
-                        Image(uiImage: MenuIcon.word(t, false, t == "Friends" ? 3 : 0)).resizable().scaledToFit().frame(height: 76)
-                        Image(uiImage: MenuIcon.word(t, true, t == "Friends" ? 12 : 0)).resizable().scaledToFit().frame(height: 76)
-                            .foregroundStyle(Color.flashRed)
+            VStack(spacing: 50) {
+                ForEach([24.0, 48], id: \.self) { z in
+                    HStack(spacing: z * 0.8) {
+                        ForEach([MenuIcon.home, MenuIcon.friends, MenuIcon.post, MenuIcon.nights], id: \.self) {
+                            Image($0).resizable().frame(width: z * 1.2, height: z * 1.2)
+                        }
                     }
                 }
-                Image(uiImage: MenuIcon.post).resizable().scaledToFit().frame(height: 76)
+                Image(uiImage: MenuIcon.you(store, false))
             }.foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity).background { Stock(.paper).ignoresSafeArea() }
         }
     }
