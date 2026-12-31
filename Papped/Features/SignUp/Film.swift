@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Filming your moving picture. Nothing is asked of you: line yourself up, press the button, and do anything for two seconds.
 struct FilmScreen: View {
+    /// Set when it's for a moving sticker. Otherwise it becomes your picture.
+    var sticker: ((Data, Int) -> Void)?
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -45,7 +47,13 @@ struct FilmScreen: View {
                             ).contentShape(Capsule())
                         }
                         Button {
-                            if let t = take { withAnimation(.settle) { store.setFlip(t.sheets, count: t.count, live: true) } }; dismiss()
+                            if let t = take {
+                                if let sticker {
+                                    sticker(t.sheets.cut, t.count)
+                                } else {
+                                    withAnimation(.settle) { store.setFlip(t.sheets, count: t.count, live: true) }
+                                }
+                            }; dismiss()
                         } label: {
                             Text("Use it").font(.fig(18)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 58).background(
                                 Color.card, in: Capsule())
@@ -106,7 +114,7 @@ struct FilmScreen: View {
         Task { @MainActor in
             defer { busy = false }
             // Your picture has to be you. This is the quiet half of the face check: nothing to do, unless it's somebody else.
-            if store.data.portrait != nil {
+            if sticker == nil, store.data.portrait != nil {
                 var me: Bool?; for g in faces { let r = await store.isMe(g); if r == true { me = true; break }; me = me ?? r }
                 if me != true {
                     trouble = me == nil ? "We couldn't see your face. Try with more light." : "That doesn't look like you."; camera.start();
