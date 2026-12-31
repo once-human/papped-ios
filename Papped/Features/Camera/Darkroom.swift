@@ -124,7 +124,7 @@ struct Darkroom: View {
         if !lit {
             VStack(alignment: .leading, spacing: 8) {
                 Text(ready ? "There it is." : "Rock the tray.").font(.fig(42)).tracking(-0.9).contentTransition(.opacity)
-                Text(ready ? "Turn the lights on when you're ready." : "Tilt your phone gently, or just wait.").font(.fig(18, .regular))
+                Text(ready ? "Turn the lights on when you’re ready." : "Tilt your phone gently, or just wait.").font(.fig(18, .regular))
                     .padding(.bottom, 14).contentTransition(.opacity)
                 Button {
                     withAnimation(.easeInOut(duration: 1.1)) { lit = true }

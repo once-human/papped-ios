@@ -95,7 +95,7 @@ struct CameraScreen: View {
                         }.buttonStyle(.glass(.clear))
                     }
                 }.font(.fig(15)).padding(.horizontal, 16).padding(.top, top + 30)
-                Color.clear.frame(height: h - 72 + gap)
+                Color.clear.frame(height: h - 34 + gap)
                 controls
                 if catcher == nil, let event {
                     Text("at \(event.title)").font(.pen(27))
@@ -145,18 +145,18 @@ struct CameraScreen: View {
         }
         .alert("Who is it?", isPresented: $naming) {
             TextField("Their name", text: $newName)
-            Button("That's them") {
+            Button("That’s them") {
                 let n = newName.trimmed; newName = ""; guard !n.isEmpty, let a = asked else { return }
                 withAnimation(.settle) { a.wait(for: n, store) }
             }
             Button("Cancel", role: .cancel) { newName = "" }
         } message: {
-            Text("They don't have to be on Papped. The photo waits here until they are.")
+            Text("They don’t have to be on Papped. The photo waits here until they are.")
         }
-        .alert("That one didn't come out", isPresented: $failed) {
+        .alert("That one didn’t come out", isPresented: $failed) {
             Button("Try again") {}
         } message: {
-            Text("The camera wasn't available. It can't run while you're using iPhone Mirroring.")
+            Text("The camera wasn’t available. It can’t run while you’re using iPhone Mirroring.")
         }
     }
     /// Whatever you've said about the last one is final, and the question goes away.
@@ -176,7 +176,7 @@ struct CameraScreen: View {
         switch camera.status {
         case .denied:
             VStack(spacing: 16) {
-                Text("Papped can't see anyone.").font(.fig(28)); Text("Allow the camera in Settings.").font(.fig(17, .regular))
+                Text("Papped can’t see anyone.").font(.fig(28)); Text("Allow the camera in Settings.").font(.fig(17, .regular))
                 Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(
                     .glass(.clear))
             }.foregroundStyle(Color.paper).frame(maxWidth: .infinity, maxHeight: .infinity).background { Stock(.film) }
@@ -212,7 +212,7 @@ struct CameraScreen: View {
                             .fig(15)
                         ).monospacedDigit().foregroundStyle(on ? Color.envelope : .white).frame(width: 46, height: 40).contentShape(
                             Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("\(z.formatted()) times zoom")
+                }.buttonStyle(Dips()).accessibilityLabel("\(z.formatted()) times zoom")
             }
         }.padding(.horizontal, 4).glassEffect(.clear, in: .capsule)
     }
@@ -269,7 +269,7 @@ struct CameraScreen: View {
                             Photo(print: store.print(last)).frame(width: 48, height: 60).padding(4).background { Stock(.card) }
                                 .rotationEffect(
                                     .degrees(2))
-                        }.buttonStyle(.plain).transition(.scale(scale: 0.4).combined(with: .opacity)).accessibilityLabel(
+                        }.buttonStyle(Dips()).transition(.scale(scale: 0.4).combined(with: .opacity)).accessibilityLabel(
                             "The last photo you took")
                     } else {
                         Color.clear
@@ -384,14 +384,14 @@ struct WhosThis: View {
                             guard !on else { return }; fly(to: f.id) { withAnimation(.settle) { asked.give(f, store) } }
                         } label: {
                             face(f.name, on: on, id: f.id) { FaceStamp(friend: f, size: 58) }
-                        }.buttonStyle(.plain).modifier(Rises(i: i, on: up)).accessibilityLabel(on ? "\(f.name), on its way" : f.name)
+                        }.buttonStyle(Dips()).modifier(Rises(i: i, on: up)).accessibilityLabel(on ? "\(f.name), on its way" : f.name)
                     }
                     ForEach(Array(away.enumerated()), id: \.element) { i, n in
                         Button {
                             fly(to: "-" + n) { withAnimation(.settle) { asked.wait(for: n, store) } }
                         } label: {
                             face(n, on: asked.waiting == n, id: "-" + n) { FaceStamp(.letter(n), size: 58).opacity(0.75) }
-                        }.buttonStyle(.plain).modifier(Rises(i: people.count + i, on: up)).accessibilityLabel("\(n), not on Papped yet")
+                        }.buttonStyle(Dips()).modifier(Rises(i: people.count + i, on: up)).accessibilityLabel("\(n), not on Papped yet")
                     }
                     Button(action: someone) {
                         VStack(spacing: 5) {
@@ -399,7 +399,7 @@ struct WhosThis: View {
                                 .white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
                             Text("Someone\nelse").font(.fig(13)).multilineTextAlignment(.center).fixedSize()
                         }.frame(minWidth: 62)
-                    }.buttonStyle(.plain).modifier(Rises(i: people.count + away.count, on: up)).accessibilityLabel("Someone else")
+                    }.buttonStyle(Dips()).modifier(Rises(i: people.count + away.count, on: up)).accessibilityLabel("Someone else")
                 }.padding(.horizontal, 20).padding(.top, 6)
             }.scrollIndicators(.hidden).scrollClipDisabled().frame(height: 112)
         }
@@ -423,8 +423,9 @@ struct WhosThis: View {
         if dark { Undeveloped() } else { Photo(print: Print(id: asked.id.uuidString, file: asked.id)) }
     }
     private var photo: some View {
-        picture.frame(width: card.width, height: card.height).padding(6).padding(.bottom, 14).background { Stock(.card) }.shadow(
-            color: .black.opacity(0.45), radius: 12, y: 8)
+        picture.frame(width: card.width, height: card.height).padding(6).padding(.bottom, 14).background {
+            Stock(.card).shadow(color: .black.opacity(0.45), radius: 12, y: 8)
+        }
     }
     private func face<V: View>(_ n: String, on: Bool, id: String, @ViewBuilder _ v: () -> V) -> some View {
         VStack(spacing: 5) {
@@ -446,10 +447,10 @@ struct WhosThis: View {
     @ViewBuilder private var words: some View {
         if let n = asked.waiting {
             VStack(alignment: .leading, spacing: 8) {
-                Text("\(n) isn't\nhere yet.").font(.fig(27)).tracking(-0.8).lineSpacing(-4)
+                Text("\(n) isn’t\nhere yet.").font(.fig(27)).tracking(-0.8).lineHeight(.multiple(factor: 0.98))
                 Text("This will wait for them.").font(.fig(15, .regular)).opacity(0.85)
                 HStack(spacing: 8) {
-                    ShareLink(item: Invite.link(store), message: Text("I have a photo of you. It's waiting on Papped.")) {
+                    ShareLink(item: Invite.link(store), message: Text("I have a photo of you. It’s waiting on Papped.")) {
                         Text("Tell \(n)").font(.fig(15)).lineLimit(1).frame(minHeight: 28)
                     }.buttonStyle(.glass(.clear))
                     Button("Done") { asked.close(store) }.font(.fig(15)).buttonStyle(.glass(.clear))
@@ -461,14 +462,14 @@ struct WhosThis: View {
                     .minimumScaleFactor(0.7)
                 Text(
                     dark
-                        ? "Once you've developed it."
+                        ? "Once you’ve developed it."
                         : asked.given.count == 1 ? "Nobody else sees it unless they keep it." : "Each of them decides who sees it."
                 ).font(.fig(15, .regular)).opacity(0.85)
                 Button("Undo") { withAnimation(.settle) { asked.undo(store) } }.font(.fig(15)).buttonStyle(.glass(.clear))
             }.transition(.opacity)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text(flipped ? "Who's in it\nwith you?" : "Who's this?").font(.fig(32)).tracking(-1.2).lineSpacing(-5)
+                Text(flipped ? "Who’s in it\nwith you?" : "Who’s this?").font(.fig(32)).tracking(-1.2).lineHeight(.multiple(factor: 0.98))
                 Text("It goes nowhere until you say.").font(.fig(15, .regular)).opacity(0.85)
                 Button(flipped ? "Just me" : "Just mine") {
                     Feel.play(.shut); asked.close(store)
