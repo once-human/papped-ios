@@ -10,24 +10,26 @@ struct StickerDrawer: View {
     @State private var making = false
     @State private var held: Flip?
     @State private var sending: Flip?
-    private let grid = [GridItem(.adaptive(minimum: 84), spacing: 12)]
+    @State private var losing: Flip?
+    private let grid = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: grid, spacing: 14) {
+            LazyVGrid(columns: grid, spacing: 18) {
                 Button {
                     making = true
                 } label: {
                     VStack(spacing: 5) {
                         Image(systemName: "scissors").font(.system(size: 24, weight: .medium)); Text("Make one").font(.fig(14))
-                    }.foregroundStyle(Color.ink).frame(width: 82, height: 100).overlay(
+                    }.foregroundStyle(Color.ink).frame(width: 96, height: 116).overlay(
                         RoundedRectangle(cornerRadius: 16).stroke(Color.ink.opacity(0.7), style: .init(lineWidth: 1.8, dash: [6, 5]))
                     ).contentShape(Rectangle())
                 }.buttonStyle(Pop())
                 ForEach(faces, id: \.self) { f in cell(f, "Your face") }
                 ForEach(store.stickers, id: \.self) { f in cell(f, "Your sticker") }
-            }.padding(.horizontal, 14).padding(.vertical, 8)
+            }.padding(.horizontal, 20).padding(.vertical, 10)
             if store.stickers.isEmpty {
-                Text("Your dog. Your shoes. Kabir’s face when he lost.").font(.pen(28)).foregroundStyle(Color.soft).padding(.horizontal, 16)
+                Text("Your dog. Your shoes. Kabir’s face when he lost.").font(.pen(28)).foregroundStyle(Color.soft).padding(.horizontal, 22)
+                    .padding(.top, 6)
                     .frame(
                         maxWidth: .infinity, alignment: .leading)
             }
@@ -36,7 +38,16 @@ struct StickerDrawer: View {
         }
         .confirmationDialog("", isPresented: Binding(get: { held != nil }, set: { if !$0 { held = nil } }), presenting: held) { f in
             Button("Send to a friend") { sending = f }
-            if f.sticker == true { Button("Delete", role: .destructive) { withAnimation(.settle) { store.peel(f) } } }
+            if f.sticker == true { Button("Delete", role: .destructive) { losing = f } }
+        }
+        .alert("Delete this sticker?", isPresented: Binding(get: { losing != nil }, set: { if !$0 { losing = nil } }), presenting: losing) {
+            f in
+            Button("Delete it", role: .destructive) {
+                Feel.play(.tear); withAnimation(.settle) { store.peel(f) }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: { _ in
+            Text("It stays on anything you already stuck it to.")
         }
         .sheet(item: $sending) { f in SendSheet { store.send(f, to: $0.id) } }.feel(
             .stick, store.stickers.count
@@ -50,10 +61,10 @@ struct StickerDrawer: View {
         Button {
             if let pick { pick(f) } else { held = f }
         } label: {
-            FaceStamp(.flip(f), size: 82)
+            FaceStamp(.flip(f), size: 100)
         }.buttonStyle(Pop()).accessibilityLabel(t).contextMenu {
             Button("Send to a friend", systemImage: "paperplane") { sending = f }
-            if f.sticker == true { Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(.settle) { store.peel(f) } } }
+            if f.sticker == true { Button("Delete", systemImage: "trash", role: .destructive) { losing = f } }
         }
     }
 }
