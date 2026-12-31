@@ -307,17 +307,9 @@ private struct TextSheet: UIViewControllerRepresentable {
 /// You're famous to twelve people.
 struct Welcome: View {
     @Environment(\.screen) private var screen
-    @Environment(\.accessibilityReduceMotion) private var calm
-    @State private var strobe = 0.0
-    @State private var out = false
     var body: some View {
-        let w = screen.size.width
         ZStack(alignment: .top) {
-            ZStack {
-                card("redhands", "", w * 0.48).rotationEffect(.degrees(out ? -9 : -2)).offset(x: out ? -w * 0.33 : 0, y: 26)
-                card("shore", "", w * 0.48).rotationEffect(.degrees(out ? 10 : 2)).offset(x: out ? w * 0.34 : 0, y: 12)
-                card("saree", "caught by Meera", w * 0.58).overlay { Color.white.opacity(strobe) }.rotationEffect(.degrees(-2))
-            }.frame(width: w).padding(.top, screen.top + 14)
+            Wheel().padding(.top, screen.top + 14)
             VStack(spacing: 0) {
                 Text("Papped").font(.fig(22, .semibold)).tracking(-0.8).foregroundStyle(Color.flashRed).padding(.bottom, 4)
                 Text("You're famous to\ntwelve people.").font(.fig(42)).tracking(-1.5).lineSpacing(-6).fixedSize(
@@ -328,13 +320,87 @@ struct Welcome: View {
                 .top, screen.size.height * 0.505
             ).expose(0.35)
         }
-        .task {
-            withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.5).delay(0.25)) { out = true }
-            guard !calm else { return }; try? await Task.sleep(for: .seconds(1.5)); strobe = 0.95;
-            withAnimation(.easeOut(duration: 1)) { strobe = 0 }
+    }
+}
+/// Three prints, always three, and always moving: each one drifts in from the right, stops being shy for a moment, and leaves to the left.
+/// Eighteen of them go round for ever. Drag it and it goes with you.
+struct Wheel: View {
+    @Environment(\.screen) private var screen
+    @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.scenePhase) private var phase
+    static let photos: [(String, String)] = [
+        ("saree", "caught by Meera"), ("shore", "caught by Zoya"), ("noodles", "third bowl"), ("redcup", "caught by Kabir"),
+        ("street", "lost on purpose"), ("hiding", "no comment"),
+        ("stage", "worth the queue"), ("tea", "4 in the morning"), ("trees", "caught by Aisha"), ("pizza", "he had one slice"),
+        ("market", "Sunday"), ("seaside", "caught by Tara"),
+        ("petals", "off the floor"), ("drinks", "it was one drink"), ("hills", "caught by Meera"), ("keys", "in the fridge"),
+        ("crowd", "somewhere in here"), ("redhands", "last song"),
+    ]
+    private static let each = 2.6
+    @State private var start = Date.now
+    @State private var turned = 0.0
+    @State private var held: Double?
+    @State private var strobe = 0.0
+    @State private var out = 0.0
+    var body: some View {
+        TimelineView(.animation(paused: calm || phase != .active)) { c in
+            let t = place(c.date), n = Int(t.rounded(.down))
+            ZStack {
+                ForEach((n - 2)...(n + 3), id: \.self) { i in
+                    let d = Double(i) - t, a = abs(d)
+                    if a < 2.3 {
+                        let p = Self.photos[((i % Self.photos.count) + Self.photos.count) % Self.photos.count]
+                        Card(photo: p.0, words: p.1, width: screen.size.width * 0.58).equatable().overlay {
+                            Color.white.opacity(i == 0 ? strobe : 0)
+                        }
+                        .modifier(Spot(d: d, w: screen.size.width, out: out)).zIndex(10 - a)
+                    }
+                }
+            }
+        }.frame(width: screen.size.width).contentShape(Rectangle()).gesture(
+            DragGesture(minimumDistance: 8).onChanged { g in
+                if held == nil { held = turned; Feel.warm() }; let was = place(.now).rounded();
+                turned = (held ?? 0) - g.translation.width / (screen.size.width * 0.42)
+                if place(.now).rounded() != was { Feel.play(.tick) }
+            }.onEnded { g in
+                // Let go and it keeps going the way you threw it.
+                let more = -(g.predictedEndTranslation.width - g.translation.width) / (screen.size.width * 0.42); held = nil
+                withAnimation(.spring(duration: 0.8, bounce: 0.1)) { turned += max(-3, min(3, more)) }
+            }
+        ).accessibilityElement().accessibilityLabel("Photos of friends, taken by friends")
+            .task {
+                start = .now.addingTimeInterval(1.6); withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.5).delay(0.25)) { out = 1 }
+                guard !calm else { return }; try? await Task.sleep(for: .seconds(1.4)); strobe = 0.95; Feel.play(.focus)
+                withAnimation(.easeOut(duration: 1)) { strobe = 0 }
+            }
+    }
+    /// Which photo is in the middle, and how far along. It never stops, but it lingers on each.
+    private func place(_ now: Date) -> Double {
+        let x = calm ? 0 : max(0, now.timeIntervalSince(start)) / Self.each, f = x - x.rounded(.down)
+        return x.rounded(.down) + f - sin(2 * .pi * f) / (2 * .pi) * 0.82 + turned
+    }
+    /// The left, middle and right places, and everything in between.
+    private struct Spot: ViewModifier, Animatable {
+        var d: Double; let w: CGFloat; var out: Double
+        var animatableData: Double {
+            get { out }
+            set { out = newValue }
+        }
+        func body(content: Content) -> some View {
+            let stops: [(x: Double, y: Double, turn: Double, size: Double)] = [
+                (-0.98, 64, -19, 0.78), (-0.33, 20, -9, 0.828), (0, 0, -2, 1), (0.34, 6, 10, 0.828), (0.99, 52, 20, 0.78),
+            ]
+            let k = max(0, min(3.999, d + 2)), i = Int(k), f = k - Double(i), a = stops[i], b = stops[i + 1]
+            func mix(_ p: Double, _ q: Double) -> Double { p + (q - p) * f }
+            return content.scaleEffect(mix(a.size, b.size)).rotationEffect(.degrees(-2 + (mix(a.turn, b.turn) + 2) * out)).offset(
+                x: w * mix(a.x, b.x) * out, y: mix(a.y, b.y))
         }
     }
-    private func card(_ a: String, _ t: String, _ w: CGFloat) -> some View {
-        PrintCard(print: Print(id: a, asset: a, caption: t, focus: .init(x: 0.5, y: 0.25)), height: w * 1.2).frame(width: w)
+    private struct Card: View, Equatable {
+        let photo: String, words: String, width: CGFloat
+        var body: some View {
+            PrintCard(print: Print(id: photo, asset: photo, caption: words, focus: .init(x: 0.5, y: 0.25)), height: width * 1.2).frame(
+                width: width)
+        }
     }
 }
