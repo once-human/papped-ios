@@ -25,9 +25,19 @@ struct PostScreen: View {
         let film = store.data.shots.filter { $0.stage != .roll && !$0.ofMe && $0.example != true }.reversed().prefix(30)
         ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Post").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
+                HStack(alignment: .center) {
+                    Text("Post").font(.fig(84)).tracking(-4.6); Spacer()
+                    Button {
+                        router.stopPosting()
+                    } label: {
+                        Image(systemName: "chevron.down").font(.system(size: 18, weight: .semibold)).frame(width: 30, height: 32)
+                    }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
+                }.padding(.horizontal, 20).contentShape(Rectangle()).gesture(
+                    DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 60 { router.stopPosting() } })
                 HStack(spacing: 10) {
-                    way("Take one", "camera") { router.open(.camera(nil)) }
+                    way("Take one", "camera") {
+                        router.stopPosting(); if router.capture == nil { router.open(.camera(nil)) }
+                    }
                     way("Write an article", "doc.richtext") { router.go(.make) }
                 }.padding(.horizontal, 20).padding(.top, 8)
                 if !film.isEmpty {
@@ -256,7 +266,7 @@ struct ComposeScreen: View {
             Text("Who's in it?").font(.fig(26)).tracking(-0.6)
             ScrollView(.horizontal) {
                 HStack(spacing: 16) {
-                    ForEach(store.friends) { f in
+                    ForEach(store.likely(with: with)) { f in
                         let on = with.contains(f)
                         Button {
                             withAnimation(.settle) {
@@ -281,7 +291,7 @@ struct ComposeScreen: View {
     private func post() {
         sent = true; writing = false; let images = router.picks.map { ($0.image, $0.taken) }
         guard store.share(images, text: text, with: with) != nil else { sent = false; return }
-        router.paths[.make] = []; router.composed += 1; router.picks = []; router.home(.issue)
+        router.composed += 1; router.picks = []; router.home(.issue); router.paths[.make] = []
     }
 }
 

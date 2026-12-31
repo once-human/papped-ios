@@ -210,6 +210,8 @@ struct CameraScreen: View {
     var develop: ([Shot]) -> Void
     var cancel: () -> Void
     var openLast: (Shot) -> Void = { _ in }
+    /// Brings up your photos, so you can post one you already have.
+    var photos: () -> Void = {}
     @State private var last: Shot?
     @State private var who: String?
     @State private var lens = 0.0
@@ -303,6 +305,11 @@ struct CameraScreen: View {
             }.frame(width: w, height: screen.size.height).foregroundStyle(.white).physical()
         }
         .background(Color.film.ignoresSafeArea()).environment(\.colorScheme, .dark)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 40).onEnded { g in
+                let t = g.translation; if catcher == nil, event == nil, t.height < -70, -t.height > abs(t.width) * 1.8 { photos() }
+            }
+        )
         .onChange(of: camera.mono) { _, v in store.data.mono = v }.onChange(of: camera.flash) { _, v in store.data.flash = v }
         .onAppear {
             camera.turn(false); camera.mono = store.data.mono ?? false; camera.flash = store.data.flash ?? true;
@@ -429,13 +436,13 @@ struct CameraScreen: View {
             }
             HStack {
                 Group {
-                    if catcher == nil {
-                        ZStack {
-                            Metal(); Circle().fill(Color.card).padding(6);
-                            Text("\(roll.count)").font(.fig(24)).minimumScaleFactor(0.6).foregroundStyle(Color.ink).monospacedDigit()
-                                .contentTransition(.numericText())
-                        }.frame(width: 60, height: 60).accessibilityElement(children: .ignore).accessibilityLabel(
-                            "\(roll.count) on this roll")
+                    if catcher == nil, event == nil {
+                        Button(action: photos) {
+                            LastPhoto().frame(width: 46, height: 56).padding(4).padding(.bottom, 6).background(Color.card).rotationEffect(
+                                .degrees(-4)
+                            ).shadow(
+                                color: .black.opacity(0.5), radius: 4, y: 2)
+                        }.buttonStyle(Pop()).accessibilityLabel("Post from your photos")
                     } else {
                         Color.clear
                     }
@@ -448,7 +455,8 @@ struct CameraScreen: View {
                         Button {
                             develop(Array(roll.prefix(Store.perRoll)))
                         } label: {
-                            Text("Develop").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 32).contentTransition(.numericText())
+                            Text("Develop \(roll.count)").font(.fig(15)).lineLimit(1).fixedSize().frame(minHeight: 32).contentTransition(
+                                .numericText())
                         }.buttonStyle(.glass(.clear)).disabled(busy)
                     } else if catcher == nil, let last {
                         Button {
@@ -462,6 +470,7 @@ struct CameraScreen: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             }.frame(height: 100).padding(.horizontal, 20)
+            if catcher == nil, event == nil { Text("swipe up for your photos").font(.pen(24)).foregroundStyle(.white.opacity(0.65)) }
         }
     }
 
