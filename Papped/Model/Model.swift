@@ -57,6 +57,8 @@ struct Pap: Codable, Hashable, Identifiable {
     /// The friend it belongs to. Empty when it's you, or an example.
     var owner = ""
     var by: String
+    /// Whoever took it, by id, so their phone knows it's one of theirs.
+    var byID: String?
     var date: Date
     var asset: String?
     var file: UUID?

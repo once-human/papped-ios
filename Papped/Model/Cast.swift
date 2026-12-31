@@ -134,9 +134,18 @@ extension Store {
                     Remark(pap: id, byID: Cast.id(r.0), by: r.0, text: r.1, date: now.addingTimeInterval(Double(i) * 60 - 1200))
                 }
         }
+        // One old photo, so there's something to look back at.
+        if !data.shots.contains(where: { $0.date < ago(28 * 24) }), let u = UIImage(named: "seaside"),
+            let j = Negative.save(u, side: 1600)?.1
+        {
+            var s = Shot(who: "Kabir", by: data.name, date: ago(35 * 24), stage: .printed, example: true); s.whoID = Cast.id("Kabir")
+            if write(j, s.id) { d.shots = data.shots + [s] }
+        }
         data = d; answerCast(); freshenNows(now: now)
+        if let f = friend(named: "Zoya") { tell(.said, f, on: yours.last, "who took this, it's so good") }
     }
     func dropCast() {
+        data.news?.removeAll { $0.who.hasPrefix(Cast.mark) }
         friends.filter(\.isExample).forEach(unfriend)
         var d = data; func theirs(_ id: String) -> Bool { id.hasPrefix(Cast.mark) }
         d.answered = nil; d.remarks?.removeAll { theirs($0.byID) };
@@ -232,7 +241,18 @@ extension Store {
                         let t = (d.paps?[i].tags ?? []).filter { $0.id != identity.id }
                         d.paps?[i].tags = t + [Named(id: identity.id, name: data.name, ok: true)]
                     }
-                case .photo: say("WHEN did you take this")
+                case .photo:
+                    // They keep it, so it comes back as a post of theirs that you took.
+                    guard let s = data.shots.first(where: { $0.id == x.ref }), let j = raw(x.ref) else { continue }
+                    out.append(
+                        (
+                            f,
+                            Note(
+                                kind: .pap, jpeg: j,
+                                pap: Pap(id: UUID(), who: f.name, owner: f.id, by: data.name, byID: identity.id, date: s.date, taken: true)),
+                            false
+                        ));
+                    say(["WHEN did you take this", "ok that one's going up", "I look SO tired"][Int(x.ref.uuid.5) % 3])
                 case .issue: say("ok I read the whole thing")
                 default: break
                 }
@@ -256,7 +276,9 @@ extension Store {
     /// They have no key to sign with, so their comments are written in directly.
     func hearCast(_ n: Note, from f: Friend) {
         if let r = n.remark, pap(r.pap) != nil {
-            data.remarks = (data.remarks ?? []) + [r]
+            data.remarks = (data.remarks ?? []) + [r]; heard(of: r, from: f)
+        } else if n.kind == .pap {
+            take(n, from: f.id, by: nil)
         } else {
             var n = n; n.message?.date = .now; newArrival(n, from: f)
         }

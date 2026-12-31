@@ -37,6 +37,8 @@ struct Shot: Codable, Identifiable, Hashable {
     var from: String?, sig: Data?
     /// The friend in it, by id, because two friends can have the same name and anybody can change theirs.
     var whoID: String?
+    /// The same photo again, for somebody else who's in it.
+    var extra: Bool?
     var file: String { id.uuidString + ".jpg" }
 }
 
@@ -95,6 +97,16 @@ extension Pic {
         var me: String?
         /// The backup has been put back, or there was none. Until then nothing here may take its place.
         var whole: Bool?
+        /// Whether photos go through the darkroom first. They don't unless you ask for it.
+        var dark: Bool?
+        /// Photos about to leave, names that weren't who they seemed, and what happened while you were away.
+        var about: [UUID]?, notThem: [String]?, news: [News]?
+        /// When each old photo was last brought back up, whether the example people stay, and who they made room for.
+        var back: [String: Date]?, stay: Bool?, instead: String?
+        /// Everybody you ever asked about a post. They can take it down, whatever happened to their name since.
+        var asked: [String: [String]]?
+        /// Who the server already knows you blocked, and when you last asked it what was taken down.
+        var blockedThere: [String]?, takenAt: Double?
         /// Things friends took back, remembered in case the thing itself is still on its way.
         var withdrawn: [String]?
     }
@@ -228,7 +240,7 @@ extension Pic {
     var examples: Bool { data.examples ?? true }
     func dropExamples() {
         data.shots.filter { $0.example == true }.forEach(remove)
-        data.examples = false; dropCast()
+        data.examples = false; data.stay = nil; dropCast()
     }
 
     // MARK: Photos
@@ -246,7 +258,11 @@ extension Pic {
     }
     /// How many different people you've photographed. Yourself, and frames with nobody named, don't count.
     var caught: Int {
-        Set(sheet.filter { ![Event.night, data.name, Self.nobody, "You", ""].contains($0.who) }.map { $0.whoID ?? $0.who }).count
+        Set(
+            sheet.filter { $0.example != true && ![Event.night, data.name, Self.nobody, "You", ""].contains($0.who) }.map {
+                $0.whoID ?? $0.who
+            }
+        ).count
     }
     /// What a photo says when nobody has been named on it.
     static let nobody = "Someone"
@@ -281,10 +297,11 @@ extension Pic {
     }
     func add(
         _ image: UIImage, who: String, whoID: String? = nil, by: String, ofMe: Bool, date: Date = Date(), example: Bool? = nil,
-        event: String? = nil
+        event: String? = nil, jpeg: Data? = nil
     ) -> Shot? {
         var s = Shot(who: who, by: by, date: date, ofMe: ofMe, example: example, event: event); s.whoID = whoID
-        guard let d = image.jpegData(compressionQuality: 0.88), (try? d.write(to: dir.appending(path: s.file), options: .atomic)) != nil
+        guard let d = jpeg ?? image.jpegData(compressionQuality: 0.88),
+            (try? d.write(to: dir.appending(path: s.file), options: .atomic)) != nil
         else { full = true; return nil }
         cache.setObject(image, forKey: s.file as NSString)
         data.shots.append(s); return s
@@ -399,7 +416,7 @@ extension Pic {
     // MARK: Feed
     /// Photos your friends kept of themselves, and yours, newest first.
     var feed: [Pap] {
-        let mine = ofMe.map { Pap(id: $0.id, who: data.name, by: $0.by, date: $0.date, file: $0.id) }
+        let mine = ofMe.map { Pap(id: $0.id, who: data.name, by: $0.by, byID: $0.from, date: $0.date, file: $0.id) }
         return (mine + (data.own ?? []) + (data.paps ?? []) + (examples && data.cast != true ? Pap.examples(data.night ?? Date()) : []))
             .sorted {
                 $0.date > $1.date
@@ -514,7 +531,7 @@ extension Pic {
                 + (mine.first.map { [Letter(kind: .issue, ref: $0.id)] } ?? [])
             if !hello.isEmpty { d.mail = (d.mail ?? [:]).merging([id: hello]) { $0 + $1 } }
         }
-        d.pending?.removeAll { $0.id == id }; data = d
+        d.pending?.removeAll { $0.id == id }; data = d; sendCastHome(for: name)
     }
     func unfriend(_ f: Friend) {
         theirs.filter { $0.ownerID == f.id }.forEach(drop); (data.paps ?? []).filter { $0.owner == f.id }.forEach(hidePap)
@@ -534,9 +551,9 @@ extension Pic {
     }
     func unblock(_ f: Friend) { data.blocked = blocked.filter { $0.id != f.id } }
     /// Keeps its own copy of the photo, because the reported one is about to go.
-    func file(_ r: Report) {
-        var r = r
-        if let f = UUID(uuidString: r.ref), let d = raw(pap(f)?.file ?? f) { let c = UUID(); if write(d, c) { r.photo = c } }
+    func file(_ r: Report, photo: UUID? = nil) {
+        var r = r; let f = photo ?? UUID(uuidString: r.ref).map { pap($0)?.file ?? $0 }
+        if let f, let d = raw(f) { let c = UUID(); if write(d, c) { r.photo = c }; r.blob = data.blobs?[f.uuidString] }
         data.reports = (data.reports ?? []) + [r]
     }
     func look(_ n: String, _ on: Bool) { data.lookouts = lookouts.filter { $0 != n } + (on ? [n] : []) }
@@ -545,29 +562,25 @@ extension Pic {
     func friend(named n: String) -> Friend? { let f = friends.filter { $0.name == n }; return f.count == 1 ? f[0] : nil }
     func isOf(_ s: Shot, _ f: Friend) -> Bool { s.whoID.map { $0 == f.id } ?? (friend(named: s.who)?.id == f.id) }
     func shots(of f: Friend) -> [Shot] { printed.filter { isOf($0, f) } }
-    /// Photos of them from before they were here. They're handed over only when you say so.
-    func owed(_ f: Friend) -> [Shot] {
-        data.shots.filter {
-            !$0.ofMe && $0.whoID == nil && $0.example != true && $0.stage == .printed && $0.who == f.name && f.card != nil
-                && $0.date < f.since
-        }
-    }
-    func handOver(_ s: [Shot], to f: Friend) {
-        let ids = Set(s.map(\.id)); var d = data
-        for i in d.shots.indices where ids.contains(d.shots[i].id) { d.shots[i].whoID = f.id }
-        d.mail = (d.mail ?? [:]).merging([f.id: s.map { Letter(kind: .photo, ref: $0.id) }]) { $0 + $1 }; data = d
-    }
     func has(_ file: UUID) -> Bool { FileManager.default.fileExists(atPath: dir.appending(path: file.uuidString + ".jpg").path) }
 }
 
 extension Date {
-    /// "last night, 11.40"
+    /// "9.41 pm", or "21.41" for people whose phone says it that way. The same everywhere in the app.
+    var clock: String {
+        formatted(date: .omitted, time: .shortened).replacingOccurrences(of: ":", with: ".").replacingOccurrences(of: "\u{202F}", with: " ")
+            .lowercased()
+    }
+    /// "last night, 11.40 pm"
     var spoken: String {
-        let c = Calendar.current,
-            t = formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()).replacingOccurrences(of: ":", with: "."),
-            h = c.component(.hour, from: self)
-        if c.isDateInToday(self) { return (h < 12 ? "this morning, " : h < 18 ? "this afternoon, " : "tonight, ") + t }
-        if c.isDateInYesterday(self) { return (h >= 18 ? "last night, " : "yesterday, ") + t }
-        return formatted(.dateTime.weekday(.wide).day().month(.wide)) + ", " + t
+        let c = Calendar.current, h = c.component(.hour, from: self)
+        if c.isDateInToday(self) {
+            // Two in the morning is still last night.
+            return (h < 5 ? "last night, " : h < 12 ? "this morning, " : h < 18 ? "this afternoon, " : "tonight, ") + clock
+        }
+        if c.isDateInYesterday(self) { return (h >= 18 ? "last night, " : "yesterday, ") + clock }
+        let far = -timeIntervalSinceNow > 300 * 86400
+        return (far ? formatted(.dateTime.day().month(.wide).year()) : formatted(.dateTime.weekday(.wide).day().month(.wide))) + ", "
+            + clock
     }
 }
