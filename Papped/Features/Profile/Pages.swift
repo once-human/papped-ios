@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Every frame of a roll, with the loupe.
@@ -20,7 +21,7 @@ struct SheetScreen: View {
                     ContactSheet(prints: p, width: screen.size.width) { router.go(.photo($0)) }.expose(0.1)
                     Color.clear.frame(height: 60)
                 }.foregroundStyle(Color.ink)
-            }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -297,10 +298,14 @@ struct YouScreen: View {
     @State private var someone = false
     @State private var share: Image?
     @State private var text = ""
+    @State private var choosing = false
+    @State private var shooting = false
+    @State private var picked: PhotosPickerItem?
+    @State private var trouble: String?
     private func cover(edit: (() -> Void)? = nil) -> ProfileCover {
-        let t = store.top;
+        let t = store.top, own = store.data.cover.map { Print(id: $0.uuidString, file: $0) }
         return ProfileCover(
-            title: store.data.name, photo: t.map(store.print) ?? store.own.first?.pic.print(),
+            title: store.data.name, photo: own ?? t.map(store.print) ?? store.own.first?.pic.print(),
             line: t.map { "Caught,\nby \($0.by)." } ?? (store.own.isEmpty ? "Nobody has\nthe pictures." : "In your\nown words."),
             sub: store.data.username.map { "@\($0)" } ?? t?.date.spoken.capitalizedFirst ?? "Yet.", live: store.data.portrait,
             faced: store.data.faced, face: .me, papped: store.pappedBy, caught: store.caught, edit: edit)
@@ -372,7 +377,7 @@ struct YouScreen: View {
                             none: ("Nobody has caught you yet.", "You haven't printed anyone yet."))
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
-                }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
                     .task {
                         if Camera.isTest, Camera.testScreen == "you2" {
                             try? await Task.sleep(for: .milliseconds(500)); proxy.scrollTo("numbers", anchor: .top)
@@ -391,6 +396,20 @@ struct YouScreen: View {
                 }
             };
             ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Choose a photo", systemImage: "photo") { choosing = true }
+                    Button("Take one", systemImage: "camera") { shooting = true }
+                    if store.data.cover != nil {
+                        Button("Go back to the latest photo of me", systemImage: "arrow.uturn.backward") {
+                            withAnimation(.easeInOut) { store.setCover(nil) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                }.accessibilityLabel("Change your cover photo")
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     router.go(.settings)
                 } label: {
@@ -399,10 +418,27 @@ struct YouScreen: View {
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .task(id: "\(store.top?.id.uuidString ?? "")\(store.data.name)") {
+        .task(id: "\(store.top?.id.uuidString ?? "")\(store.data.name)\(store.data.cover?.uuidString ?? "")") {
             share = nil; guard store.top != nil else { return }; try? await Task.sleep(for: .milliseconds(900));
             share = Darkcloth.image(cover(), store: store, screen: screen)
         }
+        .photosPicker(isPresented: $choosing, selection: $picked, matching: .images)
+        .onChange(of: picked) { _, p in
+            guard let p else { return }; picked = nil
+            Task { @MainActor in
+                guard let d = try? await p.loadTransferable(type: Data.self), let u = UIImage(data: d) else {
+                    trouble = "That photo didn't open."; return
+                }
+                if PostScreen.isMade(d) { trouble = "That one was made by AI, so it stays out."; return }
+                withAnimation(.easeInOut) { store.setCover(u) }
+            }
+        }
+        .fullScreenCover(isPresented: $shooting) {
+            QuickCamera { u in
+                shooting = false; if let u { withAnimation(.easeInOut) { store.setCover(u) } }
+            }.ignoresSafeArea()
+        }
+        .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) { Button("OK") {} }
         .alert("Who's holding the phone?", isPresented: $someone) {
             TextField("Their name", text: $text);
             Button("They're ready") {
@@ -440,7 +476,7 @@ struct PictureScreen: View {
                     )
                     .foregroundStyle(Color.soft).multilineTextAlignment(.center).padding(30)
                 }.frame(maxWidth: .infinity)
-            }.opensMenu().scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
