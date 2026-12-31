@@ -60,17 +60,26 @@ struct Identity {
     ]
     /// Any copy, whether or not it syncs. Older versions of the app kept it on this phone only.
     private static var anywhere: [CFString: Any] { place.merging([kSecAttrSynchronizable: kSecAttrSynchronizableAny]) { $1 } }
-    static func saved() -> Identity? {
+    /// "There's no key" and "the key couldn't be read" are very different things.
+    enum Looked { case found(Identity), none, trouble }
+    static func look() -> Looked {
         var out: CFTypeRef?
-        guard SecItemCopyMatching(anywhere.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out) == errSecSuccess else {
-            return nil
+        switch SecItemCopyMatching(anywhere.merging([kSecReturnData: true]) { $1 } as CFDictionary, &out) {
+        case errSecSuccess: return (out as? Data).flatMap(Identity.init(saved:)).map(Looked.found) ?? .trouble
+        case errSecItemNotFound: return .none
+        default: return .trouble
         }
-        return (out as? Data).flatMap(Identity.init(saved:))
     }
+    static func saved() -> Identity? { if case .found(let i) = look() { i } else { nil } }
     /// Puts the key in your iCloud Keychain. The new copy goes in before any old one comes out.
     @discardableResult func save() -> Bool {
         let d = signing.rawRepresentation + opening.rawRepresentation, sync = Self.place.merging([kSecAttrSynchronizable: true]) { $1 }
-        SecItemDelete(sync as CFDictionary)
+        var old: CFTypeRef?
+        // Already there and the same, so it's left alone.
+        if SecItemCopyMatching(sync.merging([kSecReturnData: true]) { $1 } as CFDictionary, &old) == errSecSuccess {
+            if old as? Data == d { return true }
+            if SecItemUpdate(sync as CFDictionary, [kSecValueData: d] as CFDictionary) == errSecSuccess { return true }
+        }
         let s = SecItemAdd(
             sync.merging([kSecValueData: d, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock]) { $1 } as CFDictionary, nil)
         if s == errSecSuccess { SecItemDelete(Self.place.merging([kSecAttrSynchronizable: false]) { $1 } as CFDictionary) }
