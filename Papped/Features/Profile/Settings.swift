@@ -25,7 +25,7 @@ struct SettingsScreen: View {
             SetLink("Home", store.data.newest == true ? "Newest first" : "Closest people first") { SetHome() }
             SetLink("Look", ["Plain", "Soft paper", "Full paper"][store.data.paper ?? 2]) { SetLook() }
             SetLink("Feel", (store.data.feel ?? 12) == 0 ? "Off" : "How it clicks, knocks and winds") { SetFeel() }
-            SetLink("Camera", store.data.quick == true ? "Prints straight away" : "Develops in the darkroom") { SetCamera() }
+            SetLink("Camera", store.data.dark == true ? "Develops in the darkroom" : "Ready as you take them") { SetCamera() }
             SetLink("Chats", "\(store.data.chats?.count ?? 0) on this iPhone") { SetChats() }
             SetLink("Storage", store.size) { SetStorage() }
             if !store.blocked.isEmpty { SetLink("Blocked", "\(store.blocked.count)") { SetBlocked() } }
@@ -324,7 +324,7 @@ private struct SetCamera: View {
     @Environment(Store.self) private var store
     var body: some View {
         SetPage("Camera") {
-            SetSwitch("Use the darkroom", "Off, photos come out as you take them.", store.flag(\.quick, not: true))
+            SetSwitch("Use the darkroom", "Photos wait on a roll until you develop them. Slower, and nicer.", store.flag(\.dark))
             SetSwitch("Save copies to Photos", "Every photo you take also goes in your gallery.", store.flag(\.copies))
             SetSwitch("Start in black and white", nil, store.flag(\.mono))
             SetSwitch("Start with the flash on", nil, Binding(get: { store.data.flash ?? true }, set: { store.data.flash = $0 }))
@@ -362,7 +362,7 @@ private struct SetStorage: View {
                 Binding(
                     get: { store.hasCast },
                     set: { on in
-                        withAnimation { if on { store.bringCast() } else { store.dropExamples() } };
+                        withAnimation { if on { store.data.stay = true; store.bringCast() } else { store.dropExamples() } };
                         if on { Task { await store.dressCast() } }
                     }))
         }.font(.fig(20)).onAppear { size = store.size }

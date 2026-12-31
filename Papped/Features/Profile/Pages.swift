@@ -242,18 +242,19 @@ struct ProfileCover: View {
         }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }
-/// Caught is photos of them. Shot is photos by them.
+/// Photos of somebody, and photos by them.
 struct Prints: View {
     @Environment(Router.self) private var router
     let caught: [Print]
     let shot: [Print]
+    var names = ("Of me", "By me")
     let none: (String, String)
     @State private var second = false
     var body: some View {
         let list = second ? shot : caught
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 28) {
-                tab("Caught", false); tab("Shot", true)
+                tab(names.0, false); tab(names.1, true)
             }.padding(.horizontal, 22).padding(.bottom, 26)
             if list.isEmpty { Text(second ? none.1 : none.0).font(.pen(36)).padding(.horizontal, 22) }
             LazyVGrid(columns: [.init(spacing: 16), .init()], spacing: 26) {
@@ -329,7 +330,7 @@ struct YouScreen: View {
                         cover(edit: { router.go(.picture) })
                             .overlay(alignment: .bottom) {
                                 Menu {
-                                    ForEach(store.names, id: \.self) { n in Button(n) { router.open(.camera(n)) } };
+                                    ForEach(Array(store.names.prefix(12)), id: \.self) { n in Button(n) { router.open(.camera(n)) } };
                                     Button("Someone else", systemImage: "plus") { someone = true }
                                 } label: {
                                     Text("Let someone catch you").font(.fig(18)).foregroundStyle(Color.ink).frame(
@@ -366,7 +367,7 @@ struct YouScreen: View {
                         }
                         Prints(
                             caught: store.ofMe.map(store.print) + store.withMe.map { $0.pic.print() }, shot: store.printed.map(store.print),
-                            none: ("Nobody has caught you yet.", "You haven't printed anyone yet."))
+                            none: ("Nobody has caught you yet.", "You haven't caught anyone yet."))
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
                 }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).onPaper()

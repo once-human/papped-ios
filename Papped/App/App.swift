@@ -34,6 +34,12 @@ enum Route: Hashable {
     /// The "Add a friend" sheet, with whatever link opened it.
     struct Adding: Identifiable { let id = UUID(); var invite: Invite? }
     var adder: Adding?
+    /// The friend the next photo is for, when the camera was opened from their profile.
+    var aim: String?
+    /// Something to say, already in the box when a chat opens: a photo, or a few words. It isn't sent until you send it.
+    var enclose: UUID?
+    var write: String?
+    func pap(_ f: Friend) { aim = f.id; open(.camera(nil)) }
     /// A friend's link that was opened before signing up.
     var kept: Invite?
     /// The face check, when it's done after signing up.
@@ -45,6 +51,10 @@ enum Route: Hashable {
     var composed = 0
     var here: Route? { paths[at]?.last }
     func go(_ r: Route) { paths[at, default: []].append(r) }
+    /// They're not a friend any more, so none of their pages are either.
+    func leave(_ id: String) {
+        for t in paths.keys { paths[t]?.removeAll { $0 == .friend(id) || $0 == .chat(id) } }
+    }
     func back() { _ = paths[at]?.popLast() }
     func open(_ c: Capture?) { if c == nil { event = nil }; withAnimation(.easeInOut(duration: 0.65)) { capture = c } }
     func home(_ t: Tab) {
@@ -127,7 +137,7 @@ struct Root: View {
                     // The real camera, not the stand-in photos.
                     if ProcessInfo.processInfo.arguments.contains("-live") { router.capture = .camera(nil) }
                 #endif
-                Feel.warm(); Store.sweep(); nearby.desk = store; store.dropOld(); online.attach(store)
+                Feel.warm(); Store.sweep(); store.sendHeld(); nearby.desk = store; store.dropOld(); online.attach(store)
                 online.still = { [store] in MenuFace.still(store) }
                 store.tell = { id, t in if store.data.shy != true { nearby.tell(id, typing: t); online.tell(id, typing: t) } }
             }
@@ -271,12 +281,14 @@ struct Root: View {
                 openLast: { s in
                     router.home(.you); router.go(.photo(store.print(s))); router.open(nil)
                 })
+        case .darkroom(let shots) where shots.first?.ofMe == true:
+            Caught(shot: shots[0]) { router.open(nil) }.id(shots[0].id)
         case .darkroom(let shots):
             Darkroom(
                 shots: shots, finish: { router.open(nil) },
                 toArticle: {
                     if router.event == nil {
-                        router.home(.make); router.go(.make)
+                        router.capture = nil; router.home(.make); router.go(.make)
                     } else {
                         router.open(nil);
                         Task { @MainActor in
@@ -486,7 +498,24 @@ struct Root: View {
             switch go {
             case "join", "phone", "pass", "face", "line": store.data.joined = false
             case "real": router.tab = .you; router.go(.real)
+            case "since", "back", "owed":
+                social("cast")
+                if let k = store.friend(named: "Kabir"), let a = store.friend(named: "Aisha"), let d = store.friend(named: "Dev") {
+                    store.tell(.kept, k, on: store.feed.first { $0.who == "Kabir" }?.id); store.tell(.stuck, d, on: store.own.last?.id, "😂")
+                    store.tell(.answered, a, on: store.feed.first { $0.who == "Aisha" }?.id, "delete this or I swear")
+                }
+                if go == "owed" {
+                    let id = friendForTest(); store.data.friends?.removeAll { $0.isExample }
+                    if let n = store.friends.first(where: { $0.id == id })?.name {
+                        for i in store.data.shots.indices where !store.data.shots[i].ofMe {
+                            store.data.shots[i].who = n; store.data.shots[i].whoID = nil; store.data.shots[i].stage = .printed;
+                            store.data.shots[i].date = .now.addingTimeInterval(-9 * 86400)
+                        }
+                    }
+                }
+                Camera.testScreen = go == "owed" ? "at-owed" : "at-" + go
             case "camera": router.capture = .camera(nil)
+            case "ask", "ask2", "ask3": social("cast"); Camera.testScreen = go; router.tab = .issue; router.capture = .camera(nil)
             case "event", "event2", "event3", "eventend", "eventadd", "eventsoon", "eventover", "frame", "eventcam":
                 store.setNight(); let e = go == "eventsoon" ? "gallery" : go == "eventover" ? "supper" : "fred"
                 for (n, a) in ["cup", "redhands", "crowd"].enumerated() {

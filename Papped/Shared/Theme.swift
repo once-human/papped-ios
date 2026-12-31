@@ -1,9 +1,12 @@
 import SwiftUI
 
 extension Animation {
-    /// One quiet curve for everything. Nothing bounces.
-    static let settle = Animation.timingCurve(0.3, 0, 0.1, 1, duration: 0.75)
-    static let wind = Animation.timingCurve(0.55, 0, 0.15, 1, duration: 1.05)
+    /// Things settling into place, when nobody is waiting for them.
+    static let settle = Animation.timingCurve(0.3, 0, 0.1, 1, duration: 0.6)
+    /// Whatever is under a finger. It answers at once and never overshoots.
+    static let quick = Animation.spring(duration: 0.3, bounce: 0)
+    /// The film winding on. `Feel.wind` is exactly as long.
+    static let wind = Animation.timingCurve(0.45, 0, 0.15, 1, duration: 0.6)
 }
 
 /// The real sheet of paper, laid over whatever is printed on it. Glass always goes above this.
@@ -124,7 +127,7 @@ struct Expose: ViewModifier {
     let delay: Double
     func body(content: Content) -> some View {
         content.opacity(on || calm || still ? 1 : 0).brightness(on || calm || still ? 0 : 0.3)
-            .onAppear { withAnimation(.easeInOut(duration: 0.9).delay(delay)) { on = true } }
+            .onAppear { withAnimation(.easeInOut(duration: 0.5).delay(delay)) { on = true } }
     }
 }
 extension View {
@@ -166,9 +169,9 @@ struct Float: ViewModifier {
     var turn = 0.0
     func body(content: Content) -> some View {
         let ok = on || calm || still
-        content.opacity(ok ? 1 : 0).blur(radius: ok ? 0 : 7).offset(x: ok ? 0 : x, y: ok ? 0 : y).rotationEffect(.degrees(ok ? 0 : turn))
+        content.opacity(ok ? 1 : 0).offset(x: ok ? 0 : x, y: ok ? 0 : y).rotationEffect(.degrees(ok ? 0 : turn))
             .onScrollVisibilityChange(threshold: 0.12) { v in
-                if v, !on { withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 1.25).delay(delay)) { on = true } }
+                if v, !on { withAnimation(.timingCurve(0.16, 0.7, 0.1, 1, duration: 0.85).delay(delay)) { on = true } }
             }
     }
 }

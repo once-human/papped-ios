@@ -18,7 +18,6 @@ struct NightsScreen: View {
                     FindBox(text: $find, prompt: "Beach, Kabir, last Saturday").padding(.horizontal, 20).padding(.top, 8)
                     if find.trimmed.isEmpty {
                         good
-                        if !store.events.isEmpty { WhatsOn() }
                         if let t = eye.then { NightCard(night: t, note: "This week, back then.").padding(.top, 20) }
                         people
                     } else {
@@ -47,7 +46,7 @@ struct NightsScreen: View {
                     Text(
                         eye.busy
                             ? "Going through your last few weeks"
-                            : "Take a few photos on a night out. The good ones will be waiting here in the morning."
+                            : "Take five or more photos on a night out. The good ones show up here."
                     ).font(.pen(32))
                         .foregroundStyle(Color.soft).padding(.horizontal, 22)
                 }
@@ -56,7 +55,7 @@ struct NightsScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("The good ones,\nalready found.").font(.fig(44)).tracking(-1.8).lineSpacing(-7)
                 Text(
-                    "Papped can go through your last few weeks and find the eight worth posting from each night. It happens on this phone. Nothing is sent anywhere."
+                    "Papped can go through your last few weeks and find up to eight worth posting from each night. It happens on this phone. Nothing is sent anywhere."
                 ).font(
                     .fig(18, .regular))
                 Button(allowed == .denied ? "Allow it in Settings" : "Go through my photos") {
@@ -88,8 +87,9 @@ struct NightsScreen: View {
                         }
                         Spacer()
                         if let f = k.through.first {
-                            Button("Ask \(f.name)") {
-                                store.say("can you introduce me to \(k.name)? my link: \(Invite.link(store).absoluteString)", to: f.id);
+                            Button("Message \(f.name)") {
+                                // Written for you, and sent only if you send it.
+                                router.write = "can you introduce me to \(k.name)? my link: \(Invite.link(store).absoluteString)";
                                 router.go(.chat(f.id))
                             }.font(.fig(15)).lineLimit(1).buttonStyle(.glass)
                         }
