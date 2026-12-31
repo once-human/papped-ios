@@ -1,0 +1,100 @@
+import CoreHaptics
+import SwiftUI
+
+/// What things feel like. Each action has its own, shaped after the thing it looks like: paper is soft, film clicks, metal is sharp.
+/// Nothing here makes a sound, and phones that can't do it simply don't.
+@MainActor enum Feel {
+    enum Kind: String, CaseIterable {
+        /// A finger going down on something, and moving between choices.
+        case press, tick
+        /// A photo or sticker slapped onto paper, and pulled off again.
+        case stick, peel
+        /// The shutter, then the film winding on.
+        case shutter
+        /// The photo drawer landing open, and dropping shut.
+        case open, shut
+        /// Something leaving, and something arriving.
+        case send, arrive
+        /// Picked up by holding it.
+        case lift
+        /// It worked. It's gone. It can't.
+        case done, gone, no
+        /// Developing: a slow swell that ends in a clear click.
+        case develop
+        /// A focus lock: two light clicks close together.
+        case focus
+    }
+    private static var engine: CHHapticEngine?
+    private static let able = CHHapticEngine.capabilitiesForHardware().supportsHaptics
+    private static var running = false
+
+    /// Wakes the motor, so the first one isn't late.
+    static func warm() {
+        guard able, !running else { return }
+        if engine == nil {
+            engine = try? CHHapticEngine(); engine?.playsHapticsOnly = true; engine?.isAutoShutdownEnabled = true
+            engine?.stoppedHandler = { _ in Task { @MainActor in running = false } }
+            engine?.resetHandler = {
+                Task { @MainActor in
+                    running = false; warm()
+                }
+            }
+        }
+        running = (try? engine?.start()) != nil
+    }
+    private static func play(_ e: [CHHapticEvent], _ curves: [CHHapticParameterCurve] = []) {
+        warm(); guard let engine, let p = try? CHHapticPattern(events: e, parameterCurves: curves) else { return }
+        try? engine.makePlayer(with: p).start(atTime: CHHapticTimeImmediate)
+    }
+    /// One knock: when, how strong, and how sharp.
+    private static func hit(_ t: Double, _ strong: Swift.Float, _ sharp: Swift.Float) -> CHHapticEvent {
+        CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [.init(parameterID: .hapticIntensity, value: strong), .init(parameterID: .hapticSharpness, value: sharp)],
+            relativeTime: t)
+    }
+    private static func hum(_ t: Double, _ long: Double, _ strong: Swift.Float, _ sharp: Swift.Float) -> CHHapticEvent {
+        CHHapticEvent(
+            eventType: .hapticContinuous,
+            parameters: [.init(parameterID: .hapticIntensity, value: strong), .init(parameterID: .hapticSharpness, value: sharp)],
+            relativeTime: t, duration: long)
+    }
+    private static func swell(_ p: [(Double, Swift.Float)]) -> CHHapticParameterCurve {
+        CHHapticParameterCurve(
+            parameterID: .hapticIntensityControl, controlPoints: p.map { .init(relativeTime: $0.0, value: $0.1) }, relativeTime: 0)
+    }
+    static func play(_ k: Kind) {
+        guard able else { return }
+        switch k {
+        case .press: play([hit(0, 0.55, 0.45)])
+        case .tick: play([hit(0, 0.6, 0.75)])
+        case .stick: play([hit(0, 1, 0.22), hum(0.01, 0.07, 0.55, 0.1), hit(0.085, 0.45, 0.6)])
+        case .peel: play([hum(0, 0.16, 0.6, 0.55), hit(0.17, 0.5, 0.8)], [swell([(0, 0.2), (0.15, 1)])])
+        case .shutter:
+            // Mirror up, mirror down, then the winder, quick at first and slowing the way a spring does.
+            var e = [hit(0, 1, 0.95), hit(0.055, 0.85, 0.35), hum(0.06, 0.05, 0.4, 0.2)], t = 0.17
+            for i in 0..<9 { e.append(hit(t, 0.62 - Swift.Float(i) * 0.035, 0.85)); t += 0.055 + Double(i) * 0.009 }
+            e.append(hit(t + 0.02, 0.9, 0.3)); play(e)
+        case .open: play([hum(0, 0.1, 0.5, 0.15), hit(0.09, 1, 0.3), hit(0.17, 0.35, 0.5)], [swell([(0, 0.2), (0.09, 1)])])
+        case .shut: play([hit(0, 0.75, 0.25), hit(0.07, 0.35, 0.2)])
+        case .send: play([hum(0, 0.13, 0.7, 0.35), hit(0.14, 0.9, 0.7)], [swell([(0, 0.1), (0.13, 1)])])
+        case .arrive: play([hit(0, 0.6, 0.35), hit(0.1, 0.9, 0.5)])
+        case .lift: play([hum(0, 0.09, 0.5, 0.2), hit(0.085, 1, 0.45)], [swell([(0, 0.1), (0.085, 1)])])
+        case .done: play([hit(0, 0.55, 0.4), hit(0.09, 0.75, 0.55), hit(0.2, 1, 0.75)])
+        case .gone: play([hit(0, 0.9, 0.5), hum(0.02, 0.2, 0.6, 0.12)], [swell([(0, 1), (0.22, 0)])])
+        case .no: play([hit(0, 0.9, 0.3), hit(0.1, 0.9, 0.3), hit(0.2, 0.9, 0.3)])
+        case .develop: play([hum(0, 0.62, 0.65, 0.12), hit(0.64, 1, 0.8)], [swell([(0, 0.05), (0.6, 1)])])
+        case .focus: play([hit(0, 0.45, 0.9), hit(0.07, 0.7, 0.9)])
+        }
+    }
+    /// A click as a hole in the film goes by. The further you've pulled, the firmer it is.
+    static func notch(_ how: Double) { if able { let s = Swift.Float(min(1, max(0, how))); play([hit(0, 0.3 + 0.5 * s, 0.85 - 0.4 * s)]) } }
+}
+extension View {
+    /// Plays it whenever this changes.
+    func feel<V: Equatable>(_ k: Feel.Kind, _ v: V) -> some View { onChange(of: v) { _, _ in Feel.play(k) } }
+    /// Plays one when it becomes true, and another, or nothing, when it stops being.
+    func feel(_ v: Bool, on: Feel.Kind, off: Feel.Kind? = nil) -> some View {
+        onChange(of: v) { _, n in if n { Feel.play(on) } else if let off { Feel.play(off) } }
+    }
+}

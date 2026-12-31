@@ -137,7 +137,9 @@ extension View {
 struct InkButton: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
         c.label.font(.fig(18)).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 58).background(Color.ink, in: Capsule())
-            .opacity(c.isPressed ? 0.75 : 1).animation(.easeOut(duration: 0.2), value: c.isPressed)
+            .scaleEffect(c.isPressed ? 0.97 : 1).opacity(c.isPressed ? 0.85 : 1).animation(
+                .spring(duration: 0.25, bounce: 0.4), value: c.isPressed
+            ).feel(c.isPressed, on: .press)
     }
 }
 
