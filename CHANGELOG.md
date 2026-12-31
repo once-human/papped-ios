@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Fixed: filming a picture or a sticker counted to three and started again. It never knew whose face it was filming.
+- Fixed: the face check had left and right the wrong way round.
+- The photo from the face check is private. It isn't shown, sent or backed up.
+- Drag a reaction off the edge and drop it anywhere on a photo. Two taps puts one where you tapped. Touch yours to take it off.
+- The menu is set in type, with the one you're on circled in pencil, and Post is the red button in the middle.
+- The paper scrolls with the page, and photos are left clean. Both can be changed in Settings.
+- The phone's clock shows, white over photos and black on paper.
+- The welcome screen turns at one speed, and no photo jumps in front of another.
+- The camera sits lower, with the shutter next to the photo, and your photos bounce when it opens.
+- Pages have a grain and an end you can feel, sideways rows click, and there are six more haptics, with a dial for how strong.
+- Settings has its own pages for who sees what, Home, look, feel, camera, chats and storage.
 - One camera button for taking and posting. Your photos peek out under the camera, and the drawer follows your finger.
 - Haptics of its own for each action: the shutter and winder, sticking and peeling, sending, arriving, developing.
 - "Papped" on Home shrinks into the header as you scroll, and every front photo has the same shade behind it.

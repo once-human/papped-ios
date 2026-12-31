@@ -5,7 +5,7 @@ Papped is meant to replace Instagram, not sit beside it. People should be easy t
 ## The rules
 
 - One phone number and one live face for each account.
-- The photo strangers see is taken during the face check. They also see your name and "Papped by". Nothing else.
+- The photo from the face check is private. It never leaves the phone. Strangers see your name, "Papped by" and your letter, or your picture if you choose to show it.
 - Post your own photos, or let friends post you.
 - Your name goes on nothing without your yes.
 - We never guess who a stranger is from a photo, and keep no map of anyone's face. Friends can be suggested, if they turned it on, and it's always a question.
