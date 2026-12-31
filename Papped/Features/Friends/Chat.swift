@@ -125,7 +125,9 @@ struct ChatScreen: View {
         .onChange(of: typing) { _, t in if t, faces { withAnimation(.settle) { faces = false } } }
         .onChange(of: all.count) { _, _ in store.saw(id) }
         .onChange(of: all.count) { a, b in if b > a { Feel.play(all.last?.mine == true ? .send : .arrive) } else { Feel.play(.gone) } }
-        .feel(.lift, held?.id)
+        .onChange(of: held?.id) { _, h in if h != nil { Feel.play(.lift) } }
+        // Somebody leaning in to look.
+        .feel(store.isHere(id) != nil, on: .slide)
     }
 
     // MARK: Writing
@@ -248,6 +250,7 @@ struct ChatScreen: View {
         switch a {
         case .none: break
         case .mark(let k):
+            Feel.play(.stick)
             switch k {
             case .emoji(let e): store.mark(m, e, in: id)
             case .face: store.mark(m, "face", in: id)
@@ -306,9 +309,11 @@ struct ChatScreen: View {
                     // Read only when it's being picked up, so scrolling costs nothing.
                     Color.clear.onChange(of: lifting) { _, l in if l?.id == m.id { spot = g.frame(in: .global); held = l; lifting = nil } }
                 }
-            }.scaleEffect(flash == m.id ? 1.06 : 1)
+            }.scaleEffect(flash == m.id ? 1.06 : 1).zoomFrom(m.pap.map { "pap-" + $0.uuidString } ?? (m.file ?? m.id).uuidString)
                 .overlay(alignment: m.mine ? .bottomLeading : .bottomTrailing) { marks(m) }
-                .onTapGesture(count: 2) { store.mark(m, "❤️", in: id) }
+                .onTapGesture(count: 2) {
+                    let off = m.marks?["me"] == "❤️"; store.mark(m, "❤️", in: id); Feel.play(off ? .peel : .stick)
+                }
                 .onTapGesture {
                     if let p = m.pap.flatMap(store.pap) {
                         router.go(.pap(p))
@@ -361,9 +366,11 @@ struct ChatScreen: View {
                                 color: .ink.opacity(0.22), radius: 2, y: 1)
                         }
                     }
-                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+                    .transition(.asymmetric(insertion: .scale(scale: 2.6), removal: .scale(scale: 0.2)).combined(with: .opacity))
                 }
-            }.rotationEffect(.degrees(m.mine ? -7 : 7)).offset(x: m.mine ? -12 : 12, y: 16).allowsHitTesting(false).accessibilityLabel(
+            }.animation(.spring(duration: 0.32, bounce: 0.35), value: k).rotationEffect(.degrees(m.mine ? -7 : 7)).offset(
+                x: m.mine ? -12 : 12, y: 16
+            ).allowsHitTesting(false).accessibilityLabel(
                 "Reactions: " + ["them", "me"].compactMap { s in k[s].map { said($0, s) } }.joined(separator: ", "))
         }
     }

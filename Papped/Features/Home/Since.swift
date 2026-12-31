@@ -50,7 +50,7 @@ struct SinceYouLeft: View {
         case .kept: "\(n.name) kept the one you took."
         case .said: "\(n.name) said"
         case .stuck: "\(n.name) put \(n.text) on yours."
-        case .answered: "\(n.name) answered you"
+        case .answered: "\(n.name) replied to you"
         case .named: "\(n.name) said yes, their name’s on it."
         case .pulled: "\(n.name) took a photo of theirs down. Only you have it now."
         case .joined: "\(n.name) is here now."
@@ -133,7 +133,8 @@ struct LookBack: View {
                 Photo(print: store.print(shot)).frame(width: w * 0.64, height: w * 0.78).padding(11).padding(.bottom, 30).background {
                     Stock(.card).shadow(color: .black.opacity(0.32), radius: 14, y: 9)
                 }.rotationEffect(.degrees(2))
-            }.buttonStyle(Dips()).frame(maxWidth: .infinity).padding(.vertical, 28).floatIn(0.1, y: 50, turn: -3)
+            }.buttonStyle(Dips()).zoomFrom(store.print(shot).id).frame(maxWidth: .infinity).padding(.vertical, 28).floatIn(
+                0.1, y: 50, turn: -3)
             if let f = friend, f.reachable {
                 Button("Send it to \(f.name)") {
                     router.enclose = shot.id; router.go(.chat(f.id))
