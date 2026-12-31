@@ -11,28 +11,55 @@ struct FriendsScreen: View {
     @State private var text = ""
     @State private var wanted: Wanting?
     @State private var trouble: String?
+    /// Chats, everyone, or the ones you want to catch.
+    @State private var part = 0
+    @State private var find = ""
     private struct Wanting: Identifiable { let id: String }
-    /// Whoever spoke last comes first.
-    private var sorted: [Friend] {
-        store.friends.sorted { (store.chat($0.id).last?.date ?? $0.since) > (store.chat($1.id).last?.date ?? $1.since) }
+    /// The ones you kept at the top, then whoever spoke last. When you're looking for somebody it's everyone.
+    private var talking: [Friend] {
+        let pins = store.data.pins ?? []
+        return store.friends.filter {
+            $0.fits(find) && (!find.trimmed.isEmpty || pins.contains($0.id) || !store.chat($0.id).isEmpty || store.friends.count < 12)
+        }
+        .sorted {
+            let a = pins.contains($0.id), b = pins.contains($1.id); if a != b { return a }
+            return (store.chat($0.id).last?.date ?? $0.since) > (store.chat($1.id).last?.date ?? $1.since)
+        }
     }
     var body: some View {
         Page {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     Text("Friends").font(.fig(84)).tracking(-4.6).padding(.horizontal, 20)
                     requests
-                    if store.friends.isEmpty { empty } else { list }
-                    near
-                    ForEach(store.carrying, id: \.friend.id) { f, n in
-                        Text("You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking.").font(
-                            .pen(32)
-                        ).foregroundStyle(Color.pencil).padding(.horizontal, 22).padding(.top, 22)
+                    if store.friends.isEmpty {
+                        empty; near; lookout
+                    } else {
+                        VStack(spacing: 12) {
+                            FindBox(text: $find)
+                            Picking(options: ["Chats", "Everyone \(store.friends.count)", "Lookout"], on: $part)
+                        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+                        // Rebuilt for each part. Otherwise a row from one list stays put in the next.
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            switch part {
+                            case 0:
+                                near; list
+                                ForEach(find.isEmpty ? store.carrying : [], id: \.friend.id) { f, n in
+                                    Text(
+                                        "You're carrying \(n == 1 ? "something" : "\(n) things") for \(f.name). It's sealed, so no peeking."
+                                    )
+                                    .font(
+                                        .pen(32)
+                                    ).foregroundStyle(Color.pencil).padding(.horizontal, 22).padding(.top, 22)
+                                }
+                            case 1: near; everyone
+                            default: lookout
+                            }
+                        }.id(part)
                     }
-                    lookout
                     Color.clear.frame(height: 40)
                 }.foregroundStyle(Color.ink)
-            }.opensMenu().scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
+            }.scrollDismissesKeyboard(.interactively).scrollIndicators(.hidden).background(Color.paper.ignoresSafeArea())
         } glass: {
             EmptyView()
         }
@@ -52,6 +79,7 @@ struct FriendsScreen: View {
             }.environment(\.screen, screen)
         }
         .task {
+            if Camera.isTest, Camera.testScreen == "everyone" { part = 1 }
             if Camera.isTest, Camera.testScreen == "wanted" {
                 try? await Task.sleep(for: .milliseconds(500)); wanted = Wanting(id: "Kabir")
             }
@@ -91,44 +119,77 @@ struct FriendsScreen: View {
             ) { Text("Send my link") }.buttonStyle(InkButton()).padding(.top, 6)
         }.padding(.horizontal, 22).padding(.top, 30).floatIn()
     }
-    private var list: some View {
-        VStack(spacing: 0) {
-            ForEach(sorted) { f in
-                let m = store.chat(f.id).last, new = store.unread(f.id)
+    @ViewBuilder private var list: some View {
+        ForEach(talking) { row($0) }
+        if talking.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
+    }
+    /// The face goes to their profile. The rest goes to your chat.
+    private func row(_ f: Friend) -> some View {
+        let m = store.chat(f.id).last, new = store.unread(f.id), pin = store.data.pins?.contains(f.id) == true
+        return HStack(spacing: 14) {
+            WhoButton(id: f.id, name: f.name) { FaceStamp(friend: f, size: 64) }
+            Button {
+                router.go(.chat(f.id))
+            } label: {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(f.name).font(.fig(23)).tracking(-0.5).lineLimit(1)
+                            if pin { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.soft) }
+                        }
+                        Text(m.map { ($0.mine && !$0.text.isEmpty ? "You: " : "") + $0.short } ?? status(f)).font(
+                            .fig(16, new > 0 ? .medium : .regular)
+                        )
+                        .foregroundStyle(new > 0 ? Color.ink : Color.soft).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    if new > 0 {
+                        Text("\(new)").font(.fig(15)).monospacedDigit().foregroundStyle(Color.card).frame(minWidth: 26, minHeight: 26)
+                            .background(Color.flashRed, in: Circle())
+                    } else if let h = store.isHere(f.id) {
+                        Text(h.typing ? "typing…" : "in your chat").font(.pen(27)).foregroundStyle(Color.pencil)
+                    } else if nearby.here.contains(f.id) {
+                        Text("here").font(.pen(27)).foregroundStyle(Color.pencil)
+                    } else if let m {
+                        Text(m.date.brief).font(.fig(14, .regular)).foregroundStyle(Color.soft)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }.padding(.horizontal, 22).padding(.vertical, 11).contentShape(Rectangle()).contextMenu {
+            Button(pin ? "Unpin" : "Keep at the top", systemImage: pin ? "pin.slash" : "pin") {
+                withAnimation(.settle) { store.data.pins = (store.data.pins ?? []).filter { $0 != f.id } + (pin ? [] : [f.id]) }
+            }
+            Button("See profile", systemImage: "person.crop.square") { router.go(.friend(f.id)) }
+            Button("Pap \(f.name)", systemImage: "camera") {
+                store.look(f.name, true); router.open(.camera(nil))
+            }
+        }
+    }
+    /// All of them by name, with letters to find your way when there are a lot.
+    @ViewBuilder private var everyone: some View {
+        let all = store.friends.filter { $0.fits(find) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let groups = Dictionary(grouping: all) { $0.name.prefix(1).uppercased() }.sorted { $0.key < $1.key }, many = all.count > 15
+        ForEach(groups, id: \.key) { k, people in
+            if many { Text(k).font(.fig(22)).foregroundStyle(Color.flashRed).padding(.horizontal, 22).padding(.top, 14) }
+            ForEach(people) { f in
                 Button {
-                    router.go(.chat(f.id))
+                    router.go(.friend(f.id))
                 } label: {
                     HStack(spacing: 14) {
-                        FaceStamp(friend: f, size: 64)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(f.name).font(.fig(23)).tracking(-0.5).lineLimit(1)
-                            Text(m.map { ($0.mine && !$0.text.isEmpty ? "You: " : "") + $0.short } ?? status(f)).font(
-                                .fig(16, new > 0 ? .medium : .regular)
+                        FaceStamp(friend: f, size: 52)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(f.name).font(.fig(20)).lineLimit(1)
+                            Text(f.username.map { "@\($0)" } ?? "friends since \(f.since.formatted(.dateTime.month(.wide).year()))").font(
+                                .fig(15, .regular)
                             )
-                            .foregroundStyle(new > 0 ? Color.ink : Color.soft).lineLimit(1)
+                            .foregroundStyle(Color.soft).lineLimit(1)
                         }
-                        Spacer(minLength: 6)
-                        if new > 0 {
-                            Text("\(new)").font(.fig(15)).monospacedDigit().foregroundStyle(Color.card).frame(minWidth: 26, minHeight: 26)
-                                .background(Color.flashRed, in: Circle())
-                        } else if let h = store.isHere(f.id) {
-                            Text(h.typing ? "typing…" : "in your chat").font(.pen(27)).foregroundStyle(Color.pencil)
-                        } else if let p = latest(f) {
-                            Photo(print: p.pic.print()).frame(width: 40, height: 50).padding(3).padding(.bottom, 5).background(Color.card)
-                                .shadow(
-                                    color: .ink.opacity(0.22), radius: 3, y: 2
-                                ).rotationEffect(.degrees(4))
-                        } else if nearby.here.contains(f.id) {
-                            Text("here").font(.pen(27)).foregroundStyle(Color.pencil)
-                        }
-                    }.padding(.horizontal, 22).padding(.vertical, 11).contentShape(Rectangle())
-                }.buttonStyle(.plain).contextMenu { Button("See profile", systemImage: "person.crop.square") { router.go(.friend(f.id)) } }
+                        Spacer(); Image(systemName: "chevron.right").foregroundStyle(Color.soft)
+                    }.padding(.horizontal, 22).padding(.vertical, 8).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
-        }.padding(.top, 10)
-    }
-    /// What they posted in the last day.
-    private func latest(_ f: Friend) -> Pap? {
-        (store.data.paps ?? []).filter { $0.owner == f.id && $0.date > .now.addingTimeInterval(-86400) }.max { $0.date < $1.date }
+        }
+        if all.isEmpty { Text("Nobody called that.").font(.pen(34)).foregroundStyle(Color.soft).padding(22) }
     }
     private func status(_ f: Friend) -> String {
         !f.reachable ? "Add each other again to connect" : store.chat(f.id).isEmpty ? "Say something" : ""
@@ -164,12 +225,14 @@ struct FriendsScreen: View {
         }
     }
     private var lookout: some View {
-        let names = store.lookouts + store.names.filter { !store.lookouts.contains($0) }
+        let names = (store.lookouts + store.names.filter { !store.lookouts.contains($0) }).filter {
+            find.trimmed.isEmpty || $0.localizedCaseInsensitiveContains(find.trimmed)
+        }
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("On the lookout").font(.fig(34)).tracking(-0.9)
                 Text("Everyone you want to catch. Tap a name to send their poster.").font(.fig(18, .regular)).foregroundStyle(Color.soft)
-            }.padding(.horizontal, 22).padding(.top, 52).padding(.bottom, 6).floatIn()
+            }.padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 6)
             ForEach(names, id: \.self) { n in
                 let t = store.times(n)
                 Button {
@@ -200,7 +263,7 @@ struct FriendsScreen: View {
     private func line(_ n: String, _ note: String, struck: Bool) -> some View {
         VStack(spacing: 0) {
             HStack {
-                FaceStamp(.name(n), size: 42).padding(.trailing, 6)
+                FaceStamp(store.friend(named: n).map(FaceStamp.Who.friend) ?? .name(n), size: 42).padding(.trailing, 6)
                 Text(n).font(.pen(46)).lineLimit(1).overlay {
                     Rectangle().fill(Color.pencil).frame(height: 3).rotationEffect(.degrees(-3)).scaleEffect(x: struck ? 1.08 : 0)
                 }
@@ -234,7 +297,9 @@ struct FriendScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ProfileCover(
-                            title: f.name, photo: kept.first ?? posts.first?.pic.print() ?? shots.first ?? issues.first?.cover?.print(),
+                            title: f.name,
+                            photo: f.cover.map { Print(id: $0.uuidString, file: $0) } ?? kept.first ?? posts.first?.pic.print() ?? shots
+                                .first ?? issues.first?.cover?.print(),
                             line: shots.isEmpty ? "Still\nat large." : "Caught,\nby you.",
                             sub: (f.username.map { "@\($0), " } ?? "")
                                 + (f.isExample ? "an example" : "friends since \(f.since.formatted(.dateTime.day().month(.wide)))"),
@@ -277,12 +342,13 @@ struct FriendScreen: View {
                                 .fig(18)
                             ).padding(22).frame(maxWidth: .infinity, alignment: .leading).background(Color.envelope).padding(.top, 40)
                         }
+                        Together(friend: f)
                         if !posts.isEmpty { PostGrid(posts: posts).padding(.top, 50) }
                         Prints(caught: kept + shots, shot: theirs, none: ("You haven't caught them yet.", "Nothing by them yet.")).padding(
                             .top, 50)
                         Color.clear.frame(height: 80)
                     }.foregroundStyle(Color.ink)
-                }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
             } glass: {
                 EmptyView()
             }
@@ -311,5 +377,15 @@ struct FriendScreen: View {
                 }
             }
         }
+    }
+}
+
+extension Date {
+    /// The shortest way to say when, for lists: 9:41 PM, Tue, 3 Dec.
+    var brief: String {
+        Calendar.current.isDateInToday(self)
+            ? formatted(date: .omitted, time: .shortened)
+            : self > .now.addingTimeInterval(-6 * 86400)
+                ? formatted(.dateTime.weekday(.abbreviated)) : formatted(.dateTime.day().month(.abbreviated))
     }
 }
