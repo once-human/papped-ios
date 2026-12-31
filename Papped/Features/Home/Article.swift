@@ -271,7 +271,7 @@ struct Reader: View {
                             if i.isExample { Button("Make one like it") { copy(i) }.buttonStyle(InkButton()).padding(.top, 12) }
                         }.foregroundStyle(Color.ink).padding(.horizontal, 22).padding(.vertical, 64)
                     }.background(Color.paper)
-                }.opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                }.scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
             } glass: {
                 EmptyView()
             }

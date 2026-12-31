@@ -22,25 +22,31 @@ struct HomeScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.screen) private var screen
     @State private var bar = false
+    /// The post it opened on, chosen again whenever you come back after a while.
+    @State private var front: UUID?
+    @State private var left: Date?
+    @Environment(\.scenePhase) private var phase
 
     /// The example article sits after the third photo, wherever that is.
-    private func items(_ feed: [Pap]) -> [Item] {
-        var out = (feed.dropFirst().enumerated().map { Item.pap($1, $0) } + store.issues.map(Item.article)).sorted { $0.date > $1.date }
+    private func items(_ feed: [Pap], but: UUID?) -> [Item] {
+        var out = feed.filter { $0.id != but }.enumerated().map { Item.pap($1, $0) }
+        for a in store.issues.sorted(by: { $0.date > $1.date }).reversed() {
+            out.insert(.article(a), at: out.firstIndex { $0.date < a.date } ?? out.count)
+        }
         if store.examples { out.insert(.article(.example), at: min(3, out.count)) }
         return out
     }
     var body: some View {
-        let feed = store.feed
+        let feed = store.ranked, top = feed.first { $0.id == front } ?? feed.first
         ScrollViewReader { proxy in
             Page {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        if let p = feed.first { front(p).id("cover") } else { empty.id("cover") }
+                        if let p = top { cover(p).id("cover") } else { empty.id("cover") }
                         press.id("press")
                         Around().id("around")
                         ForEach(store.asks) { NameCard(ask: $0).id("ask") }
-                        if !store.events.isEmpty { WhatsOn().id("events") }
-                        ForEach(items(feed)) { i in
+                        ForEach(items(feed, but: top?.id)) { i in
                             switch i {
                             case .pap(let p, let n): PapCard(pap: p, n: n)
                             case .article(let a): ArticleCard(article: a)
@@ -49,7 +55,7 @@ struct HomeScreen: View {
                         if !feed.isEmpty { end.id("end") }
                     }.background(Color.paper)
                 }
-                .opensMenu().scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
+                .scrollIndicators(.hidden).ignoresSafeArea(edges: .top).background(Color.paper.ignoresSafeArea())
                 .onScrollGeometryChange(for: CGFloat.self) {
                     $0.contentOffset.y
                 } action: { old, y in
@@ -59,7 +65,7 @@ struct HomeScreen: View {
                 .task {
                     guard Camera.isTest, let g = Camera.testScreen, g.hasPrefix("at-") || g.hasPrefix("ex-") else { return }
                     try? await Task.sleep(for: .milliseconds(600)); let k = String(g.dropFirst(3))
-                    let list = items(store.feed); proxy.scrollTo(Int(k).flatMap { list[safe: $0]?.id } ?? k, anchor: .top)
+                    let list = items(store.feed, but: front); proxy.scrollTo(Int(k).flatMap { list[safe: $0]?.id } ?? k, anchor: .top)
                 }
             } glass: {
                 Button {
@@ -73,16 +79,24 @@ struct HomeScreen: View {
             }
         }
         .toolbarVisibility(.hidden, for: .navigationBar)
+        .onAppear { if front == nil { front = store.nextFront() } }
+        .onChange(of: phase) { _, p in
+            if p == .background { left = .now }
+            if p == .active, let l = left, -l.timeIntervalSinceNow > 300 {
+                left = nil; withAnimation(.easeInOut(duration: 0.6)) { front = store.nextFront() }
+            }
+        }
     }
 
-    /// The front page writes itself, so it's new every time somebody is caught.
-    private func front(_ p: Pap) -> some View {
+    /// The front page writes itself, and it's never the same one twice running.
+    private func cover(_ p: Pap) -> some View {
         var i = Article(); i.cover = p.pic; i.date = p.date;
-        i.headline = "\(store.isMine(p) ? "You" : p.who),\n\(p.posted ? p.date.spoken : p.how)."
+        let who = store.isMine(p) ? "You" : p.who, said = p.text ?? ""
+        i.headline = (4...34).contains(said.count) ? "\u{201C}\(said)\u{201D}" : "\(who),\n\(p.posted ? p.date.spoken : p.how)."
         return Button {
             router.go(.pap(p))
         } label: {
-            ArticleCover(issue: i, note: p.date.spoken.capitalizedFirst).overlay(alignment: .bottomTrailing) {
+            ArticleCover(issue: i, note: "\(who), \(p.date.spoken)").overlay(alignment: .bottomTrailing) {
                 StuckOn(pap: p, size: 60).padding(.trailing, 22).padding(.bottom, 118)
             }
         }.buttonStyle(.plain).zoomFrom("pap-" + p.id.uuidString)
@@ -118,23 +132,6 @@ struct HomeScreen: View {
     }
 }
 
-/// The grease-pencil mark that means you like it.
-struct CircleButton: View {
-    @Environment(Store.self) private var store
-    let pap: Pap
-    var ink = Color.ink
-    var body: some View {
-        let on = store.isCircled(pap)
-        Button {
-            store.circle(pap)
-        } label: {
-            Ring().stroke(ink.opacity(on ? 0 : 0.6), style: .init(lineWidth: 2, lineCap: .round)).overlay { GreaseRing(on: on, width: 4.5) }
-                .frame(width: 30, height: 27).frame(width: 52, height: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain).sensoryFeedback(.impact(weight: .light), trigger: on).accessibilityLabel("Circle this photo")
-            .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 /// Who's in it, how many people have said something, and whether it came straight from the camera.
 struct PapFacts: View {
     @Environment(Store.self) private var store
@@ -161,7 +158,7 @@ struct NameCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Is this you?").font(.fig(50)).tracking(-2).minimumScaleFactor(0.7).lineLimit(1); Spacer();
-                    FaceStamp(p, store, size: 56)
+                    WhoButton(id: p.owner, name: p.who) { FaceStamp(p, store, size: 56) }
                 }
                 Text(
                     ask.sig == nil
@@ -217,34 +214,31 @@ struct PapCard: View {
             .bottom, k == 2 ? 44 : 0)
     }
     private func photo(_ w: CGFloat, _ h: CGFloat) -> some View {
-        Button {
-            router.go(.pap(pap))
-        } label: {
-            Photo(print: pap.pic.print()).frame(width: w, height: h).overlay(alignment: .topTrailing) {
-                if pap.files.count > 1 {
-                    Text("1 of \(pap.files.count)").font(.pen(29)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.7), radius: 4)
-                        .padding(16)
-                }
-            }.overlay { GreaseRing(on: store.isCircled(pap), width: 7).padding(24) }
-        }.buttonStyle(.plain).zoomFrom("pap-" + pap.id.uuidString)
-            .accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)")
+        Photo(print: pap.pic.print()).frame(width: w, height: h).overlay(alignment: .topTrailing) {
+            if pap.files.count > 1 {
+                Text("1 of \(pap.files.count)").font(.pen(29)).foregroundStyle(Color.card).shadow(color: .black.opacity(0.7), radius: 4)
+                    .padding(16)
+            }
+        }.modifier(HeartBurst(pap: pap) { router.go(.pap(pap)) }).zoomFrom("pap-" + pap.id.uuidString)
+            .accessibilityElement().accessibilityLabel("\(store.isMine(pap) ? "You" : pap.who), \(pap.how)").accessibilityAddTraits(
+                .isButton
+            )
             .overlay(alignment: .bottomLeading) { StuckOn(pap: pap, size: 52).padding(.leading, 14).offset(y: 20) }.zIndex(1)
     }
     private func words(_ ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 10) {
-                        FaceStamp(pap, store, size: 44);
-                        Text(store.isMine(pap) ? "You" : pap.who).font(.pen(46)).lineLimit(1).minimumScaleFactor(0.6)
+            PapActions(pap: pap, ink: ink).padding(.top, store.stuck(on: pap).isEmpty ? 4 : 24).zIndex(2)
+            WhoButton(id: store.isMine(pap) ? store.identity.id : pap.owner, name: pap.who) {
+                HStack(spacing: 10) {
+                    FaceStamp(pap, store, size: 44)
+                    VStack(alignment: .leading, spacing: -4) {
+                        Text(store.isMine(pap) ? "You" : pap.who).font(.pen(42)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    Text("\(pap.how) \(pap.date.spoken)").font(.fig(15, .regular)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
-                    if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
-                    PapFacts(pap: pap, ink: ink)
                 }
-                Spacer(minLength: 4)
-                if !store.isMine(pap) { StickButton(pap: pap, ink: ink); CircleButton(pap: pap, ink: ink) }
-            }.padding(.top, store.stuck(on: pap).isEmpty ? 10 : 30).zIndex(1); Chatter(pap: pap, ink: ink)
+            }
+            if let t = pap.text, !t.isEmpty { Text(t).font(.fig(18)).lineLimit(4).padding(.top, 8) }
+            PapFacts(pap: pap, ink: ink); Chatter(pap: pap, ink: ink)
         }.foregroundStyle(ink)
     }
 }
@@ -261,7 +255,12 @@ struct ArticleCard: View {
                 MiniCover(issue: article, width: screen.size.width - 60).shadow(color: .black.opacity(0.35), radius: 16, y: 10)
             }.buttonStyle(.plain).zoomFrom(article.id.uuidString)
             HStack {
-                Text(article.byline).font(.fig(17)); Spacer()
+                if article.isExample {
+                    Text(article.byline).font(.fig(17))
+                } else {
+                    WhoButton(id: article.ownerID, name: article.owner) { Text(article.byline).font(.fig(17)) }
+                }
+                Spacer()
                 Text(article.pics.count == 1 ? "1 photo" : "\(article.pics.count) photos").font(.pen(29))
             }
         }.foregroundStyle(Color.card).padding(.horizontal, 30).padding(.vertical, 48).background(Color.film).padding(.bottom, 44)
