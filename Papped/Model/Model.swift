@@ -42,6 +42,8 @@ struct Article: Codable, Hashable, Identifiable {
     var pappedBy = 0
     var caught = 0
     var isExample = false
+    /// The one of yours it was made from. That one goes when this comes out.
+    var replaces: UUID?
 
     var pics: [Pic] { (cover.map { [$0] } ?? []) + stories.flatMap(\.pics) }
     var shooters: Int { Set(pics.map(\.by).filter { !$0.isEmpty }).count }

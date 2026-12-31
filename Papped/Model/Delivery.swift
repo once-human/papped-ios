@@ -17,14 +17,17 @@ extension Store: Desk {
     func waitingFor(_ id: String) -> [Letter] { data.mail?[id] ?? [] }
     func letters(for id: String) -> [UUID] { waitingFor(id).map(\.id) }
     func delivered(_ letter: UUID) {
-        data.mail = data.mail?.mapValues { $0.filter { $0.id != letter } }; data.taken?[letter.uuidString] = nil;
+        leaving.remove(letter); data.mail = data.mail?.mapValues { $0.filter { $0.id != letter } }; data.taken?[letter.uuidString] = nil;
         data.posted?[letter.uuidString] = nil
     }
     /// Photos you took of friends, on their way to them.
     func queue(_ ids: Set<UUID>) {
         var post = data.mail ?? [:]
         for f in friends {
-            let s = data.shots.filter { ids.contains($0.id) && $0.who == f.name && !$0.ofMe }.map { Letter(kind: .photo, ref: $0.id) }
+            let sent = Set((post[f.id] ?? []).filter { $0.kind == .photo }.map(\.ref))
+            let s = data.shots.filter { ids.contains($0.id) && !$0.ofMe && isOf($0, f) && !sent.contains($0.id) }.map {
+                Letter(kind: .photo, ref: $0.id)
+            }
             if !s.isEmpty { post[f.id, default: []] += s }
         }
         data.mail = post
@@ -58,19 +61,24 @@ extension Store: Desk {
     }
     /// False means there's no room right now, so whoever is handing it over should hold on to it.
     @discardableResult func receive(_ n: Note, from id: String, by carrier: String?) -> Bool {
-        guard let f = friends.first(where: { $0.id == id }), data.seen?.contains(n.letter) != true else { return true }
+        guard isFriend(id), data.seen?.contains(n.letter) != true else { return true }
         if n.kind == .photo, waiting.count >= 500 { return false }
-        data.seen = Array(((data.seen ?? []) + [n.letter]).suffix(2000))
+        full = false; take(n, from: id, by: carrier)
+        // Nothing is ever called delivered unless it's really here, and saved.
+        guard !full else { return false }
+        data.seen = Array(((data.seen ?? []) + [n.letter]).suffix(2000)); return flush()
+    }
+    private func take(_ n: Note, from id: String, by carrier: String?) {
+        guard let f = friends.first(where: { $0.id == id }) else { return }
         func good(_ d: Data) -> UIImage? { UIImage(data: d).flatMap { $0.size.width <= 4000 && $0.size.height <= 4000 ? $0 : nil } }
         func keep(_ d: Data) -> UUID? {
-            let new = UUID(); guard good(d) != nil else { return nil }
-            return (try? d.write(to: dir.appending(path: new.uuidString + ".jpg"), options: .atomic)) == nil ? nil : new
+            let new = UUID(); guard good(d) != nil else { return nil }; return write(d, new) ? new : nil
         }
         switch n.kind {
         case .photo:
             guard let i = n.jpeg.flatMap(good),
-                let s = add(i, who: data.name, by: f.name, ofMe: true, date: min(n.date ?? .now, .now))
-            else { return true }
+                let s = add(i, who: data.name, by: f.name, ofMe: true, date: (n.date ?? .now).past)
+            else { return }
             if let k = data.shots.firstIndex(where: { $0.id == s.id }) {
                 data.shots[k].from = id;
                 if let g = n.sig, let c = f.card, Identity.vouched(g, for: identity.id, by: c) { data.shots[k].sig = g }
@@ -81,33 +89,36 @@ extension Store: Desk {
             }
         case .pap:
             // The name is always the friend's own, whatever the message says.
-            guard var p = n.pap, pap(p.id) == nil else { return true }
+            guard var p = n.pap, pap(p.id) == nil, !isWithdrawn(p.id, by: [id]) else { return }
             let from = p.files; var into: [UUID] = [], blobs = data.blobs ?? [:]
             for f in from.prefix(Negative.most) {
                 guard let new = (n.photos?[f.uuidString] ?? (f == from.first ? n.jpeg : nil)).flatMap(keep) else { continue }
                 into.append(new); if let b = p.blobs?[f.uuidString] { blobs[new.uuidString] = b }
             }
             if from.isEmpty, let new = n.jpeg.flatMap(keep) { into = [new] }
-            guard let file = into.first else { return true }
+            guard let file = into.first, !full else { into.forEach(erase); return }
             data.blobs = blobs; p.blobs = nil; p.more = into.count > 1 ? Array(into.dropFirst()) : nil
-            p.who = f.name; p.owner = f.id; p.by = String(p.by.prefix(40)); p.asset = nil; p.file = file; p.date = min(p.date, .now)
+            p.who = f.name; p.owner = f.id; p.by = String(p.by.prefix(40)); p.asset = nil; p.file = file; p.date = p.date.past;
+            p.x = p.x?.inside(0...1); p.y = p.y?.inside(0...1)
             p.text = p.text.map { String($0.prefix(600)) }; p.tags = tidy(p.tags)
             let all = ((data.paps ?? []) + [p]).sorted { $0.date > $1.date }
             data.paps = Array(all.prefix(300)); all.dropFirst(300).flatMap(\.files).forEach(scrap)
         case .issue:
-            guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }) else {
-                return true
-            }
+            guard var i = n.issue, i.stories.count <= 40, i.pics.count <= 200, !issues.contains(where: { $0.id == i.id }),
+                !isWithdrawn(i.id, by: [id])
+            else { return }
             var ids: [UUID: UUID] = [:]
             for (k, d) in n.photos ?? [:] { if let old = UUID(uuidString: k), let new = keep(d) { ids[old] = new } }
-            func fix(_ p: Pic) -> Pic { var q = p; q.file = p.file.flatMap { ids[$0] }; return q }
+            func fix(_ p: Pic) -> Pic {
+                var q = p; q.file = p.file.flatMap { ids[$0] }; q.x = p.x.inside(0...1); q.y = p.y.inside(0...1);
+                q.zoom = p.zoom.inside(1...8); return q
+            }
             i.cover = i.cover.map(fix); for k in i.stories.indices { i.stories[k].pics = i.stories[k].pics.map(fix) }
-            i.ownerID = f.id; i.owner = f.name; i.isExample = false; i.date = min(i.date, .now)
+            i.ownerID = f.id; i.owner = f.name; i.isExample = false; i.replaces = nil; i.date = i.date.past
             data.issues = issues + [i]
             theirs.filter { $0.ownerID == f.id }.dropFirst(20).forEach(drop)
         default: newArrival(n, from: f)
         }
-        return true
     }
 
     // MARK: Yours, carried by a friend
