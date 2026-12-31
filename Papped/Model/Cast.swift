@@ -25,6 +25,11 @@ enum Cast {
         ("Dev", "Tara", ["seaside"], 31, "", []), ("Neel", "Meera", ["hills"], 50, "", []),
         ("Tara", "", ["pizza"], 55, "Dev said he wasn’t hungry", ["Dev"]), ("Kabir", "Zoya", ["shore"], 74, "", []),
     ]
+    /// One night they were all at: who, by whom, the photo, and how many minutes before midnight.
+    static let night: [(who: String, by: String, pic: String, before: Double, text: String)] = [
+        ("Zoya", "", "drinks", 190, "first round’s on Dev"), ("Kabir", "Aisha", "flare", 125, ""),
+        ("Aisha", "", "crowd", 80, "we’re at the back left"), ("Meera", "", "stage", 34, "I can’t feel my ears"),
+    ]
     /// What they're up to, how many hours ago, and a photo if there is one.
     static let nows: [(String, String, Double, String?)] = [
         ("Kabir", "who has a type c charger. urgent", 0.3, nil), ("Aisha", "third chai. no regrets yet", 1.1, "thali"),
@@ -91,6 +96,13 @@ extension Store {
                 remarks.append(
                     Remark(pap: p.id, byID: Cast.id(r.0), by: r.0, text: r.1, date: p.date.addingTimeInterval(Double(i + 1) * x.ago * 400)))
             }
+        }
+        let midnight = Calendar.current.startOfDay(for: now)
+        for x in Cast.night {
+            guard let i = file(x.pic) else { continue }
+            var p = Pap(
+                id: UUID(), who: x.who, owner: Cast.id(x.who), by: x.by, date: midnight.addingTimeInterval(-x.before * 60), file: i);
+            p.text = x.text.isEmpty ? nil : x.text; p.taken = !x.by.isEmpty; paps.append(p)
         }
         // Neel thinks you're in one of his, so there's a name to say yes or no to.
         if let f = file("hiding") {
@@ -185,9 +197,14 @@ extension Store {
         else { return }
         var d = data
         let ids = Set((d.paps ?? []).filter { $0.owner.hasPrefix(Cast.mark) }.map(\.id))
-        for i in (d.paps ?? []).indices where ids.contains(d.paps![i].id) { d.paps?[i].date += by }
+        // A night moves by whole days, so it's still a night.
+        let days = (by / 86400).rounded(.down) * 86400,
+            late = Set((d.paps ?? []).filter { ids.contains($0.id) && Evening.night($0.date) != nil }.map(\.id))
+        for i in (d.paps ?? []).indices where ids.contains(d.paps![i].id) {
+            let move = late.contains(d.paps![i].id) ? days : by; d.paps?[i].date += move
+        }
         d.remarks = d.remarks?.map { r in
-            var r = r; if ids.contains(r.pap) { r.date = min(now, r.date + by) }; return r
+            var r = r; if ids.contains(r.pap) { r.date = min(now, r.date + (late.contains(r.pap) ? days : by)) }; return r
         }
         data = d
     }
