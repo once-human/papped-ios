@@ -16,7 +16,7 @@ SwiftUI, iOS 26, no third-party code.
 
 `Nearby` finds phones with MultipeerConnectivity. `Line` proves who is on the other end and encrypts everything after that. `Nearby` knows nothing about photos: it asks its `Desk`, which is `Store` (see `Delivery.swift`).
 
-1. Things wait in `Store.data.mail` as `Letter`s: a photo you took of somebody, a photo of you that you kept, a circle, an article.
+1. Things wait in `Store.data.mail` as `Letter`s: a photo you took of somebody, a photo of you that you kept, a comment or reaction, a note, an article.
 2. A friend in range gets theirs directly. A letter is removed only once the other phone confirms.
 3. For friends who aren't there, each letter is sealed into a `Parcel` that only they can open and offered to friends who know them. Which friends you share is compared without naming them.
 4. The carrier hands it over and brings back a signed receipt. Parcels are thrown away after three weeks, 80 at most.
@@ -54,3 +54,12 @@ There's no limit on photos, so nothing small may load a full-size image. `Photo`
 - `PappedUITests/Flow.swift` taps through the app. It needs a paid developer account or a free app slot on the phone.
 
 Both work in debug builds only, in a temporary folder.
+
+## What the phone works out
+
+`Model/Smart.swift` and `Features/Nights/Eye.swift` run on the phone and send nothing.
+
+- **Closeness.** Messages both ways, comments, reactions and photos of each other, each worth half as much after two weeks. It orders lists of friends, suggests names, and can move a friend's post up the feed by at most three hours. Nobody can see it.
+- **The good ones.** Photos are split into nights wherever there's a four-hour gap. Each gets a score from Vision (how good it looks, how the worst face came out), and one is kept from each moment.
+- **Search.** Names, words, dates, and what Vision sees in the photo.
+- **You might know.** People who turn up in your friends' photos and comments. A friend introduces you.

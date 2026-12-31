@@ -12,7 +12,9 @@ Real people and their real photos. Post your own, or let your friends catch you.
 | **Post** | Up to eight photos, from your gallery or the camera, with a few words. Friends only. |
 | **Taken in Papped** | The photo came straight from Papped's camera. |
 | **Named** | Somebody put your name on a photo. Nobody else sees it until you say yes. |
-| **Circle** | How you say you like a photo. Only the person in it finds out. There's no public count. |
+| **Heart, emoji or sticker** | How you react to a photo, a comment or a message. Your face sticks to it. There's no public count. |
+| **Right now** | A few words or a photo next to your face, gone in a day. |
+| **Nights** | The good photos from each night out, already found, on your phone. |
 | **Papped by** | How many *different* people have posted a photo of you that you said yes to. The same friend counts once. |
 | **Article** | For when one photo isn't enough: a cover, a headline and whatever goes inside. Whenever you like. |
 | **What's on** | Nights out, shot by the people who were there. |

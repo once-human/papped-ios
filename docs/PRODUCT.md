@@ -17,7 +17,7 @@ Papped is meant to replace Instagram, not sit beside it. People should be easy t
 
 1. Somebody caught you, or wants to put your name on a photo.
 2. A new photo of a friend, on Home and on the Home Screen widget.
-3. A message, a comment or a circle.
+3. A message, a comment or a reaction.
 
 Each one comes from a real person doing something real.
 

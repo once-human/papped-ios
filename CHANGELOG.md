@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- One camera button for taking and posting. Swipe up in the camera for your photos.
+- Nights: the good photos from each night out, already found. What's on, a year ago, people you might know, and search.
+- Menu icons made of real things: your newest photo, your two closest friends, a paper moon, and you.
+- The menu shrinks and opens the way Apple Music's does.
+- Reply to a comment, react to it, change it or take it back. A heart, an emoji or a sticker on anything.
+- Right now: a few words or a photo next to your face, for a day.
+- Stickers from a photo, the camera, a drawing, your words or a short film, cut out, round or whole.
+- "Who's in this?" on every photo of yours, and a cover photo you can choose.
+- Tap any face or name to see who they are. Friends has search, everyone by name, and pins.
+- A different photo at the top of Home each time.
+- Only heads lean out of a postcard. Arms and shoulders stay in.
+- Fixed: naming somebody after posting could close the app.
+
 - Profile pictures are cut cleanly, hair and all, and lean out of a small Polaroid. Or just your letter, in pen.
 - Filming a new picture no longer sends you back to the start. The face check copes with how you hold the phone, and shows how close you are.
 - Make as many stickers as you like, from a photo, the camera or your handwriting.
