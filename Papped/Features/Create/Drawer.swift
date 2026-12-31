@@ -28,9 +28,9 @@ struct Drawer<C: View>: View {
         let rest = screen.size.height - peek, y = router.posting ? max(0, pull.by) : max(0, min(rest + 24, rest + pull.by - nudge)),
             p = rest > 0 ? 1 - min(1, y / rest) : 1
         ZStack(alignment: .top) {
-            Color.paper
+            Stock(.paper)
             if ready || router.posting { inside.opacity(min(1, max(0, p * 3 - 0.35))).allowsHitTesting(router.posting) }
-            if peek > 0 { Peeks(open: p).opacity(1 - min(1, p * 3.4)).allowsHitTesting(!router.posting) }
+            if peek > 0 { Peeks(open: p, hop: nudge / 74).opacity(1 - min(1, p * 3.4)).allowsHitTesting(!router.posting) }
         }
         .frame(width: screen.size.width, height: screen.size.height)
         .clipShape(.rect(topLeadingRadius: y > 0 ? 26 : 0, topTrailingRadius: y > 0 ? 26 : 0)).shadow(
@@ -46,10 +46,18 @@ struct Drawer<C: View>: View {
         .onTapGesture { if !router.posting { router.showPhotos(pull) } }
         .task {
             // Made just after the camera has opened, so neither has to wait for the other.
-            try? await Task.sleep(for: .milliseconds(700)); ready = true
+            try? await Task.sleep(for: .milliseconds(650)); ready = true
             guard peek > 0, !calm, !pull.held, !router.posting else { return }
-            withAnimation(.spring(duration: 0.45, bounce: 0.2)) { nudge = 20 }; try? await Task.sleep(for: .milliseconds(300))
-            withAnimation(.spring(duration: 0.6, bounce: 0.35)) { nudge = 0 }
+            // Up, over the edge, and down again. Then once more, lower, the way something with weight in it would.
+            Feel.play(.bounce)
+            for (up, wait) in [(74.0, 260), (26.0, 190)] {
+                withAnimation(.timingCurve(0.15, 0.75, 0.35, 1, duration: Double(wait) / 1000)) { nudge = up };
+                try? await Task.sleep(for: .milliseconds(wait))
+                if pull.held || router.posting { break }
+                withAnimation(.timingCurve(0.6, 0, 0.9, 0.5, duration: Double(wait) / 1000)) { nudge = 0 };
+                try? await Task.sleep(for: .milliseconds(wait))
+            }
+            withAnimation(.settle) { nudge = 0 }
         }
         .accessibilityElement(children: router.posting ? .contain : .ignore).accessibilityLabel("Your photos").accessibilityAddTraits(
             router.posting ? [] : .isButton)
@@ -94,6 +102,8 @@ private struct Peeks: View {
     @Environment(Store.self) private var store
     @Environment(\.screen) private var screen
     let open: Double
+    /// How high the bounce is right now. The photos fan out with it, one after another.
+    var hop = 0.0
     @State private var recent: [UIImage] = []
     var body: some View {
         let own = store.data.shots.filter { $0.stage != .roll && !$0.ofMe }.suffix(6).reversed().map(\.id),
@@ -110,11 +120,13 @@ private struct Peeks: View {
                         } else {
                             [Color.envelope, .flashRed, Ink.blue.color, Ink.pink.color, .ink, .envelope][i]
                         }
-                    }.frame(width: w, height: w * 1.2).clipped().padding([.top, .horizontal], 4).padding(.bottom, 12).background(Color.card)
-                        .shadow(
-                            color: .ink.opacity(0.25), radius: 4, y: 2
-                        ).rotationEffect(.degrees([-4, 2.5, -1.5, 3.5, -3, 2][i] * (1 - min(1, open * 4)))).offset(
-                            y: [4, 0, 6, 1, 5, 2][i] - open * 40 * Double(6 - i) / 6)
+                    }.frame(width: w, height: w * 1.2).clipped().padding([.top, .horizontal], 4).padding(.bottom, 12).background {
+                        Stock(.card)
+                    }
+                    .shadow(
+                        color: .ink.opacity(0.25), radius: 4, y: 2
+                    ).rotationEffect(.degrees([-4, 2.5, -1.5, 3.5, -3, 2][i] * (1 - min(1, open * 4)))).offset(
+                        y: [4, 0, 6, 1, 5, 2][i] - open * 40 * Double(6 - i) / 6 - max(0, hop) * [6, 15, 9, 18, 8, 13][i])
                 }
             }.fixedSize().frame(width: screen.size.width, alignment: .leading).padding(.leading, 18)
         }.padding(.top, 8).contentShape(Rectangle()).task { recent = await Recent.photos(6) }

@@ -44,7 +44,7 @@ struct PostScreen: View {
                     way("Write an article", "doc.richtext") { router.go(.make) }
                 }.padding(.horizontal, 20).padding(.top, 8)
                 if !film.isEmpty {
-                    ScrollView(.horizontal) {
+                    Sideways {
                         HStack(spacing: 12) {
                             ForEach(Array(film)) { s in
                                 let on = mine.contains(s.id)
@@ -53,9 +53,9 @@ struct PostScreen: View {
                                         if on { mine.removeAll { $0 == s.id } } else if count < Negative.most { mine.append(s.id) }
                                     }
                                 } label: {
-                                    Photo(print: store.print(s)).frame(width: 74, height: 94).padding(5).padding(.bottom, 9).background(
-                                        Color.card
-                                    ).overlay { GreaseRing(on: on, width: 4).padding(10) }.shadow(
+                                    Photo(print: store.print(s)).frame(width: 74, height: 94).padding(5).padding(.bottom, 9).background {
+                                        Stock(.card)
+                                    }.overlay { GreaseRing(on: on, width: 4).padding(10) }.shadow(
                                         color: .ink.opacity(0.25), radius: 4, y: 3)
                                 }.buttonStyle(.plain).accessibilityLabel("\(s.who), taken in Papped").accessibilityAddTraits(
                                     on ? .isSelected : [])
@@ -107,7 +107,7 @@ struct PostScreen: View {
                 }.buttonStyle(.glassProminent).tint(.flashRed).disabled(loading).padding(.horizontal, 22).padding(.bottom, 14).transition(
                     .opacity)
             }
-        }.foregroundStyle(Color.ink).background { Color.paper.overlay { Paper() }.ignoresSafeArea() }.animation(.settle, value: count > 0)
+        }.foregroundStyle(Color.ink).onPaper().animation(.settle, value: count > 0)
             .toolbarVisibility(.hidden, for: .navigationBar)
             .alert("That one was made with AI", isPresented: $refused) {
                 Button("OK") {}
@@ -195,7 +195,7 @@ struct ComposeScreen: View {
                     if !store.friends.isEmpty { people }
                     Color.clear.frame(height: 110)
                 }.foregroundStyle(Color.ink)
-            }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background(Color.paper.ignoresSafeArea())
+            }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).onPaper()
         } glass: {
             Button {
                 post()
@@ -262,12 +262,12 @@ struct ComposeScreen: View {
             HStack {
                 if p.taken { TakenMark() }; Spacer()
             }.padding(.horizontal, 4).frame(height: 46)
-        }.padding([.horizontal, .top], 10).background(Color.card).shadow(color: .ink.opacity(0.28), radius: 12, y: 8)
+        }.padding([.horizontal, .top], 10).background { Stock(.card) }.shadow(color: .ink.opacity(0.28), radius: 12, y: 8)
     }
     private var people: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Who's in it?").font(.fig(26)).tracking(-0.6)
-            ScrollView(.horizontal) {
+            Sideways {
                 HStack(spacing: 16) {
                     ForEach(store.likely(with: with)) { f in
                         let on = with.contains(f)

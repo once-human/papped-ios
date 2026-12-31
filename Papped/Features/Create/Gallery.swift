@@ -63,7 +63,7 @@ struct GalleryGrid: View {
     var body: some View {
         let w = (screen.size.width - 4) / 3, all = gallery.shown
         VStack(spacing: 0) {
-            ScrollView(.horizontal) {
+            Sideways {
                 HStack(spacing: 20) {
                     ForEach(gallery.albums) { a in
                         let on = a.id == gallery.album

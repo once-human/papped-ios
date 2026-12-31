@@ -97,7 +97,7 @@ struct MakeScreen: View {
                         .foregroundStyle(Color.pencil).plainRow()
                 }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()).foregroundStyle(Color.ink)
+            .listStyle(.plain).onPaper().foregroundStyle(Color.ink)
             .scrollIndicators(.hidden).environment(\.defaultMinListRowHeight, 10)
         } glass: {
             EmptyView()
@@ -146,7 +146,7 @@ struct StoryRow: View {
                 }
             }.frame(width: 62, height: 78).overlay {
                 if story.pics.isEmpty { Image(systemName: story.kind.icon).foregroundStyle(story.tone.text.opacity(0.7)) }
-            }.padding(5).background(Color.card).shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+            }.padding(5).background { Stock(.card) }.shadow(color: .black.opacity(0.22), radius: 5, y: 3)
             VStack(alignment: .leading, spacing: 3) {
                 Text(!story.title.isEmpty ? story.title : !story.text.isEmpty ? story.text : story.kind.name).font(.fig(22)).tracking(-0.4)
                     .lineLimit(2)
@@ -171,7 +171,7 @@ struct CoverEditor: View {
         let d = store.draft
         Page {
             ZStack {
-                Color.paper
+                Stock(.paper)
                 ArticleCover(issue: d, edit: $store.draft, prompts: true).focused($typing)
                     .background { Color.clear }
                     .simultaneousGesture(
@@ -249,7 +249,6 @@ struct CoverEditor: View {
                 }
             }.animation(.easeInOut(duration: 0.3), value: typing)
         }
-        .statusBarHidden()
         .sheet(isPresented: $picking) { Picker(limit: 1, chosen: d.cover.map { [$0] } ?? []) { p in self.store.draft.cover = p.first } }
         .feel(.tick, d.ink).feel(.tick, d.layout)
     }
@@ -323,7 +322,7 @@ struct StoryEditor: View {
                                                 set: { t in set { if $0.pics.indices.contains(i) { $0.pics[i].caption = t } } }),
                                             prompt: Text("write on it").foregroundStyle(Color.soft)
                                         ).font(.pen(27)).foregroundStyle(Color.ink).frame(height: 46).padding(.horizontal, 4)
-                                    }.padding([.horizontal, .top], 9).background(Color.card).shadow(
+                                    }.padding([.horizontal, .top], 9).background { Stock(.card) }.shadow(
                                         color: .black.opacity(0.22), radius: 8, y: 5
                                     )
                                     .overlay(alignment: .topTrailing) {
@@ -418,7 +417,7 @@ struct Picker: View {
                             }
                         }
                     }.padding(18).foregroundStyle(Color.ink)
-                }.background(Color.paper.ignoresSafeArea())
+                }.onPaper()
             } glass: {
                 EmptyView()
             }
@@ -454,7 +453,7 @@ struct PreviewArticle: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ArticleCover(issue: i); ForEach(i.stories) { StoryView(story: $0) }
-                }.background(Color.paper)
+                }.background { Stock(.paper) }
             }.scrollIndicators(.hidden).ignoresSafeArea()
         } glass: {
             VStack {
@@ -467,7 +466,7 @@ struct PreviewArticle: View {
                     }.buttonStyle(.glass).tint(.ink)
                 }.padding(.horizontal, 14); Spacer()
             }
-        }.statusBarHidden()
+        }
     }
 }
 
