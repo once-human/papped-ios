@@ -95,9 +95,19 @@ struct Behind: ViewModifier {
     func body(content: Content) -> some View {
         let h = max(1, screen.size.height), p = router.posting ? 1 - max(0, min(1, pull.by / h)) : max(0, min(1, -pull.by / h))
         content.overlay { Color.black.opacity(0.5 * p).ignoresSafeArea().allowsHitTesting(false) }.clipShape(
-            .rect(cornerRadius: 34 * min(1, p * 6))
+            Trim(round: 34 * min(1, p * 6))
         ).scaleEffect(1 - 0.07 * p)
     }
+}
+
+/// Rounds the corners, but only while the page is being pushed back. The rest of the time nothing is cut off, whatever its size.
+private struct Trim: Shape {
+    var round: CGFloat
+    var animatableData: CGFloat {
+        get { round }
+        set { round = newValue }
+    }
+    func path(in r: CGRect) -> Path { round <= 0 ? Path(r.insetBy(dx: -200, dy: -200)) : Path(roundedRect: r, cornerRadius: round) }
 }
 
 /// Your newest photos, standing up in the drawer so you can see the tops of them.
