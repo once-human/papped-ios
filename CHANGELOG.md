@@ -2,15 +2,17 @@
 
 ## Unreleased
 
+- Fixed: a shoulder could hang over the side of a postcard. Only a head can now.
+- Fixed: Home and Nights could freeze for a second or two, because your key was worked out again for everything on the page.
 - Fixed: filming a picture or a sticker counted to three and started again. It never knew whose face it was filming.
 - Fixed: the face check had left and right the wrong way round.
 - The photo from the face check is private. It isn't shown, sent or backed up.
 - Drag a reaction off the edge and drop it anywhere on a photo. Two taps puts one where you tapped. Touch yours to take it off.
-- The menu is set in type, with the one you're on circled in pencil, and Post is the red button in the middle.
+- New menu icons of our own: a front page, shades, a red flash and a drink. You are the fifth, as your own face, in the same bar.
 - The paper scrolls with the page, and photos are left clean. Both can be changed in Settings.
 - The phone's clock shows, white over photos and black on paper.
 - The welcome screen turns at one speed, and no photo jumps in front of another.
-- The camera sits lower, with the shutter next to the photo, and your photos bounce when it opens.
+- The camera has room above the photo and a little under it, and your photos bounce when it opens.
 - Pages have a grain and an end you can feel, sideways rows click, and there are six more haptics, with a dial for how strong.
 - Settings has its own pages for who sees what, Home, look, feel, camera, chats and storage.
 - One camera button for taking and posting. Your photos peek out under the camera, and the drawer follows your finger.
