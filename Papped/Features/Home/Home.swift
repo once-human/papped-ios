@@ -198,7 +198,7 @@ struct Masthead: View {
                     width: screen.size.width - 36, height: 108
                 ).scaleEffect(size * (1 + pulled / 900)).frame(width: 118, height: 42)
         }.contentShape(Capsule()).onTapGesture {
-            Feel.play(.press); top()
+            Feel.play(.wind); top()
         }.allowsHitTesting(t > 0.9)
             .position(x: screen.size.width / 2, y: big + (small - big) * p + pulled).frame(
                 width: screen.size.width, height: screen.size.height

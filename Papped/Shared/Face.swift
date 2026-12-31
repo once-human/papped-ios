@@ -76,9 +76,10 @@ struct FaceStamp: View {
                 let c = Flip.Back.of(s.name)
                 ZStack {
                     c.color
-                    Text(s.name.prefix(1)).font(.pen(size * 0.8)).foregroundStyle([.red, .blue].contains(c) ? Color.card : Color.ink)
-                }.frame(width: size - edge * 2, height: h - edge * 2).clipped().padding(edge).background(Color.card).shadow(
-                    color: .ink.opacity(0.25), radius: 2, y: 1)
+                    Text(s.name.prefix(1)).font(.pen(size * 0.72)).foregroundStyle([.red, .blue].contains(c) ? Color.card : Color.ink)
+                }.frame(width: size * 0.86 - edge * 2, height: size * 1.02 - edge * 2).clipped().padding(edge).background(Color.card)
+                    .shadow(
+                        color: .ink.opacity(0.25), radius: 2, y: 1)
             }
         }.frame(width: size, height: h, alignment: .bottom).contentShape(Rectangle()).accessibilityHidden(true)
     }
