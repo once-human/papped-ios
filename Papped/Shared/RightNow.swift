@@ -1,0 +1,242 @@
+import PhotosUI
+import SwiftUI
+
+/// A small paper note with a tail, for what somebody said.
+struct Said: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - 7), cornerRadius: 14)
+        p.move(to: CGPoint(x: r.midX - 7, y: r.maxY - 8)); p.addLine(to: CGPoint(x: r.midX - 1, y: r.maxY));
+        p.addLine(to: CGPoint(x: r.midX + 7, y: r.maxY - 8)); return p
+    }
+}
+/// "Right now": what you and your friends are up to, in a few words, for a day. Yours is always first.
+struct Around: View {
+    @Environment(Store.self) private var store
+    @State private var writing = false
+    @State private var open: Reading?
+    private struct Reading: Identifiable { let friend: Friend, now: Now; var id: UUID { now.id } }
+    var body: some View {
+        let all = store.nows, my = store.myNow
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Right now").font(.fig(32)).tracking(-0.9); Spacer(); Text("gone in a day").font(.pen(26)).foregroundStyle(Color.soft)
+            }.foregroundStyle(Color.ink).padding(.horizontal, 22)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .bottom, spacing: 14) {
+                    note(
+                        my?.text.isEmpty == false ? my!.text : my != nil ? "a photo" : "What are you up to?", photo: my?.file, name: "You",
+                        who: .me, new: false, tilt: -2
+                    ) {
+                        writing = true
+                    }.overlay(alignment: .bottomTrailing) {
+                        if my == nil {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.card).frame(
+                                width: 28, height: 28
+                            ).background(
+                                Color.flashRed, in: Circle()
+                            ).overlay(Circle().stroke(Color.paper, lineWidth: 3)).offset(x: -8, y: -22).allowsHitTesting(false)
+                        }
+                    }
+                    ForEach(Array(all.enumerated()), id: \.element.now.id) { i, m in
+                        note(
+                            m.now.text.isEmpty ? "a photo" : m.now.text, photo: m.now.file, name: m.friend.name, who: .friend(m.friend),
+                            new: m.new, tilt: i % 2 == 0 ? 2 : -2
+                        ) {
+                            open = Reading(friend: m.friend, now: m.now); store.heard(m.now)
+                        }
+                    }
+                }.padding(.horizontal, 22).padding(.vertical, 10)
+            }.scrollIndicators(.hidden).frame(height: 216)
+        }.padding(.top, 30).padding(.bottom, 26).sheet(isPresented: $writing) { NowWriter() }
+            .sheet(item: $open) { NowReader(friend: $0.friend, now: $0.now) }
+            #if DEBUG
+                .task {
+                    guard Camera.isTest else { return }; try? await Task.sleep(for: .milliseconds(700))
+                    if Camera.testScreen == "at-write" { writing = true }
+                    if Camera.testScreen == "at-note", let m = all.first(where: { $0.now.file != nil }) {
+                        open = Reading(friend: m.friend, now: m.now)
+                    }
+                }
+            #endif
+    }
+    private func note(_ t: String, photo: UUID?, name: String, who: FaceStamp.Who, new: Bool, tilt: Double, _ go: @escaping () -> Void)
+        -> some View
+    {
+        Button(action: go) {
+            VStack(spacing: 5) {
+                HStack(spacing: 7) {
+                    if let photo {
+                        Photo(print: Print(id: photo.uuidString, file: photo)).frame(width: 24, height: 30).clipShape(
+                            .rect(cornerRadius: 4))
+                    }
+                    Text(t).font(.fig(14)).lineSpacing(-1).lineLimit(3).multilineTextAlignment(photo == nil ? .center : .leading)
+                }.foregroundStyle(new ? Color.card : .ink).padding(.horizontal, 11).padding(.top, 8).padding(.bottom, 15).frame(
+                    minWidth: 60, maxWidth: 126
+                )
+                .background(new ? Color.flashRed : .card, in: Said()).shadow(color: .ink.opacity(0.16), radius: 3, y: 2).rotationEffect(
+                    .degrees(tilt)
+                ).fixedSize(horizontal: false, vertical: true)
+                FaceStamp(who, size: 84)
+                Text(name).font(.fig(15)).foregroundStyle(Color.ink).lineLimit(1).frame(height: 19)
+            }.frame(width: 126)
+        }.buttonStyle(Pop()).accessibilityElement(children: .ignore).accessibilityLabel("\(name): \(t)").accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Writing yours.
+struct NowWriter: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var photo: UIImage?
+    @State private var picked: PhotosPickerItem?
+    @State private var shooting = false
+    @FocusState private var on: Bool
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Button("Cancel") { dismiss() }.font(.fig(17)); Spacer()
+                Button("Share") {
+                    store.setNow(text, photo: photo); dismiss()
+                }.font(.fig(17)).buttonStyle(.glassProminent).tint(.flashRed).disabled(text.trimmed.isEmpty && photo == nil)
+            }.padding(.top, 20)
+            VStack(spacing: 6) {
+                VStack(spacing: 10) {
+                    if let photo {
+                        Image(uiImage: photo).resizable().scaledToFill().frame(width: 130, height: 150).clipShape(.rect(cornerRadius: 12))
+                            .overlay(
+                                alignment: .topTrailing
+                            ) {
+                                Button {
+                                    withAnimation { self.photo = nil }
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(
+                                        width: 28, height: 28
+                                    ).background(
+                                        .black.opacity(0.6), in: Circle()
+                                    ).padding(6)
+                                }.buttonStyle(.plain).accessibilityLabel("Take the photo off")
+                            }
+                    }
+                    TextField("What are you up to?", text: $text, axis: .vertical).font(.fig(22)).multilineTextAlignment(.center).lineLimit(
+                        1...3
+                    ).focused($on)
+                        .onChange(of: text) { _, t in if t.count > Now.most { text = String(t.prefix(Now.most)) } }
+                }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 22).frame(maxWidth: 290).background(Color.card, in: Said())
+                    .shadow(
+                        color: .ink.opacity(0.18), radius: 5, y: 3)
+                FaceStamp(.me, size: 116)
+            }
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $picked, matching: .images) { chip("Photo", "photo") }.buttonStyle(Pop())
+                Button {
+                    shooting = true
+                } label: {
+                    chip("Camera", "camera")
+                }.buttonStyle(Pop())
+                if store.myNow != nil {
+                    Button {
+                        withAnimation { store.dropNow() }; dismiss()
+                    } label: {
+                        chip("Take it down", "xmark")
+                    }.buttonStyle(Pop())
+                }
+            }
+            Text("Your friends see this next to your face for a day. They can answer in your chat.").font(.fig(15, .regular))
+                .foregroundStyle(Color.soft)
+                .multilineTextAlignment(.center).padding(.horizontal, 20)
+            Spacer(minLength: 0)
+        }.foregroundStyle(Color.ink).padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity).background(
+            Color.paper.ignoresSafeArea()
+        )
+        .presentationDetents([.large]).onAppear {
+            on = true; if let n = store.myNow { text = n.text; photo = n.file.flatMap(store.image) }
+        }
+        .onChange(of: picked) { _, p in
+            guard let p else { return }; picked = nil
+            Task { @MainActor in
+                if let d = try? await p.loadTransferable(type: Data.self), !PostScreen.isMade(d), let u = UIImage(data: d) {
+                    withAnimation { photo = u }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $shooting) {
+            QuickCamera { u in
+                shooting = false; if let u { withAnimation { photo = u } }
+            }.ignoresSafeArea()
+        }
+    }
+    private func chip(_ t: String, _ i: String) -> some View {
+        Label(t, systemImage: i).font(.fig(16)).padding(.horizontal, 15).frame(height: 42).background(Color.card, in: Capsule()).shadow(
+            color: .ink.opacity(0.14), radius: 2, y: 1)
+    }
+}
+/// Reading a friend's, and answering it. The answer goes in your chat.
+struct NowReader: View {
+    @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.dismiss) private var dismiss
+    let friend: Friend, now: Now
+    @State private var text = ""
+    @State private var sent: String?
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer(minLength: 8)
+            VStack(spacing: 4) {
+                VStack(spacing: 12) {
+                    if let f = now.file {
+                        Photo(print: Print(id: f.uuidString, file: f)).frame(width: 220, height: 264).clipShape(.rect(cornerRadius: 14))
+                    }
+                    if !now.text.isEmpty { Text(now.text).font(.fig(24)).multilineTextAlignment(.center) }
+                }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 26).frame(maxWidth: 300).background(Color.card, in: Said())
+                    .shadow(
+                        color: .ink.opacity(0.18), radius: 5, y: 3)
+                Button {
+                    dismiss(); router.who(friend.id, friend.name, store)
+                } label: {
+                    VStack(spacing: 6) {
+                        FaceStamp(friend: friend, size: 124); Text(friend.name).font(.fig(22))
+                        Text(now.date.spoken).font(.pen(26)).foregroundStyle(Color.soft)
+                    }
+                }.buttonStyle(Pop()).accessibilityLabel("\(friend.name)'s profile")
+            }
+            Spacer(minLength: 8)
+            if let sent {
+                Text("Sent \(sent)").font(.fig(19)).frame(height: 104).transition(.opacity)
+            } else {
+                VStack(spacing: 14) {
+                    HStack(spacing: 8) {
+                        ForEach(store.quickMarks, id: \.self) { e in
+                            Button {
+                                answer(e)
+                            } label: {
+                                Text(e).font(.system(size: 32)).frame(width: 50, height: 46)
+                            }.buttonStyle(Pop())
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Answer \(friend.name)", text: $text).font(.fig(17)).padding(.horizontal, 18).frame(height: 48)
+                            .background(Color.ink.opacity(0.07), in: Capsule())
+                            .submitLabel(.send).onSubmit { answer(text) }
+                        Button {
+                            answer(text)
+                        } label: {
+                            Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.paper).frame(
+                                width: 30, height: 32)
+                        }.buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(.flashRed).disabled(text.trimmed.isEmpty)
+                            .accessibilityLabel("Send")
+                    }
+                }
+            }
+        }.foregroundStyle(Color.ink).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper.ignoresSafeArea())
+            .presentationDetents(now.file == nil ? [.medium, .large] : [.large]).presentationDragIndicator(.visible).sensoryFeedback(
+                .success, trigger: sent)
+    }
+    private func answer(_ t: String) {
+        guard !t.trimmed.isEmpty else { return }; store.say(t, to: friend.id, quote: now.text.isEmpty ? "your photo" : now.text); text = ""
+        withAnimation { sent = t.isEmoji ? t : "to \(friend.name)" }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.9)); dismiss()
+        }
+    }
+}
