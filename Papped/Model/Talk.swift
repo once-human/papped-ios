@@ -95,12 +95,12 @@ extension Store {
     private func files(_ m: Message) -> [UUID] { [m.file].compactMap { $0 } + (m.marks ?? [:]).values.compactMap { Message.art($0)?.cut } }
     private func untouched(_ id: String, _ m: UUID) -> Bool {
         waitingFor(id).contains {
-            $0.kind == .chat && $0.ref == m && data.posted?[$0.id.uuidString] == nil && data.taken?[$0.id.uuidString] == nil
+            $0.kind == .chat && $0.ref == m && !hasLeft($0)
         }
     }
     private func touch(_ id: String, _ m: UUID, _ text: String, replacing k: String) {
-        let left = data.posted ?? [:];
-        data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && left[$0.id.uuidString] == nil }
+        let left = Set((data.mail?[id] ?? []).filter(hasLeft).map(\.id))
+        data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && !left.contains($0.id) }
         post([Letter(kind: .touch, ref: m, text: text)], to: id)
     }
 
@@ -109,7 +109,8 @@ extension Store {
     func hear(_ n: Note, in id: String, mine: Bool) {
         guard var m = n.message, m.text.count <= 4000, !chat(id).contains(where: { $0.id == m.id }), data.unsent?.contains(m.id) != true
         else { return }
-        m.mine = mine; m.date = min(m.date, .now); m.marks = nil; m.file = nil; m.quote = m.quote.map { String($0.prefix(Now.most)) }
+        m.mine = mine; m.date = m.date.past; m.got = mine ? nil : .now; m.marks = nil; m.flip = m.flip?.sane; m.file = nil;
+        m.quote = m.quote.map { String($0.prefix(Now.most)) }
         if let d = n.jpeg {
             let new = UUID()
             if let f = m.flip {

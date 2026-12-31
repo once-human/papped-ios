@@ -23,10 +23,20 @@ struct Remark: Codable, Hashable, Identifiable {
         let words = Data(SHA256.hash(data: Data(text.utf8))), who = "\(pap.uuidString)|\(id.uuidString)|\(byID)|"
         guard re != nil || edited != nil || art != nil || spot != nil else { return Data(("papped-remark-1|" + who).utf8) + words }
         let more =
-            "\(re?.uuidString ?? "")|\(edited.map { String(Int($0.timeIntervalSince1970)) } ?? "")|\(art.map { "\($0.hash).\($0.count)" } ?? "")|"
+            "\(re?.uuidString ?? "")|\(edited.map { String($0.whole) } ?? "")|\(art.map { "\($0.hash).\($0.count)" } ?? "")|"
             + (spot.map { "\($0.x).\($0.y)|" } ?? "")
         return Data(("papped-remark-2|" + who + more).utf8) + words
     }
+}
+extension Date {
+    /// Seconds, as a whole number. Somebody else's phone can send a date that isn't one.
+    var whole: Int { let t = timeIntervalSince1970; return t.isFinite ? Int(min(1e11, max(-1e11, t))) : 0 }
+    /// A date from somebody else: never in the future, never nonsense.
+    var past: Date { timeIntervalSince1970.isFinite && timeIntervalSince1970 > 1e9 && self < .now ? self : .now }
+}
+extension Double {
+    /// A number from somebody else, kept inside what it can sensibly be.
+    func inside(_ r: ClosedRange<Double>) -> Double { isFinite ? min(r.upperBound, max(r.lowerBound, self)) : r.lowerBound }
 }
 /// The picture on a reaction. Each phone keeps its own copy, and the hash says it's the one that was signed.
 struct Art: Codable, Hashable {
@@ -53,6 +63,8 @@ struct Message: Codable, Hashable, Identifiable {
     var reply: UUID?, marks: [String: String]?, edited: Bool?
     /// The "right now" it answers. Kept as words, because those are gone in a day.
     var quote: String?
+    /// When it got here, which can be long after it was written.
+    var got: Date?
 }
 /// A photo kept locked on the server: where it is, and the key that opens it.
 struct Blob: Codable, Hashable { var id: String; var key: Data }
@@ -111,16 +123,22 @@ extension Store {
         var d = data; d.own = (d.own ?? []) + [p]
         for f in friends {
             d.mail = (d.mail ?? [:]).merging(
-                [f.id: [Letter(kind: .pap, ref: p.id)] + (with.contains(f) ? [Letter(kind: .ask, ref: p.id)] : [])]) { $0 + $1 }
+                [f.id: [Letter(kind: .pap, ref: p.id)] + (with.contains { $0.id == f.id } ? [Letter(kind: .ask, ref: p.id)] : [])]) {
+                    $0 + $1
+                }
         }
         data = d; return p
+    }
+    /// It's on its way or with somebody already, so changing it here isn't enough any more.
+    func hasLeft(_ l: Letter) -> Bool {
+        leaving.contains(l.id) || data.posted?[l.id.uuidString] != nil || data.taken?[l.id.uuidString]?.isEmpty == false
     }
     /// The words or names changed. Friends get the new version without the photos again.
     private func reissue(_ id: UUID) {
         var d = data
         for f in friends {
             let old = d.mail?[f.id] ?? []
-            if !old.contains(where: { $0.ref == id && ($0.kind == .pap || $0.kind == .edit) && d.posted?[$0.id.uuidString] == nil }) {
+            if !old.contains(where: { $0.ref == id && ($0.kind == .pap || $0.kind == .edit) && !hasLeft($0) }) {
                 d.mail = (d.mail ?? [:]).merging([f.id: [Letter(kind: .edit, ref: id)]]) { $0 + $1 }
             }
         }
@@ -173,6 +191,8 @@ extension Store {
     func answer(_ a: Ask, _ say: Answer) {
         let was = pappedBy; defer { if pappedBy != was { announce() } }
         var d = data; d.asks?.removeAll { $0.pap == a.pap }
+        // Your name comes off here too, so you can still say "That's me" another day.
+        if say != .yes, let i = d.paps?.firstIndex(where: { $0.id == a.pap }) { d.paps?[i].tags?.removeAll { $0.id == identity.id } }
         if say == .yes {
             if let s = a.sig { d.credits = (d.credits ?? [:]).merging([a.from: s]) { $1 } } else { d.claims = (d.claims ?? []) + [a.pap] }
         }
@@ -230,15 +250,19 @@ extension Store {
         for f in isMine(p) ? friends.map(\.id) : p.owner.isEmpty ? [] : [p.owner] { post([Letter(kind: .gone, ref: r.id)], to: f) }
     }
     func chat(_ id: String) -> [Message] { data.chats?[id] ?? [] }
-    func unread(_ id: String) -> Int { let r = data.read?[id] ?? .distantPast; return chat(id).filter { !$0.mine && $0.date > r }.count }
+    /// Counted from when they got here. A message can be written at two and arrive at three.
+    func unread(_ id: String) -> Int {
+        let r = data.read?[id] ?? .distantPast; return chat(id).filter { !$0.mine && ($0.got ?? $0.date) > r }.count
+    }
     var unreadChats: Int { friends.filter { unread($0.id) > 0 }.count }
     func saw(_ id: String) {
-        if unread(id) > 0 { data.read = (data.read ?? [:]).merging([id: max(.now, chat(id).last?.date ?? .now)]) { $1 } }
+        if unread(id) > 0 { data.read = (data.read ?? [:]).merging([id: .now]) { $1 } }
     }
     func isWaiting(_ m: Message, for id: String) -> Bool { waitingFor(id).contains { $0.ref == m.id } }
     func forgetChat(_ id: String) {
+        // What hasn't reached them yet is taken back. The rest is theirs to keep.
         chatFiles(id).forEach(erase); let gone = Set(chat(id).map(\.id)); var d = data; d.chats?[id] = nil;
-        d.mail?[id]?.removeAll { gone.contains($0.ref) }; data = d
+        d.mail?[id]?.removeAll { gone.contains($0.ref) && !hasLeft($0) }; data = d
     }
 
     func post(_ l: [Letter], to id: String) { data.mail = (data.mail ?? [:]).merging([id: l]) { $0 + $1 } }
@@ -246,7 +270,7 @@ extension Store {
     func announce(faces: Bool = false, now: Bool = false) {
         var d = data
         for f in friends where f.card != nil {
-            let all = d.mail?[f.id] ?? [], old = all.filter { $0.kind != .me || d.posted?[$0.id.uuidString] != nil }
+            let all = d.mail?[f.id] ?? [], old = all.filter { $0.kind != .me || hasLeft($0) }
             // A picture that hasn't left yet still has to go.
             let was = all.filter { $0.kind == .me }.map(\.text).joined()
             let say = (faces || was.contains("faces") ? "faces" : "") + (now || was.contains("now") ? "now" : "")
@@ -294,13 +318,19 @@ extension Store {
     func setPortrait(_ u: UIImage) {
         guard let (flat, d) = Negative.save(u, side: 900) else { return }
         let id = UUID(); guard write(d, id, flat) else { return }
-        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; announce()
+        if let old = data.portrait { scrap(old) }; data.portrait = id; data.faced = .now; hidePortrait(); announce()
+    }
+    /// Keeps it out of iCloud and computer backups as well, and locked whenever the phone is.
+    func hidePortrait() {
+        guard let p = data.portrait else { return }; var u = dir.appending(path: p.uuidString + ".jpg"), v = URLResourceValues()
+        v.isExcludedFromBackup = true; try? u.setResourceValues(v)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: u.path)
     }
 
     // MARK: Files
     func raw(_ id: UUID) -> Data? { try? Data(contentsOf: dir.appending(path: id.uuidString + ".jpg")) }
     func write(_ d: Data, _ id: UUID, _ u: UIImage? = nil) -> Bool {
-        guard (try? d.write(to: dir.appending(path: id.uuidString + ".jpg"), options: .atomic)) != nil else { return false }
+        guard (try? d.write(to: dir.appending(path: id.uuidString + ".jpg"), options: .atomic)) != nil else { full = true; return false }
         if let u { keep(u, id) }; return true
     }
 
@@ -321,7 +351,9 @@ extension Store {
                 Note(kind: .remark, letter: l.id, jpeg: $0.art?.file.flatMap(raw), remark: $0)
             }
         case .chat:
-            return chat(to).first { $0.id == l.ref }.map { Note(kind: .chat, letter: l.id, jpeg: $0.file.flatMap(raw), message: $0) }
+            return chat(to).first { $0.id == l.ref }.map { m in
+                var m = m; m.got = nil; return Note(kind: .chat, letter: l.id, jpeg: m.file.flatMap(raw), message: m)
+            }
         case .touch:
             return Note(
                 kind: .touch, letter: l.id, jpeg: Message.art(String(l.text.dropFirst(5)))?.cut.flatMap(raw), date: .now, ref: l.ref,
@@ -370,11 +402,11 @@ extension Store {
                 (data.remarks?.first { $0.id == r.id }).map({
                     $0.byID == r.byID && ($0.edited ?? .distantPast) < (r.edited ?? .distantPast)
                 }) != false,
-                let p = pap(r.pap),
+                let p = pap(r.pap), !isWithdrawn(r.id, by: [r.byID, id]), !r.byID.isEmpty,
                 !isBlocked(r.byID), (data.remarks ?? []).filter({ $0.pap == r.pap }).count < 500
             else { return }
             if r.spot?.ok == false { return }
-            r.by = String(r.by.prefix(40)); r.date = min(r.date, .now); let sent = r.art; r.art?.file = nil
+            r.by = String(r.by.prefix(40)); r.date = r.date.past; let sent = r.art; r.art?.file = nil
             /// Puts it in, or puts the new words in its place.
             func put(_ r: Remark) {
                 var r = r
@@ -393,12 +425,20 @@ extension Store {
             } else if p.owner == id, r.byID != identity.id {
                 // The owner passes on what others said, but can't put words in the mouth of anyone you know.
                 if let c = card(of: r.byID), Identity.signer(c)?.isValidSignature(r.sig, for: r.signed) != true { return }
-                if r.byID == id { r.by = f.name }
+                // Somebody you don't know can have the same name as somebody you do.
+                if r.byID == id {
+                    r.by = f.name
+                } else if card(of: r.byID) == nil, friends.contains(where: { $0.name == r.by }) {
+                    r.by = "\(r.by), \(f.name)'s friend"
+                }
                 put(r)
             }
         case .gone:
             guard let r = n.ref else { return }
+            // It may still be on its way, from the server or in somebody's pocket.
+            data.withdrawn = Array(((data.withdrawn ?? []) + ["\(id)|\(r.uuidString)"]).suffix(1000))
             if let p = data.paps?.first(where: { $0.id == r && $0.owner == id }) { hidePap(p); return }
+            if let i = theirs.first(where: { $0.id == r && $0.ownerID == id }) { drop(i); return }
             guard let m = data.remarks?.first(where: { $0.id == r }), let p = pap(m.pap), m.byID == id || p.owner == id else { return }
             clear { $0.id == r }
             if isMine(p) { for o in friends where o.id != id { post([Letter(kind: .gone, ref: r)], to: o.id) } }
@@ -413,7 +453,7 @@ extension Store {
             if let o = f.portrait { erase(o); g.portrait = nil }
             // Older versions sent the live photo every time and never said so.
             if x.faces == true {
-                if let d = x.sheet, var m = x.flip, Flip.frames(d, count: m.count, small: true) != nil {
+                if let d = x.sheet, var m = x.flip?.sane, Flip.frames(d, count: m.count, small: true) != nil {
                     let new = UUID(); m.cut = m.back == .room ? nil : new; m.room = m.back == .room ? new : nil
                     if write(d, new) { [f.flip?.cut, f.flip?.room].compactMap { $0 }.forEach(erase); g.flip = m }
                 } else if x.flip == nil {
@@ -426,7 +466,7 @@ extension Store {
             }
             if let w = x.now, w.isOn {
                 if w.id != f.now?.id {
-                    f.now?.file.map(erase); g.now = Now(id: w.id, text: String(w.text.prefix(Now.most)), date: min(w.date, .now))
+                    f.now?.file.map(erase); g.now = Now(id: w.id, text: String(w.text.prefix(Now.most)), date: w.date.past)
                 }
                 if g.now?.file == nil, let d = x.nowPhoto, d.count < 5_000_000, let u = UIImage(data: d) {
                     let new = UUID(); if write(d, new, u) { g.now?.file = new }
@@ -438,6 +478,9 @@ extension Store {
         case .wave: post([Letter(kind: .me, ref: UUID(), text: "faces")], to: id)
         default: break
         }
+    }
+    func isWithdrawn(_ r: UUID, by: [String]) -> Bool {
+        data.withdrawn?.contains { w in by.contains { w == "\($0)|\(r.uuidString)" } } == true
     }
     func tidy(_ t: [Named]?) -> [Named]? { t.map { $0.prefix(20).map { Named(id: $0.id, name: String($0.name.prefix(40)), ok: $0.ok) } } }
 }

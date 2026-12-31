@@ -29,6 +29,11 @@ struct Flip: Codable, Hashable {
     /// How far left and right their head goes, hair and ears and all, from 0 to 1. Only this much may lean out of the sides.
     var sides: [Double]?
     var file: UUID? { back == .room ? room : cut }
+    /// From somebody else's phone, with every number kept inside what it can be.
+    var sane: Flip {
+        var f = self; f.chin = chin?.inside(0...1); f.hands = hands.map { min(3, max(0, $0)) }
+        f.sides = sides?.count == 2 ? sides?.map { $0.inside(0...1) } : nil; return f
+    }
 
     /// The first version had sixteen frames, four to a row. The second had thirty, five to a row.
     static func across(_ n: Int) -> Int { n > 30 ? 8 : n > 16 ? 5 : min(n, 4) }
@@ -258,6 +263,4 @@ extension Store {
         }
     }
     func back(_ b: Flip.Back) { guard data.flip != nil, data.flip?.back != b else { return }; data.flip?.back = b }
-    /// The friend, or you, by name. Used where only a name was written down.
-    func friend(named n: String) -> Friend? { friends.first { $0.name == n } }
 }
