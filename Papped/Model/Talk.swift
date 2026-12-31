@@ -10,6 +10,14 @@ extension Message {
             : flip?.sticker == true
                 ? "Sticker" : flip != nil ? (mine ? "You sent your face" : "Sent their face") : file != nil ? "Photo" : ""
     }
+    /// The sticker in a reaction, if it's one: "#", the file it's in on this phone, and how many frames it has.
+    static func art(_ mark: String?) -> Flip? {
+        guard let p = mark?.split(separator: "."), p.count == 2, p[0].first == "#", let id = UUID(uuidString: String(p[0].dropFirst())),
+            let n = Int(p[1]),
+            (1...Flip.most).contains(n)
+        else { return nil }
+        return Flip(cut: id, count: n, back: .none, sticker: true)
+    }
     /// One to three emoji and nothing else, which are shown big.
     var isLoud: Bool {
         let t = text.trimmed
@@ -27,9 +35,11 @@ extension Store {
         f(&c[i]); if c[i] != data.chats?[id]?[i] { data.chats?[id] = c }
     }
     /// Words, and a photo or sticker if there is one.
-    func say(_ text: String, to id: String, about: UUID? = nil, photo: Data? = nil, flip: Flip? = nil, reply: UUID? = nil) {
+    func say(
+        _ text: String, to id: String, about: UUID? = nil, photo: Data? = nil, flip: Flip? = nil, reply: UUID? = nil, quote: String? = nil
+    ) {
         let t = String(text.trimmed.prefix(4000)); guard isFriend(id), !t.isEmpty || photo != nil else { return }
-        var m = Message(text: t, pap: about); m.reply = reply; m.flip = flip
+        var m = Message(text: t, pap: about); m.reply = reply; m.flip = flip; m.quote = quote.map { String($0.prefix(Now.most)) }
         if let photo {
             let f = UUID(); guard write(photo, f) else { return }; m.file = f
             if let b = flip?.back { m.flip?.cut = b == .room ? nil : f; m.flip?.room = b == .room ? f : nil }
@@ -54,9 +64,17 @@ extension Store {
     func forward(_ m: Message, to id: String) { say(m.text, to: id, about: m.pap, photo: m.file.flatMap(raw), flip: m.flip) }
     /// The same mark twice takes it off.
     func mark(_ m: Message, _ e: String, in id: String) {
-        let new = m.marks?["me"] == e ? "" : e
+        let was = m.marks?["me"], new = was == e ? "" : e; if new != was { Message.art(was)?.cut.map(erase) }
         change(id, m.id) { $0.marks = ($0.marks ?? [:]).merging(["me": new]) { $1 }.filter { !$0.value.isEmpty } }
         touch(id, m.id, "mark:" + new, replacing: "mark:")
+    }
+    /// A sticker, or a moving picture of you, stuck on a message.
+    func mark(_ m: Message, _ f: Flip, in id: String) {
+        guard let d = art(f) else { return }; let new = UUID(); if write(d, new) { mark(m, "#\(new.uuidString).\(f.count)", in: id) }
+    }
+    /// A copy to stick on something. Moving ones are made smaller, because everyone gets one.
+    func art(_ f: Flip) -> Data? {
+        guard let d = f.file.flatMap(raw) else { return nil }; return f.count > 1 ? Flip.lighter(d, count: f.count) ?? d : d
     }
     func reword(_ m: Message, _ text: String, in id: String) {
         let t = String(text.trimmed.prefix(4000)); guard m.mine, !t.isEmpty, t != m.text else { return }
@@ -73,14 +91,16 @@ extension Store {
         if !still { post([Letter(kind: .touch, ref: m.id, text: "unsend")], to: id) }
     }
     /// Only from this phone.
-    func forget(_ m: Message, in id: String) { data.chats?[id]?.removeAll { $0.id == m.id }; if let f = m.file { erase(f) } }
+    func forget(_ m: Message, in id: String) { data.chats?[id]?.removeAll { $0.id == m.id }; files(m).forEach(erase) }
+    private func files(_ m: Message) -> [UUID] { [m.file].compactMap { $0 } + (m.marks ?? [:]).values.compactMap { Message.art($0)?.cut } }
     private func untouched(_ id: String, _ m: UUID) -> Bool {
         waitingFor(id).contains {
             $0.kind == .chat && $0.ref == m && data.posted?[$0.id.uuidString] == nil && data.taken?[$0.id.uuidString] == nil
         }
     }
     private func touch(_ id: String, _ m: UUID, _ text: String, replacing k: String) {
-        data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && data.posted?[$0.id.uuidString] == nil }
+        let left = data.posted ?? [:];
+        data.mail?[id]?.removeAll { $0.kind == .touch && $0.ref == m && $0.text.hasPrefix(k) && left[$0.id.uuidString] == nil }
         post([Letter(kind: .touch, ref: m, text: text)], to: id)
     }
 
@@ -89,7 +109,7 @@ extension Store {
     func hear(_ n: Note, in id: String, mine: Bool) {
         guard var m = n.message, m.text.count <= 4000, !chat(id).contains(where: { $0.id == m.id }), data.unsent?.contains(m.id) != true
         else { return }
-        m.mine = mine; m.date = min(m.date, .now); m.marks = nil; m.file = nil
+        m.mine = mine; m.date = min(m.date, .now); m.marks = nil; m.file = nil; m.quote = m.quote.map { String($0.prefix(Now.most)) }
         if let d = n.jpeg {
             let new = UUID()
             if let f = m.flip {
@@ -109,8 +129,15 @@ extension Store {
     func touched(_ n: Note, in id: String, mine: Bool) {
         guard let r = n.ref, let t = n.text, t.count <= 4100 else { return }; let m = chat(id).first { $0.id == r }
         if t.hasPrefix("mark:") {
-            let e = String(t.dropFirst(5)); guard e.isEmpty || e == "face" || e.isEmoji else { return }
-            change(id, r) { $0.marks = ($0.marks ?? [:]).merging([mine ? "me" : "them": e]) { $1 }.filter { !$0.value.isEmpty } }
+            var e = String(t.dropFirst(5)); let side = mine ? "me" : "them"
+            if let a = Message.art(e) {
+                let new = UUID();
+                guard m != nil, let d = n.jpeg, Flip.frames(d, count: a.count, small: true) != nil, write(d, new) else { return }
+                e = "#\(new.uuidString).\(a.count)"
+            }
+            guard e.isEmpty || e == "face" || e.isEmoji || Message.art(e) != nil else { return };
+            Message.art(m?.marks?[side])?.cut.map(erase)
+            change(id, r) { $0.marks = ($0.marks ?? [:]).merging([side: e]) { $1 }.filter { !$0.value.isEmpty } }
         } else if t.hasPrefix("edit:"), m?.mine == mine, t.count > 5 {
             change(id, r) {
                 $0.text = String(t.dropFirst(5)); $0.edited = true
@@ -120,7 +147,7 @@ extension Store {
             if let m { if m.mine == mine { forget(m, in: id) } } else { data.unsent = Array(((data.unsent ?? []) + [r]).suffix(500)) }
         }
     }
-    func chatFiles(_ id: String) -> [UUID] { chat(id).compactMap(\.file) }
+    func chatFiles(_ id: String) -> [UUID] { chat(id).flatMap(files) }
 
     // MARK: Your pictures
     static let faces = 8
