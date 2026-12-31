@@ -71,6 +71,7 @@ struct ChatScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("See \(friend?.name ?? "their") profile", systemImage: "person.crop.square") { router.go(.friend(id)) }
                     Button("Clear this chat", systemImage: "trash", role: .destructive) { clearing = true }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -80,7 +81,7 @@ struct ChatScreen: View {
         .confirmationDialog("Clear this chat from your phone? They keep theirs.", isPresented: $clearing, titleVisibility: .visible) {
             Button("Clear it", role: .destructive) { withAnimation { store.forgetChat(id) } }
         }
-        .sheet(item: $passing) { m in PassOn(message: m, but: id) }
+        .sheet(item: $passing) { m in SendSheet(skip: [id]) { store.forward(m, to: $0.id) } }
         .fullScreenCover(isPresented: $shooting) {
             QuickCamera { u in
                 shooting = false; if let u { store.send(u, to: id, reply: reply?.id); reply = nil }
@@ -206,7 +207,12 @@ struct ChatScreen: View {
         held = nil
         switch a {
         case .none: break
-        case .mark(let e): store.mark(m, e, in: id)
+        case .mark(let k):
+            switch k {
+            case .emoji(let e): store.mark(m, e, in: id)
+            case .face: store.mark(m, "face", in: id)
+            case .art(let f): store.mark(m, f, in: id)
+            }
         case .reply: edit = nil; reply = m; typing = true
         case .copy:
             if let u = m.flip == nil ? m.file.flatMap(store.image) : nil {
@@ -248,6 +254,12 @@ struct ChatScreen: View {
                 }.buttonStyle(.plain).padding(.horizontal, 8).padding(.top, 8).disabled(of == nil).accessibilityLabel(
                     "Answering: \(of?.short ?? "a message that's gone")")
             }
+            if let q = m.quote {
+                Text(m.mine ? "You answered: \(q)" : "Answered you: \(q)").font(.fig(14, .regular)).foregroundStyle(Color.soft).lineLimit(2)
+                    .padding(
+                        .horizontal, 8
+                    ).padding(.top, 8)
+            }
             Bubble(message: m, last: last).scaleEffect(flash == m.id ? 1.06 : 1)
                 .overlay(alignment: m.mine ? .bottomLeading : .bottomTrailing) { marks(m) }
                 .onTapGesture(count: 2) { store.mark(m, "❤️", in: id) }
@@ -287,7 +299,9 @@ struct ChatScreen: View {
             HStack(spacing: -5) {
                 ForEach([k["them"], k["me"]].compactMap { $0 }, id: \.self) { e in
                     Group {
-                        if e == "face" {
+                        if let a = Message.art(e) {
+                            FaceStamp(.flip(a), size: 44)
+                        } else if e == "face" {
                             FaceStamp(k["me"] == "face" && k["them"] != "face" ? .me : who, size: 36)
                         } else {
                             Text(e).font(.system(size: 17)).padding(5).background(Color.card, in: Circle()).shadow(
@@ -353,7 +367,7 @@ struct Bubble: View {
 
 /// One message, held up, with everything you can do to it.
 private struct Lifted: View {
-    enum Act { case none, mark(String), reply, copy, pass, edit, unsend, forget }
+    enum Act { case none, mark(Mark), reply, copy, pass, edit, unsend, forget }
     @Environment(Store.self) private var store
     let message: Message
     let id: String
@@ -410,30 +424,6 @@ private struct Lifted: View {
             Text(t).font(.fig(17)); Spacer(); Image(systemName: i).font(.system(size: 16))
         }.foregroundStyle(red ? Color.flashRed : Color.ink)
             .padding(.horizontal, 20).frame(height: 46).contentShape(Rectangle())
-    }
-}
-
-/// Who else should get it.
-private struct PassOn: View {
-    @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    let message: Message
-    let but: String
-    @State private var sent: Set<String> = []
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Send it to").font(.fig(40)).tracking(-1.6).padding(.top, 30)
-                ForEach(store.friends.filter { $0.id != but && $0.reachable }) { f in
-                    HStack(spacing: 14) {
-                        FaceStamp(friend: f, size: 48); Text(f.name).font(.fig(20)); Spacer()
-                        Button(sent.contains(f.id) ? "Sent" : "Send") {
-                            store.forward(message, to: f.id); withAnimation { _ = sent.insert(f.id) }
-                        }.font(.fig(16)).buttonStyle(.glassProminent).tint(.flashRed).disabled(sent.contains(f.id))
-                    }
-                }
-            }.foregroundStyle(Color.ink).padding(.horizontal, 22)
-        }.background(Color.paper.ignoresSafeArea()).presentationDetents([.medium, .large]).sensoryFeedback(.success, trigger: sent)
     }
 }
 
