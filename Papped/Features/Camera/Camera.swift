@@ -145,10 +145,10 @@ final class Camera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
             src.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
         }
         guard let ci = CIImage(image: flat) else { return flat }
-        let c = CIFilter.colorControls(); c.inputImage = ci; c.contrast = mono ? 1.22 : 1.09; c.saturation = mono ? 0 : 0.94;
-        c.brightness = -0.01
-        let v = CIFilter.vignette(); v.inputImage = c.outputImage; v.intensity = 0.55; v.radius = 1.8
-        guard let out = v.outputImage, let cg = context.createCGImage(out, from: ci.extent) else { return flat }
+        // Shadows come up first, so a dark face in a dark room is still a face.
+        let l = CIFilter.highlightShadowAdjust(); l.inputImage = ci; l.shadowAmount = 0.22; l.highlightAmount = 0.94; l.radius = 6
+        let c = CIFilter.colorControls(); c.inputImage = l.outputImage; c.contrast = mono ? 1.14 : 1.03; c.saturation = mono ? 0 : 0.97
+        guard let out = c.outputImage?.cropped(to: ci.extent), let cg = context.createCGImage(out, from: ci.extent) else { return flat }
         return UIImage(cgImage: cg)
     }
 }
@@ -193,7 +193,9 @@ struct Shutter: ButtonStyle {
                 RadialGradient(
                     colors: [Color(red: 0.98, green: 0.36, blue: 0.27), .flashRed, Color(red: 0.62, green: 0.08, blue: 0.05)],
                     center: .init(x: 0.42, y: 0.32), startRadius: 0, endRadius: 52)
-            ).padding(12).scaleEffect(c.isPressed ? 0.93 : 1).brightness(c.isPressed ? -0.08 : 0)
+            ).padding(12).scaleEffect(c.isPressed ? 0.9 : 1).brightness(c.isPressed ? -0.1 : 0)
         }.frame(width: 88, height: 88).contentShape(Circle()).animation(.easeOut(duration: 0.12), value: c.isPressed)
+            // The first half of the button. The second half is the photo.
+            .feel(c.isPressed, on: .tick)
     }
 }
